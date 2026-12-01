@@ -540,6 +540,7 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 ### Week 3: Webhooks and WhatsApp
 
 #### M1-15 Webhook ingress
+**Spec:** [docs/specs/m1-15-webhook-ingress/spec.md](../specs/m1-15-webhook-ingress/spec.md)
 **Build:** `GET /webhooks/meta` verification; `POST` with `X-Hub-Signature-256` check on the raw body; store in `webhook_events`; enqueue `meta.event`; return 200. Separate host `hooks.yourdomain.com`.
 **Acceptance:**
 - [ ] Invalid signature returns 401 and stores nothing.
@@ -547,6 +548,7 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 - [ ] Unknown asset ids are stored with `tenant_id = null` and visible in Admin lite.
 
 #### M1-16 Connect WhatsApp (Embedded Signup)
+**Spec:** [docs/specs/m1-16-connect-whatsapp/spec.md](../specs/m1-16-connect-whatsapp/spec.md)
 **Build:** Facebook JS SDK launch with configuration ID; session info listener; `POST /channels/whatsapp/embedded-signup` exchanging the code, registering the number with a generated PIN (stored encrypted), subscribing `subscribed_apps`, reading number details, syncing templates; `channel_routes` row; beta limit check; payment-method reminder card.
 **Acceptance:**
 - [ ] Your test number connects from the UI and receives a message in staging.
@@ -555,6 +557,7 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 - [ ] Cancelling the popup leaves no half-created channel.
 
 #### M1-17 WhatsApp adapter
+**Spec:** [docs/specs/m1-17-whatsapp-adapter/spec.md](../specs/m1-17-whatsapp-adapter/spec.md)
 **Build:** parse every inbound type and status in Section 4.4 into the normalised content shape (requirements Appendix A); send text, media (upload from object storage), template with variables; `markRead`; error mapping (131047, 131026, 131048, 131056, template errors, Graph 190) to plain-language messages.
 **Acceptance:**
 - [ ] Fixture test for every inbound type and status passes.
