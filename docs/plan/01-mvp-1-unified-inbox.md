@@ -551,10 +551,10 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 **Spec:** [docs/specs/m1-16-connect-whatsapp/spec.md](../specs/m1-16-connect-whatsapp/spec.md)
 **Build:** Facebook JS SDK launch with configuration ID; session info listener; `POST /channels/whatsapp/embedded-signup` exchanging the code, registering the number with a generated PIN (stored encrypted), subscribing `subscribed_apps`, reading number details, syncing templates; `channel_routes` row; beta limit check; payment-method reminder card.
 **Acceptance:**
-- [ ] Your test number connects from the UI and receives a message in staging.
-- [ ] Token and PIN stored encrypted; never returned by any endpoint.
-- [ ] Second WhatsApp number is refused with `PLAN_LIMIT_REACHED` under beta limits.
-- [ ] Cancelling the popup leaves no half-created channel.
+- [ ] Your test number connects from the UI and receives a message in staging. (Manual check: [meta-dev-setup.md §6a](../guides/meta-dev-setup.md); automated against a fake Graph API.)
+- [x] Token and PIN stored encrypted; never returned by any endpoint.
+- [x] Second WhatsApp number is refused with `PLAN_LIMIT_REACHED` under beta limits.
+- [x] Cancelling the popup leaves no half-created channel.
 
 #### M1-17 WhatsApp adapter
 **Spec:** [docs/specs/m1-17-whatsapp-adapter/spec.md](../specs/m1-17-whatsapp-adapter/spec.md)

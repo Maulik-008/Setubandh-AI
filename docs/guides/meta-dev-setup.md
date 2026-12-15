@@ -107,6 +107,22 @@ Embedded Signup is the popup in which a business connects its own WhatsApp numbe
 5. Version: build against **Embedded Signup v4**. Meta deprecates v2 and v3 on 15 October 2026.
 6. **Tech Provider onboarding:** in the WhatsApp section of the dashboard, follow *Become a Tech Provider*. It needs the business verification from step 0. Until it completes, Embedded Signup works only for people with a role on the app. That is enough for building and for our own test business.
 
+### 6a. Check the connect flow on your machine (M1-16 manual acceptance)
+
+The automated tests run the whole connect flow against a fake Graph API. This check proves it against the real Meta app, with your test number. There is no staging server yet (Q-08), so it runs locally through tunnels.
+
+1. In your `.env`, set `META_APP_ID`, `META_APP_SECRET`, `META_ES_CONFIG_ID` and `META_GRAPH_VERSION` to the real values. Leave `META_GRAPH_BASE_URL` empty (it defaults to `https://graph.facebook.com`). Confirm your email in the app first; connecting needs it.
+2. Start the stack: `pnpm dev`.
+3. Open two tunnels:
+   - the **web app** (`cloudflared tunnel --url http://localhost:5173`): Facebook Login needs HTTPS, and the dev server proxies `/v1` to the API, so the popup and the API calls share this host;
+   - the **API** (`cloudflared tunnel --url http://localhost:3000`) for webhooks (section 5).
+4. Vite only answers hosts it knows. Restart the web app with the tunnel host allowed: `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<web tunnel host> pnpm --filter @setubandh/web dev`.
+5. Add the web tunnel host to **Facebook Login for Business → Settings → Allowed domains** (step 6.4).
+6. Open `https://<web tunnel host>/settings/channels`, sign in as the Owner, and click **Connect WhatsApp**. Finish the popup with your test business and number.
+7. Expected: the page shows the number with its display name, quality and messaging limit, plus the payment-method reminder. In the database, `channels` has one row, `channel_routes` has two (`wa_phone_number`, `wa_business_account`) and `wa_templates` has your templates.
+8. Send a WhatsApp message to the number. A row appears in `webhook_events` with your workspace's `tenant_id` (routed through the new `channel_routes`).
+9. If the popup closes without connecting, check the browser console. Then check that the `extras` in `apps/web/src/channels/facebookSdk.ts` (`EMBEDDED_SIGNUP_EXTRAS`) still match Meta's current Embedded Signup v4 docs.
+
 ## 7. Graph API version
 
 Use **`v26.0`** (`META_GRAPH_VERSION=v26.0`). It is the latest version on Meta's versioning page as of this writing; v27.0 has started appearing in some changelogs. Each version is supported for about two years, and the code reads the version from config, so moving later is a one-line change.

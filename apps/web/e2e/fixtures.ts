@@ -32,13 +32,30 @@ const OWNER_PERMISSIONS = [
  * A signed-in session against a mocked API: two workspaces (Owner of A, Agent of B), members and
  * an invitation in A. Requests that are not mocked get a 404 in the API's error shape.
  */
-export async function mockSignedInApi(page: Page, options: { emailVerified?: boolean } = {}) {
+export async function mockSignedInApi(
+  page: Page,
+  options: { emailVerified?: boolean; channels?: object[] } = {},
+) {
   const user = { ...ME, emailVerified: options.emailVerified ?? true };
   const json = (body: unknown, status = 200) => ({ status, json: body });
   await page.route('**/v1/**', (route) =>
     route.fulfill(
       json({ error: { code: 'NOT_FOUND', message: 'Not mocked.', requestId: 'e2e' } }, 404),
     ),
+  );
+  // M1-16: channels, the Embedded Signup config, and a stand-in for the Facebook JS SDK, so no
+  // test ever loads Meta's real script.
+  await page.route('**/v1/channels', (route) =>
+    route.fulfill(json({ channels: options.channels ?? [] })),
+  );
+  await page.route('**/v1/channels/whatsapp/config', (route) =>
+    route.fulfill(json({ appId: '1234567890', configId: '987654321', graphVersion: 'v24.0' })),
+  );
+  await page.route('https://connect.facebook.net/**', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: 'window.FB = { init() {}, login(cb) { cb({ authResponse: null }); } }; window.fbAsyncInit && window.fbAsyncInit();',
+    }),
   );
   await page.route('**/v1/auth/refresh', (route) =>
     route.fulfill(json({ accessToken: 'e2e-access', expiresIn: 900, user })),

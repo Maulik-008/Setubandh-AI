@@ -32,6 +32,16 @@ Written in M1-15 (webhook ingress). Covers how Meta reaches the API, how to test
 - **Request logs** show the path without the query string (the verify token travels in it). The `X-Hub-Signature-256` header is redacted. Payloads are never logged.
 - **Retention:** `webhook_events` is partitioned by month. The worker keeps 3 months of partitions ready (`platform.audit-partitions`, daily). The 30-day retention, which drops old partitions, comes with M1-34.
 
+## Web app: Content Security Policy for Embedded Signup (M1-16)
+
+Settings › Channels loads the Facebook JS SDK and opens Meta's Embedded Signup popup. The web app sends no CSP header yet (the static container sets only `X-Content-Type-Options`, `Referrer-Policy` and `X-Frame-Options`). When a CSP is added (security pass, M1-33), it must allow:
+
+- `script-src https://connect.facebook.net`
+- `frame-src https://*.facebook.com`
+- `connect-src https://*.facebook.com` (the SDK's own calls)
+
+`X-Frame-Options DENY` only stops other sites from framing our app; it does not affect the SDK's iframes or the popup. The SDK loads only for Owners and Admins with a confirmed email, and only on Settings › Channels.
+
 ## Testing on your machine
 
 1. `pnpm dev` (the API listens on `API_URL`, by default port 3000).

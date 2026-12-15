@@ -6,7 +6,8 @@ import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav
 import { Text } from '@astryxdesign/core/Text';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { ColorModeToggle, LineIcon } from '@setubandh/ui';
-import { CloudOff } from 'lucide-react';
+import { CloudOff, MessageCircle } from 'lucide-react';
+import { useChannels } from '../api/channels';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation } from 'react-router';
 import { FullPageSpinner } from '../components/FullPageSpinner';
@@ -18,6 +19,37 @@ import { NotificationsButton } from './NotificationsButton';
 import { ProfileMenu } from './ProfileMenu';
 import { UnverifiedBanner } from './UnverifiedBanner';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+
+/**
+ * Connected channels in the sidebar (M1-16). Until the inbox can filter by channel they open
+ * Settings › Channels. While loading, or if the list fails, the "connect" hint stays.
+ */
+function ChannelNavItems({ pathname }: { pathname: string }) {
+  const { t } = useTranslation();
+  const channels = useChannels();
+  const connected = (channels.data?.channels ?? []).filter((c) => c.status !== 'disconnected');
+  if (connected.length === 0) {
+    return (
+      <span className="block px-3 py-1">
+        <Text color="secondary" size="sm">
+          {t('shell.noChannels')}{' '}
+          <Link to="/settings/channels" className="text-accent underline-offset-4 hover:underline">
+            {t('shell.connectChannel')}
+          </Link>
+        </Text>
+      </span>
+    );
+  }
+  return connected.map((channel) => (
+    <SideNavItem
+      key={channel.id}
+      href="/settings/channels"
+      label={channel.name}
+      icon={<LineIcon icon={MessageCircle} />}
+      isSelected={pathname === '/settings/channels'}
+    />
+  ));
+}
 
 /** The signed-in app (requirements §13.4): sidebar, top bar, mobile pill row, page outlet. */
 export function AppLayout() {
@@ -63,17 +95,7 @@ function AppFrame() {
         ))}
       </SideNavSection>
       <SideNavSection title={t('shell.channels')}>
-        <span className="block px-3 py-1">
-          <Text color="secondary" size="sm">
-            {t('shell.noChannels')}{' '}
-            <Link
-              to="/settings/channels"
-              className="text-accent underline-offset-4 hover:underline"
-            >
-              {t('shell.connectChannel')}
-            </Link>
-          </Text>
-        </span>
+        <ChannelNavItems pathname={pathname} />
       </SideNavSection>
     </SideNav>
   );
