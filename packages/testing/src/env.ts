@@ -20,6 +20,7 @@ export function testEnv(): Record<string, string> {
     META_APP_SECRET: 'local-placeholder',
     META_VERIFY_TOKEN: 'local-placeholder',
     META_GRAPH_VERSION: 'v24.0',
+    META_GRAPH_BASE_URL: 'https://graph.facebook.com',
     META_ES_CONFIG_ID: 'local-placeholder',
     ANTHROPIC_API_KEY: 'local-placeholder',
     AI_MODEL_DEFAULT: 'claude-haiku-5-5',

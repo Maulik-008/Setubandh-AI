@@ -77,19 +77,30 @@ describe('webhook_events and channel_routes (requirements §10.4, §11)', () => 
     expect(parts[0]?.n).toBe(5); // default + current month + 3 ahead
   });
 
-  it('routes each Meta asset to exactly one workspace', async () => {
+  it('routes each Meta asset to exactly one workspace, and only to an existing channel', async () => {
+    const channelId = uuidv7();
+    await adminQuery(
+      testDb.adminUrl,
+      `INSERT INTO channels (id, tenant_id, type, name, external_id, external_meta, credentials_enc)
+       VALUES ($1, $2, 'whatsapp', 'Shop', '106540352242922', '{"wabaId":"1"}', 'v1.sealed')`,
+      [channelId, tenant],
+    );
     const route = {
       externalType: 'wa_phone_number' as const,
       externalId: '106540352242922',
       tenantId: tenant,
-      channelId: uuidv7(),
+      channelId,
     };
-    await db.platform.insert(channelRoutes).values(route);
-    await expect(
-      db.platform.insert(channelRoutes).values({ ...route, channelId: uuidv7() }),
-    ).rejects.toThrow();
+    // Written inside the tenant's transaction, as the connect flow does (M1-16).
+    await db.withTenant(tenant, null, (tx) => tx.insert(channelRoutes).values(route));
+    await expect(db.platform.insert(channelRoutes).values(route)).rejects.toThrow();
     await expect(
       db.platform.insert(channelRoutes).values({ ...route, externalType: 'telegram' as never }),
+    ).rejects.toThrow();
+    await expect(
+      db.platform
+        .insert(channelRoutes)
+        .values({ ...route, externalType: 'wa_business_account', channelId: uuidv7() }),
     ).rejects.toThrow();
   });
 });

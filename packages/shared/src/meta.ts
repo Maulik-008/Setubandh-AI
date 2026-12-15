@@ -52,3 +52,59 @@ export const metaWebhookEnvelopeSchema = z.looseObject({
     .max(1000),
 });
 export type MetaWebhookEnvelope = z.infer<typeof metaWebhookEnvelopeSchema>;
+
+// --- Graph API responses (M1-16, M1-17). Validated before use: Meta's data is input (rule 2). ---
+
+/** Meta's error body: `{ error: { message, type, code, error_subcode, fbtrace_id, ... } }`. */
+export const graphErrorSchema = z.object({
+  error: z.looseObject({
+    message: z.string().optional(),
+    type: z.string().optional(),
+    code: z.number().optional(),
+    error_subcode: z.number().optional(),
+    fbtrace_id: z.string().optional(),
+    error_user_title: z.string().optional(),
+    error_user_msg: z.string().optional(),
+    error_data: z.looseObject({ details: z.string().optional() }).optional(),
+  }),
+});
+
+/** `GET /oauth/access_token`: the business integration system user token. */
+export const graphTokenResponseSchema = z.looseObject({
+  access_token: z.string().min(1),
+  token_type: z.string().optional(),
+});
+
+/** `GET /{phone-number-id}?fields=…`. */
+export const graphPhoneNumberSchema = z.looseObject({
+  id: z.string().optional(),
+  display_phone_number: z.string().optional(),
+  verified_name: z.string().optional(),
+  quality_rating: z.string().optional(),
+  messaging_limit_tier: z.string().optional(),
+});
+
+/** One page of `GET /{waba-id}/message_templates`. */
+export const graphTemplatePageSchema = z.looseObject({
+  data: z.array(
+    z.looseObject({
+      id: z.string().optional(),
+      name: z.string().min(1),
+      language: z.string().min(1),
+      category: z.string().optional(),
+      status: z.string().optional(),
+      components: z.array(z.looseObject({})).optional(),
+      quality_score: z.looseObject({ score: z.string().optional() }).optional(),
+      rejected_reason: z.string().optional(),
+    }),
+  ),
+  paging: z
+    .looseObject({
+      cursors: z.looseObject({ after: z.string().optional() }).optional(),
+      next: z.string().optional(),
+    })
+    .optional(),
+});
+
+/** `{ success: true }` answers (register, subscribed_apps, mark as read). */
+export const graphSuccessSchema = z.looseObject({ success: z.boolean() });

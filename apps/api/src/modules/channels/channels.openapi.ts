@@ -1,0 +1,37 @@
+import {
+  channelListResponseSchema,
+  channelResponseSchema,
+  embeddedSignupRequestSchema,
+  whatsappConfigResponseSchema,
+  z,
+} from '@setubandh/shared';
+import { registerRoute } from '../../core/openapi';
+
+const json = <T extends z.ZodType>(schema: T) => ({ content: { 'application/json': { schema } } });
+const workspaceHeader = z.object({ 'x-workspace-id': z.uuid() });
+
+registerRoute({
+  method: 'get',
+  path: '/v1/channels',
+  tags: ['channels'],
+  summary: 'Channels of this workspace (allowlisted fields; never credentials)',
+  request: { headers: workspaceHeader },
+  responses: { 200: { description: 'Channels', ...json(channelListResponseSchema) } },
+});
+registerRoute({
+  method: 'get',
+  path: '/v1/channels/whatsapp/config',
+  tags: ['channels'],
+  summary: 'Public ids for the WhatsApp Embedded Signup popup (channels.manage)',
+  request: { headers: workspaceHeader },
+  responses: { 200: { description: 'Config', ...json(whatsappConfigResponseSchema) } },
+});
+registerRoute({
+  method: 'post',
+  path: '/v1/channels/whatsapp/embedded-signup',
+  tags: ['channels'],
+  summary:
+    'Connect WhatsApp: exchange the code, register, subscribe, read details, sync templates, then store (verified email, channels.manage). 409 PLAN_LIMIT_REACHED or CONFLICT; 502 CHANNEL_CONNECT_FAILED',
+  request: { headers: workspaceHeader, body: json(embeddedSignupRequestSchema) },
+  responses: { 201: { description: 'Connected', ...json(channelResponseSchema) } },
+});

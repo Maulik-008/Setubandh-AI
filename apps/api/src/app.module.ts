@@ -15,6 +15,7 @@ import { ExampleModule } from './modules/example';
 import { FilesModule } from './modules/files';
 import { HealthModule } from './modules/health';
 import { WebhooksModule } from './modules/webhooks';
+import { ChannelsModule } from './modules/channels';
 
 /** Root module of the api app. Feature modules are added here as tickets land. */
 @Module({
@@ -30,6 +31,7 @@ import { WebhooksModule } from './modules/webhooks';
     TenancyModule,
     UsersModule,
     FilesModule,
+    ChannelsModule,
     WebhooksModule,
     HealthModule,
     ExampleModule,

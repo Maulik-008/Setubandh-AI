@@ -40,6 +40,9 @@ const base64Key32 = required.refine(
 const strongSecret = required.refine((v) => v.length >= 32, {
   error: 'must be at least 32 characters',
 });
+/** An http(s) URL with a default when unset or empty (still listed in .env.example). */
+const httpUrlWithDefault = (fallback: string) =>
+  z.preprocess((v) => (v === undefined || v === '' ? fallback : v), httpUrl);
 
 /**
  * Every environment variable from requirements §15.6. All are required at boot.
@@ -65,6 +68,8 @@ export const envSchema = z.object({
   META_APP_SECRET: required,
   META_VERIFY_TOKEN: required,
   META_GRAPH_VERSION: required,
+  /** Graph API host (M1-16); tests point it at a fake Graph server. */
+  META_GRAPH_BASE_URL: httpUrlWithDefault('https://graph.facebook.com'),
   META_ES_CONFIG_ID: required,
   ANTHROPIC_API_KEY: required,
   AI_MODEL_DEFAULT: required,

@@ -188,11 +188,18 @@ describe('Meta webhook ingress (requirements §10.4)', () => {
     it('stores the workspace when a channel route matches the phone number id', async () => {
       const tenantId = await seedTenant();
       const phone = `${Date.now()}`;
+      const channelId = uuidv7();
+      await adminQuery(
+        t.db.adminUrl,
+        `INSERT INTO channels (id, tenant_id, type, name, external_id, external_meta, credentials_enc)
+         VALUES ($1, $2, 'whatsapp', 'Shop', $3, '{"wabaId":"1"}', 'v1.sealed')`,
+        [channelId, tenantId, phone],
+      );
       await adminQuery(
         t.db.adminUrl,
         `INSERT INTO channel_routes (id, external_type, external_id, tenant_id, channel_id)
          VALUES ($1, 'wa_phone_number', $2, $3, $4)`,
-        [uuidv7(), phone, tenantId, uuidv7()],
+        [uuidv7(), phone, tenantId, channelId],
       );
       expect((await signedPost(whatsappDelivery(phone, 'unknown-waba'))).statusCode).toBe(200);
       const [row] = await events();

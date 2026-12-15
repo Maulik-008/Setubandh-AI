@@ -39,6 +39,15 @@ export const ERROR_CODES = {
     status: 409,
     message: 'You already own the maximum number of workspaces (3).',
   },
+  PLAN_LIMIT_REACHED: {
+    status: 409,
+    message:
+      'Your plan does not allow more of these. Remove one first, or contact us to raise the limit.',
+  },
+  CHANNEL_CONNECT_FAILED: {
+    status: 502,
+    message: 'Meta could not finish connecting the channel. Nothing was saved; try again.',
+  },
   INVITATION_INVALID: {
     status: 400,
     message: 'This invitation is invalid, used or expired. Ask for a new one.',

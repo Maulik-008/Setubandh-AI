@@ -152,6 +152,22 @@ describe('workspaces, members, invitations and roles', () => {
       allowed: { owner: true, admin: true, agent: false },
     },
     {
+      name: 'list channels',
+      run: (a) => call('GET', '/v1/channels', a),
+      allowed: { owner: true, admin: true, agent: true },
+    },
+    {
+      name: 'read the WhatsApp connect config',
+      run: (a) => call('GET', '/v1/channels/whatsapp/config', a),
+      allowed: { owner: true, admin: true, agent: false },
+    },
+    {
+      // An invalid body: allowed roles get 403 EMAIL_NOT_VERIFIED or 422, never FORBIDDEN.
+      name: 'connect WhatsApp',
+      run: (a) => call('POST', '/v1/channels/whatsapp/embedded-signup', a, {}),
+      allowed: { owner: true, admin: true, agent: false },
+    },
+    {
       name: 'transfer ownership',
       run: (a) => call('POST', '/v1/workspace/transfer-ownership', a, { memberId: NO_SUCH_ID }),
       allowed: { owner: true, admin: false, agent: false },
@@ -164,7 +180,8 @@ describe('workspaces, members, invitations and roles', () => {
         const actor = { owner, admin, agent }[role];
         const res = await c.run(actor);
         if (c.allowed[role]) {
-          expect(res.statusCode, res.body).not.toBe(403);
+          // Allowed means the permission check passes; another 403 (EMAIL_NOT_VERIFIED) is fine.
+          if (res.statusCode === 403) expect(res.json().error.code, res.body).not.toBe('FORBIDDEN');
         } else {
           expect(res.statusCode).toBe(403);
           expect(res.json().error.code).toBe('FORBIDDEN');

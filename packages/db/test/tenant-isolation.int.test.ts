@@ -206,7 +206,19 @@ const SEED_ROW: Record<string, (t: string) => string> = {
     `INSERT INTO files (id, tenant_id, purpose, storage_key, filename, mime, size_bytes) VALUES ('${uuidv7()}', '${t}', 'attachment', 'tenants/${t}/attachment/seed-${uuidv7()}', 'seed.pdf', 'application/pdf', 10)`,
   audit_logs: (t) =>
     `INSERT INTO audit_logs (id, tenant_id, actor_type, action) VALUES ('${uuidv7()}', '${t}', 'system', 'test.seed')`,
+  channels: (t) => seedChannelSql(t, uuidv7()),
+  wa_templates: (t) => {
+    const channel = uuidv7();
+    return `${seedChannelSql(t, channel)};
+      INSERT INTO wa_templates (id, tenant_id, channel_id, name, language, status)
+      VALUES ('${uuidv7()}', '${t}', '${channel}', 'order_update', 'en', 'APPROVED')`;
+  },
 };
+
+function seedChannelSql(t: string, channel: string): string {
+  return `INSERT INTO channels (id, tenant_id, type, name, external_id, external_meta, credentials_enc)
+    VALUES ('${channel}', '${t}', 'whatsapp', 'Seed', '${uuidv7()}', '{"wabaId":"1"}', 'v1.sealed')`;
+}
 
 /** Tenant tables: ordinary or partitioned parents with tenant_id, minus platform-scope ones. */
 async function tenantTables(adminUrl: string): Promise<string[]> {

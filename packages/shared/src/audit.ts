@@ -9,6 +9,7 @@ export const AUDIT_ACTIONS = [
   'invitation.revoked',
   'workspace.settings_changed',
   'workspace.ownership_transferred',
+  'channel.connected',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
