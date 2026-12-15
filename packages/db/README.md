@@ -24,7 +24,13 @@ A tenant table queried outside `withTenant` returns **no rows**; writing another
 4. Add a seed row for the table to `SEED_ROW` in `test/tenant-isolation.int.test.ts`. The isolation suite finds every table with `tenant_id` by itself and fails, naming the table, when RLS, FORCE, the policy, the `tenant_id` index or the seed row is missing.
 5. If the ticket adds workspace endpoints with path ids, add them to `CROSS_TENANT_FIXTURES` in `apps/api/test/isolation.int.test.ts` (the suite asks for it by name).
 
-Run `/rls-check` before opening the PR. Only the platform-scope modules (`auth`, `users`, `tenancy`, `audit`, worker `platform`, later `platform-admin` and `billing`) may use `db.platform`; anywhere else it is a lint error.
+Run `/rls-check` before opening the PR. Only the platform-scope modules (`auth`, `users`, `tenancy`, `audit`, `webhooks`, worker `platform`, later `platform-admin` and `billing`) may use `db.platform`; anywhere else it is a lint error.
+
+## Webhook tables (M1-15)
+
+- `channel_routes` (platform): maps a Meta asset id (`wa_phone_number`, `wa_business_account`, `fb_page`, `ig_account`) to the workspace and channel that own it; unique per asset. Written by channel connects (M1-16, M1-24), read by the webhook ingress before any workspace is known.
+- `webhook_events` (platform): one row per verified delivery, `tenant_id` null when unrouted. Hand-written migration `0010_webhook_events.sql` (monthly partitions like the audit logs, excluded from `drizzle.config.ts`). `orbit_app` may select, insert and update (mark processed), never delete.
+- `app_ensure_monthly_partitions(months_ahead)` prepares partitions for `audit_logs`, `platform_audit_logs` and `webhook_events`; `app_ensure_audit_partitions` is kept as an alias.
 
 ## Audit logs (M1-12)
 

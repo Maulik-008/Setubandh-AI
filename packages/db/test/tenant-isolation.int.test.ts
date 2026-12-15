@@ -155,7 +155,7 @@ describe('tenant isolation with row-level security (requirements §5.2)', () => 
     }
   });
 
-  it('keeps partitions of tenant tables closed to orbit_app (reachable only through the parent)', async () => {
+  it('keeps partitions closed to orbit_app (reachable only through the parent)', async () => {
     const rows = await adminQuery<{ partition: string; select: boolean; forced: boolean }>(
       testDb.adminUrl,
       `SELECT c.relname AS partition,
@@ -164,9 +164,9 @@ describe('tenant isolation with row-level security (requirements §5.2)', () => 
        FROM pg_inherits i
        JOIN pg_class c ON c.oid = i.inhrelid
        JOIN pg_class p ON p.oid = i.inhparent
-       WHERE p.relname IN ('audit_logs', 'platform_audit_logs')`,
+       WHERE p.relname IN ('audit_logs', 'platform_audit_logs', 'webhook_events')`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(10); // default + current month + 3 ahead, twice
+    expect(rows.length).toBeGreaterThanOrEqual(15); // default + current month + 3 ahead, 3 tables
     for (const row of rows)
       expect(row, row.partition).toMatchObject({ select: false, forced: true });
   });
@@ -187,9 +187,16 @@ async function expectRlsViolation(promise: Promise<unknown>): Promise<void> {
 /**
  * Platform-scope tables (requirements §11.2) that reference a tenant but are not RLS-protected.
  * They are read before a workspace is chosen (the switcher, the membership check, accepting an
- * invite by token), and every query on them names the tenant explicitly (M1-11 spec).
+ * invite by token, routing a webhook delivery), and every query on them names the tenant or the
+ * asset explicitly (M1-11, M1-15 specs).
  */
-const PLATFORM_TABLES_WITH_TENANT_ID = ['memberships', 'invitations', 'platform_audit_logs'];
+const PLATFORM_TABLES_WITH_TENANT_ID = [
+  'memberships',
+  'invitations',
+  'platform_audit_logs',
+  'channel_routes',
+  'webhook_events',
+];
 
 /** One row for tenant `t` in each tenant table, inserted as admin. A new table needs an entry. */
 const SEED_ROW: Record<string, (t: string) => string> = {

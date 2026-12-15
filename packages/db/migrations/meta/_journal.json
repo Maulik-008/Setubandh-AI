@@ -64,6 +64,20 @@
       "when": 1795686570942,
       "tag": "0008_files_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797313223269,
+      "tag": "0009_channel_routes",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797313227519,
+      "tag": "0010_webhook_events",
+      "breakpoints": true
     }
   ]
 }

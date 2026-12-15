@@ -26,3 +26,13 @@ export const emailJobSchema = z
   })
   .strict();
 export type EmailJob = z.infer<typeof emailJobSchema>;
+
+/**
+ * Meta webhook events (M1-15): the ingress stores the delivery in `webhook_events` and queues
+ * its id; the worker processes it (M1-18). The job id is the event id, so it is queued once.
+ */
+export const META_QUEUE = 'meta';
+export const META_EVENT_JOB = 'meta.event';
+
+export const metaEventJobSchema = z.object({ webhookEventId: z.uuid() }).strict();
+export type MetaEventJob = z.infer<typeof metaEventJobSchema>;

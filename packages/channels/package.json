@@ -16,6 +16,9 @@
     "test": "vitest run --project unit",
     "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc --ignore '**/*.test.ts'"
   },
+  "dependencies": {
+    "@setubandh/shared": "workspace:*"
+  },
   "devDependencies": {
     "@setubandh/config": "workspace:*"
   },

@@ -1,0 +1,95 @@
+import { adminQuery, createTestDatabase, type TestDatabase } from '@setubandh/testing';
+import { uuidv7 } from 'uuidv7';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import {
+  channelRoutes,
+  createDatabase,
+  eq,
+  migrate,
+  sql,
+  webhookEvents,
+  type Database,
+} from '../src/index';
+
+// M1-15: webhook_events (platform, monthly partitions) and channel_routes (platform).
+describe('webhook_events and channel_routes (requirements §10.4, §11)', () => {
+  let testDb: TestDatabase;
+  let db: Database;
+  const tenant = uuidv7();
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase(inject('postgresUrl'));
+    await migrate({ adminUrl: testDb.adminUrl, appUrl: testDb.appUrl });
+    await adminQuery(
+      testDb.adminUrl,
+      `INSERT INTO tenants (id, name, slug, status, country, currency, timezone)
+       VALUES ('${tenant}', 'A', 'a-${tenant}', 'active', 'IN', 'INR', 'Asia/Kolkata')`,
+    );
+    db = createDatabase(testDb.appUrl);
+  }, 120_000);
+
+  afterAll(async () => {
+    await db?.close();
+    await testDb?.drop();
+  });
+
+  it('stores a delivery in the current month partition, readable and markable by the app', async () => {
+    const [row] = await db.platform
+      .insert(webhookEvents)
+      .values({ source: 'meta', payload: { object: 'page', entry: [] } })
+      .returning();
+    expect(row).toMatchObject({ tenantId: null, externalIds: {}, signatureValid: true });
+    const [part] = await adminQuery<{ part: string }>(
+      testDb.adminUrl,
+      `SELECT tableoid::regclass::text AS part FROM webhook_events WHERE id = '${row!.id}'`,
+    );
+    const now = new Date();
+    const month = `${now.getUTCFullYear()}_${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    expect(part?.part).toBe(`webhook_events_${month}`);
+    const updated = await db.platform
+      .update(webhookEvents)
+      .set({ processedAt: new Date(), error: 'unrouted' })
+      .where(eq(webhookEvents.id, row!.id))
+      .returning();
+    expect(updated[0]?.error).toBe('unrouted');
+  });
+
+  it('never lets the app delete deliveries (retention drops partitions as orbit_admin)', async () => {
+    for (const statement of [sql`DELETE FROM webhook_events`, sql`TRUNCATE webhook_events`]) {
+      const error = await db.platform.execute(statement).then(
+        () => undefined,
+        (e: unknown) => e as Error,
+      );
+      // Drizzle wraps the driver error; the cause is Postgres' insufficient_privilege.
+      expect((error?.cause as { code?: string } | undefined)?.code).toBe('42501');
+    }
+  });
+
+  it('prepares webhook partitions with the generalised maintenance function', async () => {
+    const { rows } = await db.platform.execute<{ created: number }>(
+      sql`SELECT app_ensure_monthly_partitions(3) AS created`,
+    );
+    expect(rows[0]?.created).toBe(0); // the migration already made them
+    const parts = await adminQuery<{ n: number }>(
+      testDb.adminUrl,
+      `SELECT count(*)::int AS n FROM pg_inherits WHERE inhparent = 'webhook_events'::regclass`,
+    );
+    expect(parts[0]?.n).toBe(5); // default + current month + 3 ahead
+  });
+
+  it('routes each Meta asset to exactly one workspace', async () => {
+    const route = {
+      externalType: 'wa_phone_number' as const,
+      externalId: '106540352242922',
+      tenantId: tenant,
+      channelId: uuidv7(),
+    };
+    await db.platform.insert(channelRoutes).values(route);
+    await expect(
+      db.platform.insert(channelRoutes).values({ ...route, channelId: uuidv7() }),
+    ).rejects.toThrow();
+    await expect(
+      db.platform.insert(channelRoutes).values({ ...route, externalType: 'telegram' as never }),
+    ).rejects.toThrow();
+  });
+});

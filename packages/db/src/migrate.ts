@@ -37,8 +37,9 @@ async function setAppPassword(client: pg.Client, password: string): Promise<void
       return;
     } catch (error) {
       const concurrent = /tuple concurrently updated/.test((error as Error).message);
-      if (!concurrent || attempt >= 5) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+      if (!concurrent || attempt >= 20) throw error;
+      // Jitter, so test files that collided once do not collide again in lockstep.
+      await new Promise((resolve) => setTimeout(resolve, 25 * attempt + Math.random() * 100));
     }
   }
 }

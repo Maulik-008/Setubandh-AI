@@ -116,6 +116,8 @@ export const PLATFORM_SCOPE_MODULES = [
   'tenancy',
   'audit',
   'platform',
+  // webhook_events and channel_routes (M1-15): read and written before a workspace is known.
+  'webhooks',
   'platform-admin',
   'billing',
 ];

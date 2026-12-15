@@ -15,3 +15,4 @@ export * from './workspaces';
 export * from './audit';
 export * from './jobs';
 export * from './files';
+export * from './meta';
