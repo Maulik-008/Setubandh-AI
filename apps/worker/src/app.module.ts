@@ -6,6 +6,7 @@ import { QueueModule } from './core/queue';
 import { EmailModule } from './modules/email';
 import { ExampleModule } from './modules/example';
 import { PlatformModule } from './modules/platform';
+import { WebhooksModule } from './modules/webhooks';
 
 /** Root module of the worker app: BullMQ processors are added here as tickets land. */
 @Module({
@@ -16,6 +17,7 @@ import { PlatformModule } from './modules/platform';
     QueueModule,
     PlatformModule,
     EmailModule,
+    WebhooksModule,
     ExampleModule,
   ],
 })

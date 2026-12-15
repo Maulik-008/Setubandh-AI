@@ -1,6 +1,10 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { migrate } from '@setubandh/db';
-import { createTestDatabase, type TestDatabase } from '@setubandh/testing';
+import {
+  createTestDatabase,
+  type CreateTestAppOptions,
+  type TestDatabase,
+} from '@setubandh/testing';
 import { inject } from 'vitest';
 import { CLOCK, type Clock } from '../../src/core/clock';
 import { MAIL_TRANSPORT, type MailMessage, type MailTransport } from '../../src/core/mailer';
@@ -46,8 +50,15 @@ export interface AuthTestApp {
   close: () => Promise<void>;
 }
 
+export interface BootAuthApiOptions {
+  /** Extra environment values (e.g. Meta secrets, a fake Graph API URL). */
+  env?: Record<string, string>;
+  /** More provider overrides (log capture, fake queues, …), applied after the defaults. */
+  override?: CreateTestAppOptions['override'];
+}
+
 /** Real API + real Postgres (fresh migrated database) + real Valkey, with fake mail and clock. */
-export async function bootAuthApi(): Promise<AuthTestApp> {
+export async function bootAuthApi(options: BootAuthApiOptions = {}): Promise<AuthTestApp> {
   const db = await createTestDatabase(inject('postgresUrl'));
   await migrate({ adminUrl: db.adminUrl, appUrl: db.appUrl });
   const clock = new FakeClock();
@@ -65,16 +76,18 @@ export async function bootAuthApi(): Promise<AuthTestApp> {
     S3_BUCKET: s3.bucket,
     S3_ACCESS_KEY: s3.accessKey,
     S3_SECRET_KEY: s3.secretKey,
+    ...options.env,
   };
-  const app = await bootApi(env, (b) =>
-    b
+  const app = await bootApi(env, (b) => {
+    const base = b
       .overrideProvider(CLOCK)
       .useValue(clock)
       .overrideProvider(MAIL_TRANSPORT)
       .useValue(outbox)
       .overrideProvider(BREACHED_PASSWORDS)
-      .useValue(checker),
-  );
+      .useValue(checker);
+    return options.override ? options.override(base) : base;
+  });
   return {
     app,
     db,

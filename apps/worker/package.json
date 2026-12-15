@@ -36,6 +36,7 @@
     "@swc-node/register": "^1.12.1",
     "@swc/core": "^1.16.22",
     "@types/nodemailer": "^8.0.2",
-    "unplugin-swc": "^2.0.0"
+    "unplugin-swc": "^2.0.0",
+    "uuidv7": "^1.2.1"
   }
 }

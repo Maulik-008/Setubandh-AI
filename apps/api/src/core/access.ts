@@ -67,8 +67,9 @@ export function describeRouteAccess(app: INestApplication, prefix = 'v1'): Route
           RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number] ?? 'UNKNOWN';
         const base = Reflect.getMetadata(PATH_METADATA, type) as string | undefined;
         const sub = Reflect.getMetadata(PATH_METADATA, handler) as string | undefined;
-        // Health stays outside the version prefix (M1-03).
-        const path = base === 'health' ? join(base, sub) : join(prefix, base, sub);
+        // Health (M1-03) and provider webhooks (M1-15) stay outside the version prefix.
+        const unversioned = base === 'health' || base?.startsWith('webhooks');
+        const path = unversioned ? join(base, sub) : join(prefix, base, sub);
         routes.push({ controller: type.name, handler: name, method, path, access });
       }
     }

@@ -24,6 +24,11 @@ export const REDACTED_PATHS = [
 
 type TenantRequest = IncomingMessage & { id?: string; tenantId?: string };
 
+/** Webhook URLs carry Meta's verify token in the query string (M1-15): log the path only. */
+export function withoutWebhookQuery(url: string): string {
+  return url.startsWith('/webhooks/') ? url.split('?')[0]! : url;
+}
+
 /**
  * Structured JSON logs (Pino). Every line carries requestId and, once auth lands, tenantId.
  * Request bodies are never logged; health probes are not logged.
@@ -50,7 +55,7 @@ export const LoggingModule = LoggerModule.forRootAsync({
         req: (req: { id: string; method: string; url: string; headers: unknown }) => ({
           id: req.id,
           method: req.method,
-          url: req.url,
+          url: withoutWebhookQuery(req.url),
           headers: req.headers,
         }),
       },

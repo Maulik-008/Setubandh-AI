@@ -543,9 +543,9 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 **Spec:** [docs/specs/m1-15-webhook-ingress/spec.md](../specs/m1-15-webhook-ingress/spec.md)
 **Build:** `GET /webhooks/meta` verification; `POST` with `X-Hub-Signature-256` check on the raw body; store in `webhook_events`; enqueue `meta.event`; return 200. Separate host `hooks.yourdomain.com`.
 **Acceptance:**
-- [ ] Invalid signature returns 401 and stores nothing.
-- [ ] p99 acknowledgement under 300 ms at 100 requests per second locally.
-- [ ] Unknown asset ids are stored with `tenant_id = null` and visible in Admin lite.
+- [x] Invalid signature returns 401 and stores nothing.
+- [x] p99 acknowledgement under 300 ms at 100 requests per second locally.
+- [ ] Unknown asset ids are stored with `tenant_id = null` and visible in Admin lite. (Stored and tested in M1-15; the Admin lite screen comes with M1-30.)
 
 #### M1-16 Connect WhatsApp (Embedded Signup)
 **Spec:** [docs/specs/m1-16-connect-whatsapp/spec.md](../specs/m1-16-connect-whatsapp/spec.md)

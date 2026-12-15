@@ -3,7 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createTestApp, testEnv, type CreateTestAppOptions } from '@setubandh/testing';
 import { AppError, z } from '@setubandh/shared';
 import { AppModule } from '../../src/app.module';
-import { configureApp, createFastifyAdapter } from '../../src/app.setup';
+import { APP_OPTIONS, configureApp, createFastifyAdapter } from '../../src/app.setup';
 import { ENV } from '../../src/core/env';
 import { ZodBody } from '../../src/core/validation';
 import { UserScoped } from '../../src/core/access';
@@ -57,6 +57,7 @@ export async function bootApi(
     { imports: [AppModule, ProbeModule] },
     {
       adapter: createFastifyAdapter(),
+      rawBody: APP_OPTIONS.rawBody,
       override: (builder) => {
         const b = builder.overrideProvider(ENV).useValue(env);
         return override ? override(b) : b;

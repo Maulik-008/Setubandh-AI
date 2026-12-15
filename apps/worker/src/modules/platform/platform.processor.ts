@@ -7,7 +7,10 @@ import { DATABASE } from '../../core/database';
 /** Queue for platform-level jobs (`platform.*`), the only jobs allowed without a tenantId (§5.2). */
 export const PLATFORM_QUEUE = 'platform';
 
-/** Keeps monthly audit partitions prepared ahead of time (M1-12). */
+/**
+ * Keeps monthly partitions prepared ahead of time: the audit logs (M1-12) and, since M1-15,
+ * webhook_events. The job keeps its original name so the existing schedule is reused.
+ */
 export const AUDIT_PARTITIONS_JOB = 'platform.audit-partitions';
 export const AUDIT_PARTITIONS_MONTHS_AHEAD = 3;
 /** Daily at 02:17 UTC (off the hour so it does not pile up with other schedules). */
@@ -41,10 +44,10 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
         return { pong: true, at: new Date().toISOString() };
       case AUDIT_PARTITIONS_JOB: {
         const { rows } = await this.db.platform.execute<{ created: number }>(
-          sql`SELECT app_ensure_audit_partitions(${AUDIT_PARTITIONS_MONTHS_AHEAD}) AS created`,
+          sql`SELECT app_ensure_monthly_partitions(${AUDIT_PARTITIONS_MONTHS_AHEAD}) AS created`,
         );
         const created = rows[0]?.created ?? 0;
-        this.logger.log({ jobId: job.id, created }, 'Audit partitions checked');
+        this.logger.log({ jobId: job.id, created }, 'Monthly partitions checked');
         return { created };
       }
       default:

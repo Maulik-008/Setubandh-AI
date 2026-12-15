@@ -3,12 +3,13 @@ import { NestFactory } from '@nestjs/core';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { loadEnvOrExit } from '@setubandh/env';
 import { AppModule } from './app.module';
-import { configureApp, createFastifyAdapter } from './app.setup';
+import { APP_OPTIONS, configureApp, createFastifyAdapter } from './app.setup';
 
 /** API entry point. Config is validated before anything else (M1-02). */
 async function bootstrap(): Promise<void> {
   const env = loadEnvOrExit();
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, createFastifyAdapter(), {
+    ...APP_OPTIONS,
     bufferLogs: true,
   });
   await configureApp(app, env);

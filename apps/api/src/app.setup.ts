@@ -6,8 +6,14 @@ import type { AppEnv } from './core/env';
 import { requestIdFor } from './core/request-id';
 import { setupOpenApi } from './core/openapi';
 
-/** Routes that live outside /v1 (infrastructure probes). */
-export const UNVERSIONED_ROUTES = ['health/live', 'health/ready'];
+/** Routes that live outside /v1 (infrastructure probes, provider webhooks). */
+export const UNVERSIONED_ROUTES = ['health/live', 'health/ready', 'webhooks/meta'];
+
+/**
+ * Nest application options shared by main.ts and API tests. `rawBody` keeps the exact request
+ * bytes next to the parsed JSON, so webhook signatures are checked on what was signed (M1-15).
+ */
+export const APP_OPTIONS = { rawBody: true } as const;
 
 /** The Fastify adapter used by main.ts and by API tests. */
 export function createFastifyAdapter(): FastifyAdapter {

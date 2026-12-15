@@ -10,6 +10,8 @@ export interface CreateTestAppOptions {
   adapter?: FastifyAdapter;
   /** The app's own setup (global prefix, docs, hooks), run before `init()`. */
   configure?: (app: NestFastifyApplication) => void | Promise<void>;
+  /** Keep the raw request body (`req.rawBody`), as the app's NestFactory options do. */
+  rawBody?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ export async function createTestApp(
   const moduleRef = await (options.override ? options.override(builder) : builder).compile();
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     options.adapter ?? new FastifyAdapter(),
-    { logger: false, bufferLogs: true },
+    { logger: false, bufferLogs: true, rawBody: options.rawBody ?? false },
   );
   await options.configure?.(app);
   await app.init();
