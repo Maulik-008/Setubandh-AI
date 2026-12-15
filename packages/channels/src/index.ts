@@ -22,3 +22,17 @@ export {
   type PhoneNumberDetails,
 } from './whatsapp/onboarding';
 export { describeConnectError } from './whatsapp/connect-errors';
+export { parseWhatsAppWebhook } from './whatsapp/parse';
+export {
+  ChannelSendError,
+  mapWhatsAppErrorCode,
+  TIMEOUT_ERROR,
+  toChannelSendError,
+  WHATSAPP_ERROR_TABLE,
+} from './whatsapp/errors';
+export {
+  WhatsAppSender,
+  type WhatsAppMedia,
+  type WhatsAppMediaKind,
+  type WhatsAppTemplate,
+} from './whatsapp/sender';

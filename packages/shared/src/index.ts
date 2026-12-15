@@ -17,3 +17,4 @@ export * from './jobs';
 export * from './files';
 export * from './meta';
 export * from './channels';
+export * from './normalised';

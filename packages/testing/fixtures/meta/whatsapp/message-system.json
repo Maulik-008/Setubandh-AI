@@ -1,0 +1,41 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550783881",
+              "phone_number_id": "106540352242922"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Riya Sharma"
+                },
+                "wa_id": "16315551181"
+              }
+            ],
+            "messages": [
+              {
+                "from": "16315551181",
+                "id": "wamid.system-example",
+                "timestamp": "1765800000",
+                "type": "system",
+                "system": {
+                  "body": "Riya changed their phone number",
+                  "new_wa_id": "16315551199",
+                  "type": "user_changed_number"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

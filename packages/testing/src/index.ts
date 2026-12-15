@@ -11,3 +11,4 @@ export {
   type FakeGraphCall,
   type FakeGraphReply,
 } from './fake-graph';
+export { metaFixture, metaFixtureNames } from './fixtures';

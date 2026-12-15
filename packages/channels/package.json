@@ -20,7 +20,9 @@
     "@setubandh/shared": "workspace:*"
   },
   "devDependencies": {
-    "@setubandh/config": "workspace:*"
+    "@setubandh/config": "workspace:*",
+    "@setubandh/testing": "workspace:*",
+    "fast-check": "^4.11.0"
   },
   "files": [
     "dist"

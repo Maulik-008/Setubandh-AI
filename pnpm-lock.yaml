@@ -525,6 +525,12 @@ importers:
       '@setubandh/config':
         specifier: workspace:*
         version: link:../config
+      '@setubandh/testing':
+        specifier: workspace:*
+        version: link:../testing
+      fast-check:
+        specifier: ^4.11.0
+        version: 4.11.0
 
   packages/config:
     devDependencies:

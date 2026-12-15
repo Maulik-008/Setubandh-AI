@@ -560,8 +560,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 **Spec:** [docs/specs/m1-17-whatsapp-adapter/spec.md](../specs/m1-17-whatsapp-adapter/spec.md)
 **Build:** parse every inbound type and status in Section 4.4 into the normalised content shape (requirements Appendix A); send text, media (upload from object storage), template with variables; `markRead`; error mapping (131047, 131026, 131048, 131056, template errors, Graph 190) to plain-language messages.
 **Acceptance:**
-- [ ] Fixture test for every inbound type and status passes.
-- [ ] Each mapped error produces the agreed message and the right channel state.
+- [x] Fixture test for every inbound type and status passes. (Fixtures from Meta's documented examples; real recordings replace or join them in `packages/testing/fixtures/meta/whatsapp`.)
+- [x] Each mapped error produces the agreed message and the right channel state. (Messages are drafts for review in `packages/channels/src/whatsapp/errors.ts`.)
 
 ### Week 4: Inbound pipeline and inbox list
 

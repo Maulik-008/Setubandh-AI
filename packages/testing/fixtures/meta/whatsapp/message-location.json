@@ -1,0 +1,42 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550783881",
+              "phone_number_id": "106540352242922"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Riya Sharma"
+                },
+                "wa_id": "16315551181"
+              }
+            ],
+            "messages": [
+              {
+                "from": "16315551181",
+                "id": "wamid.location-example",
+                "timestamp": "1765800000",
+                "type": "location",
+                "location": {
+                  "latitude": 19.0544,
+                  "longitude": 72.8406,
+                  "name": "Bandra Store",
+                  "address": "Hill Road, Bandra West, Mumbai"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
