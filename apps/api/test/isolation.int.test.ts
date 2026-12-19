@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { describeRouteAccess, type RouteInfo } from '../src/core/access';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
+import { seedAttachment } from './support/inbox';
 
 // M1-12 tenant isolation suite (requirements §5.2, P1-04). It discovers every workspace route,
 // so a new endpoint is covered the moment it exists, or the suite fails and says what it needs.
@@ -20,6 +21,7 @@ interface Tenant {
   memberId: string; // a non-owner member
   invitationId: string; // an open invitation
   fileId: string; // a file (pending: B must not even learn it exists)
+  attachmentId: string; // media of an inbound message (M1-18)
 }
 
 /**
@@ -35,6 +37,7 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
   'POST /v1/workspace/transfer-ownership': (a) => ({ body: { memberId: a.memberId } }),
   'GET /v1/files/:id': (a) => ({ params: { id: a.fileId } }),
   'POST /v1/files/:id/complete': (a) => ({ params: { id: a.fileId } }),
+  'GET /v1/attachments/:id': (a) => ({ params: { id: a.attachmentId } }),
 };
 
 const key = (r: RouteInfo) => `${r.method} ${r.path}`;
@@ -116,7 +119,8 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
         sizeBytes: 10,
       })
     ).json<{ fileId: string }>().fileId;
-    return { owner, workspaceId, memberId, invitationId, fileId };
+    const { attachmentId } = await seedAttachment(t.db.adminUrl, workspaceId);
+    return { owner, workspaceId, memberId, invitationId, fileId, attachmentId };
   }
 
   beforeAll(async () => {
@@ -168,6 +172,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       a.memberId,
       a.invitationId,
       a.fileId,
+      a.attachmentId,
       a.owner.userId,
       a.owner.email,
     ];

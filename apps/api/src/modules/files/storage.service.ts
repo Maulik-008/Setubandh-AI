@@ -83,6 +83,27 @@ export class StorageService implements OnApplicationShutdown {
     );
   }
 
+  /**
+   * A signed GET for media the inbox shows in place (M1-18): images, audio and video in
+   * INLINE_MEDIA_TYPES render inline; anything else (SVG, HTML, PDF...) always downloads.
+   */
+  async mediaUrl(tenantId: string, key: string, mime: string, filename: string): Promise<string> {
+    this.assertOwned(tenantId, key);
+    const type = mime.toLowerCase();
+    return getSignedUrl(
+      this.s3,
+      new GetObjectCommand({
+        Bucket: this.env.S3_BUCKET,
+        Key: key,
+        ResponseContentType: type,
+        ResponseContentDisposition: INLINE_MEDIA_TYPES.has(type)
+          ? 'inline'
+          : contentDisposition(filename),
+      }),
+      { expiresIn: SIGNED_URL_TTL_SECONDS },
+    );
+  }
+
   /** The stored object's size and type, or null when nothing was uploaded. */
   async head(tenantId: string, key: string): Promise<{ sizeBytes: number; mime: string } | null> {
     this.assertOwned(tenantId, key);
@@ -108,6 +129,22 @@ export class StorageService implements OnApplicationShutdown {
     this.client?.destroy();
   }
 }
+
+/** Types a browser can show without running code; everything else is served as a download. */
+export const INLINE_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'audio/ogg',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/aac',
+  'audio/amr',
+  'audio/wav',
+  'video/mp4',
+  'video/3gpp',
+]);
 
 /** RFC 6266: an ASCII fallback plus the UTF-8 name, quotes and control characters removed. */
 export function contentDisposition(filename: string): string {
