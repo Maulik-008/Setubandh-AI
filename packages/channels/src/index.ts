@@ -36,3 +36,17 @@ export {
   type WhatsAppMediaKind,
   type WhatsAppTemplate,
 } from './whatsapp/sender';
+export {
+  downloadWhatsAppMedia,
+  MediaChecksumError,
+  MediaTooLargeError,
+  type DownloadedMedia,
+  type DownloadMediaOptions,
+} from './whatsapp/media';
+export { createSecretBox, type SecretBox } from './crypto/secret-box';
+export {
+  openWhatsappCredentials,
+  sealWhatsappCredentials,
+  whatsappCredentialsSchema,
+  type WhatsappCredentials,
+} from './crypto/credentials';

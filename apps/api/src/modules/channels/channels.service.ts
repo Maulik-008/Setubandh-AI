@@ -7,6 +7,7 @@ import {
   GraphClient,
   listMessageTemplates,
   registerPhoneNumber,
+  sealWhatsappCredentials,
   subscribeApp,
   type ConnectStep,
 } from '@setubandh/channels';
@@ -29,12 +30,6 @@ import {
 } from './channels.repository';
 
 export const GRAPH_CLIENT = Symbol('GRAPH_CLIENT');
-
-/** What `channels.credentials_enc` holds once opened. Never returned, never logged. */
-export interface WhatsappCredentials {
-  accessToken: string;
-  pin: string;
-}
 
 /** The response allowlist (M1-16 spec): no credentials, no raw Meta data. */
 export function toChannelResponse(c: ChannelRow): ChannelResponse {
@@ -118,7 +113,6 @@ export class ChannelsService {
       listMessageTemplates(this.graph, accessToken, input.wabaId),
     );
 
-    const credentials: WhatsappCredentials = { accessToken, pin };
     const channel = await this.repo.createWhatsapp(
       tenantId,
       userId,
@@ -127,7 +121,7 @@ export class ChannelsService {
         name: details.verifiedName ?? details.displayNumber ?? 'WhatsApp',
         phoneNumberId: input.phoneNumberId,
         meta: { wabaId: input.wabaId, ...details },
-        credentialsEnc: this.box.seal(JSON.stringify(credentials)),
+        credentialsEnc: sealWhatsappCredentials(this.box, { accessToken, pin }),
         templates,
       },
       limit,
