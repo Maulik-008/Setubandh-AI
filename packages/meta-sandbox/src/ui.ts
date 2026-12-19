@@ -231,13 +231,13 @@ export function simulatorPage(): string {
       b.append(el('div', {}, p.verifiedName + ' · ' + p.displayNumber));
       b.append(el('div', { class: 'small' }, (p.registered ? 'registered' : 'not registered') + ' · ' + (p.subscribed ? 'subscribed' : 'not subscribed') + ' · ' + p.quality));
       b.onclick = function () { phoneId = p.phoneNumberId; localStorage.setItem('sb.phone', phoneId); render(); };
-      phones.append(el('li')).append(b);
+      var li = el('li'); li.append(b); phones.append(li);
     });
     var customers = $('customers'); customers.replaceChildren();
     data.customers.forEach(function (c) {
       var b = el('button', { type: 'button', 'aria-pressed': String(c.waId === customerId) }, c.name + ' · +' + c.waId);
       b.onclick = function () { customerId = c.waId; localStorage.setItem('sb.customer', customerId); render(); };
-      customers.append(el('li')).append(b);
+      var li = el('li'); li.append(b); customers.append(li);
     });
     var thread = $('thread'); var atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
     thread.replaceChildren();
@@ -274,9 +274,11 @@ export function simulatorPage(): string {
     var customer = data.customers.find(function (c) { return c.waId === customerId; });
     var kind = $('kind').value, body = { phoneNumberId: phoneId, customer: customer, kind: kind, text: $('text').value };
     if (kind === 'reaction') {
-      var lastOut = data.messages.filter(function (m) { return m.phoneNumberId === phoneId && m.customer === customerId && m.direction === 'out'; }).pop();
-      if (!lastOut) { alert('A reaction needs a business message to react to.'); return; }
-      body.targetId = lastOut.id; body.emoji = '👍';
+      // React to the business's last reply, or else to the last message in the chat.
+      var chat = data.messages.filter(function (m) { return m.phoneNumberId === phoneId && m.customer === customerId && m.type !== 'reaction'; });
+      var target = chat.filter(function (m) { return m.direction === 'out'; }).pop() || chat.pop();
+      if (!target) { alert('Send a message first: a reaction needs a message to react to.'); return; }
+      body.targetId = target.id; body.emoji = '👍';
     }
     api('inbound', body).then(function () { $('text').value = ''; refresh(); });
   });

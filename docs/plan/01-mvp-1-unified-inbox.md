@@ -566,12 +566,13 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 ### Week 4: Inbound pipeline and inbox list
 
 #### M1-18 Inbound pipeline
+**Spec:** [docs/specs/m1-18-inbound-pipeline/spec.md](../specs/m1-18-inbound-pipeline/spec.md)
 **Build:** `meta.event` processor: resolve tenant by `channel_routes`, upsert contact + identity, find or create the open conversation for contact + channel, insert message idempotently (`message_external_ids`), update `last_inbound_at`, `window_expires_at`, unread counts; `media.download` job saving to object storage; statuses update message rows (retry up to 5 times if the message row is not there yet); emit `message.received`.
 **Acceptance:**
-- [ ] The same webhook delivered twice creates one message.
-- [ ] A status arriving before its message is applied once the message exists.
-- [ ] Voice notes and images play / show from object storage.
-- [ ] A suspended tenant still stores inbound messages.
+- [x] The same webhook delivered twice creates one message.
+- [x] A status arriving before its message is applied once the message exists.
+- [x] Voice notes and images play / show from object storage. (Stored and served by signed URL; checked in the sandbox. The thread that shows them comes with M1-21.)
+- [x] A suspended tenant still stores inbound messages.
 
 #### M1-19 Realtime gateway
 **Build:** Socket.IO `/rt` with the Redis Streams adapter on Valkey; auth on connect; `workspace:join` with membership check; rooms `tenant:`, `user:`, `conversation:`; client event bus that patches TanStack Query caches; reconnect refetch.

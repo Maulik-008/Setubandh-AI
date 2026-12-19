@@ -24,7 +24,7 @@ Needs Docker and Node 26. It never reads or writes your `.env`: `scripts/sandbox
 The app talks to it through the same config it uses for Meta: `META_GRAPH_BASE_URL` (Graph API) and `META_SDK_URL` (Facebook JS SDK). No app code knows it is a sandbox.
 
 - **Embedded Signup.** The fake SDK opens a popup labelled "Sandbox, not Meta": connect a number, finish without a number, or cancel. Then the real API runs the real onboarding calls (code exchange, register, subscribe, number details, templates) against the fake Graph API.
-- **Simulator** (http://localhost:4100). You play the customer. You can send text, an image, a voice note, a document, a location, a reaction or an unsupported type. Each one reaches `POST /webhooks/meta` as a webhook signed with the sandbox app secret.
+- **Simulator** (http://localhost:4100). You play the customer. You can send text, an image, a voice note, a document, a location, a reaction (to the business's last reply, or else to the last message) or an unsupported type. Each one reaches `POST /webhooks/meta` as a webhook signed with the sandbox app secret.
 - **Business replies.** Sends from the app appear in the simulator. Sandbox reports `sent` and then `delivered`. **Customer reads replies** reports `read`.
 - **Failures.** You can make the next send fail with 131047 (window closed), 131026, 131048, 131056 or 190 (token expired). You can also change the number's quality (sends `phone_number_quality_update`), or **redeliver** the last message with the same id (to test duplicate webhooks).
 - **Media.** Inbound media is served the way Meta serves it: `GET /{media-id}` returns a URL, and that URL needs the access token.
@@ -40,5 +40,8 @@ With the sandbox running, drive it with Playwright (`playwright-cli` skill, or a
 
 - Sign in, open Settings › Channels, click Connect WhatsApp, then "Connect number" in the popup. The number card shows its name, quality and limit.
 - Send a message in the simulator. A `webhook_events` row appears with the workspace's `tenant_id`.
+- (M1-18) Send text, an image, a voice note and a document, then **Redeliver last message**. The worker stores one contact, one open conversation and one message each (the redelivery adds nothing). Each attachment turns `ready` within seconds, and `GET /v1/attachments/:id` returns a signed URL that plays or shows the file. A reaction updates the conversation preview ("Reacted 👍") without adding to the unread count.
+
+The inbox screens arrive with M1-20 and M1-21. Until then, check the results in the database: `docker exec setubandh-sandbox-postgres-1 psql -U orbit_admin -d setubandh` (sandbox-only credentials).
 
 `packages/meta-sandbox/test` checks the sandbox against the production Meta code: onboarding functions, `WhatsAppSender` and `parseWhatsAppWebhook`.
