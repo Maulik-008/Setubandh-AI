@@ -9,6 +9,7 @@ import { COLOR_SCHEMES, expect, mockSignedInApi, test } from './fixtures';
 const APP_SCREENS = [
   { path: '/', heading: 'Home', level: 1 },
   { path: '/inbox', heading: 'Inbox', level: 1 },
+  { path: '/inbox/01900000-0000-7000-8000-00000000c000', heading: 'Meera Iyer', level: 2 },
   { path: '/settings/workspace', heading: 'Workspace profile', level: 2 },
   { path: '/settings/members', heading: 'Members', level: 2 },
   { path: '/settings/channels', heading: 'Channels', level: 2 },

@@ -17,7 +17,7 @@ import { seedAttachment } from './support/inbox';
 const PASSWORD = 'correct horse battery staple';
 
 type Client = Socket<ServerToClientEvents, ClientToServerEvents>;
-type Received = { event: keyof ServerToClientEvents; conversationId: string };
+type Received = { event: keyof ServerToClientEvents; conversationId: string; status?: string };
 
 describe('realtime gateway (M1-19)', () => {
   let t: AuthTestApp;
@@ -68,6 +68,9 @@ describe('realtime gateway (M1-19)', () => {
     );
     socket.on('conversation.updated', (e) =>
       seen.push({ event: 'conversation.updated', conversationId: e.conversationId }),
+    );
+    socket.on('message.status', (e) =>
+      seen.push({ event: 'message.status', conversationId: e.conversationId, status: e.status }),
     );
     return seen;
   };
@@ -233,6 +236,28 @@ describe('realtime gateway (M1-19)', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(seen).toEqual([
       { event: 'conversation.updated', conversationId: seeded.conversationId },
+    ]);
+  });
+
+  it('relays message.status (M1-21) with the new status, and nothing else', async () => {
+    const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
+    const owner = await connect(ownerToken);
+    await joinWorkspace(owner);
+    const seen = record(owner);
+    await publisher.publish(
+      APP_EVENTS_CHANNEL,
+      JSON.stringify({
+        type: 'message.status',
+        tenantId: workspaceId,
+        conversationId: seeded.conversationId,
+        messageId: seeded.messageId,
+        status: 'delivered',
+      }),
+    );
+    await waitFor(() => seen.length >= 1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(seen).toEqual([
+      { event: 'message.status', conversationId: seeded.conversationId, status: 'delivered' },
     ]);
   });
 

@@ -74,6 +74,18 @@ describe('bindRealtime (M1-19)', () => {
     ]);
   });
 
+  it('refetches only the thread when a message status moves (M1-21)', () => {
+    const { socket, keys } = setup();
+    socket.serverConnects();
+    socket.emit('message.status', {
+      workspaceId: 'ws-a',
+      conversationId: 'c1',
+      messageId: 'm1',
+      status: 'delivered',
+    });
+    expect(keys()).toEqual([['ws-a', 'conversations', 'thread', 'c1']]);
+  });
+
   it('refetches the workspace after a reconnect, not on the first connect', () => {
     const { socket, keys } = setup();
     socket.serverConnects();

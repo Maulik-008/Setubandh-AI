@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import {
   APP_EVENTS_CHANNEL,
+  messageListResponseSchema,
   type ConversationCountsResponse,
   type ConversationListResponse,
+  type MessageListResponse,
 } from '@setubandh/shared';
 import { adminQuery } from '@setubandh/testing';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
-import { seedChannel, seedConversation } from './support/inbox';
+import { seedChannel, seedConversation, seedMessage } from './support/inbox';
 
 // M1-20: GET /v1/conversations (views, channel filter, search, cursor pages), counts, read.
 const PASSWORD = 'correct horse battery staple';
@@ -333,5 +335,152 @@ describe('conversations: the inbox list (M1-20)', () => {
     // Generous bounds for shared CI machines; production targets are in the M1-34 load test.
     expect(first.ms).toBeLessThan(1000);
     expect(search.ms).toBeLessThan(2000);
+  });
+
+  describe('the thread (M1-21)', () => {
+    let channel: string;
+    let thread: string;
+    const content = {
+      text: { type: 'text', text: 'Hello' },
+      image: {
+        type: 'image',
+        media: { id: 'm1', mime: 'image/jpeg', sha256: null },
+        caption: 'Front',
+      },
+      video: { type: 'video', media: { id: 'm2', mime: 'video/mp4', sha256: null }, caption: null },
+      audio: { type: 'audio', media: { id: 'm3', mime: 'audio/ogg', sha256: null }, voice: true },
+      document: {
+        type: 'document',
+        media: { id: 'm4', mime: 'application/pdf', sha256: null },
+        caption: null,
+        filename: 'invoice.pdf',
+      },
+      sticker: {
+        type: 'sticker',
+        media: { id: 'm5', mime: 'image/webp', sha256: null },
+        animated: false,
+      },
+      location: {
+        type: 'location',
+        latitude: 19.07,
+        longitude: 72.87,
+        name: 'Shop',
+        address: null,
+      },
+      contacts: { type: 'contacts', contacts: [{ name: 'Ravi', phones: ['+919800000001'] }] },
+      reaction: { type: 'reaction', emoji: '👍', reactedToExternalId: 'wamid.1' },
+      interactive_reply: {
+        type: 'interactive_reply',
+        kind: 'list',
+        replyId: 'size-m',
+        title: 'Size M',
+        description: null,
+      },
+      button: { type: 'button', text: 'Track order', payload: null },
+      unsupported: { type: 'unsupported', originalType: 'poll' },
+    } as const;
+
+    beforeAll(async () => {
+      const db = t.db.adminUrl;
+      channel = await seedChannel(db, ws.id, 'Thread shop');
+      thread = (
+        await seedConversation(db, ws.id, { channelId: channel, contactName: 'Asha', texts: [] })
+      ).conversationId;
+      const start = Date.now() - 3_600_000;
+      for (const [i, c] of Object.values(content).entries()) {
+        await seedMessage(db, ws.id, {
+          conversationId: thread,
+          channelId: channel,
+          content: c,
+          sentAt: new Date(start + i * 1000),
+          attachment: 'media' in c ? { status: 'ready', mime: c.media.mime } : undefined,
+        });
+      }
+      await seedMessage(db, ws.id, {
+        conversationId: thread,
+        channelId: channel,
+        direction: 'out',
+        senderMembershipId: ws.ownerMembershipId,
+        content: { type: 'text', text: 'We open at 10' },
+        status: 'failed',
+        errorCode: '131047',
+        errorText: 'More than 24 hours have passed since the customer last replied.',
+        sentAt: new Date(start + 60_000),
+      });
+    });
+
+    const messages = async (token: string, conversationId: string, query = '') => {
+      const res = await call(
+        'GET',
+        `/v1/conversations/${conversationId}/messages${query}`,
+        token,
+        ws.id,
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json<MessageListResponse>();
+    };
+
+    it('AC: every inbound type comes back, newest first, with media and who sent it', async () => {
+      const page = await messages(ws.owner, thread);
+      expect(page.nextCursor).toBeNull();
+      const [latest, ...inbound] = page.data;
+      expect(latest).toMatchObject({
+        direction: 'out',
+        senderType: 'agent',
+        sender: { membershipId: ws.ownerMembershipId, name: 'Owner' },
+        status: 'failed',
+        error: { code: '131047', text: expect.stringContaining('24 hours') },
+        attachment: null,
+      });
+      expect(inbound.map((m) => m.content.type).reverse()).toEqual(Object.keys(content));
+      for (const m of inbound) {
+        expect(messageListResponseSchema.shape.data.element.parse(m)).toEqual(m);
+        expect(m).toMatchObject({
+          direction: 'in',
+          senderType: 'contact',
+          sender: null,
+          status: null,
+        });
+        if ('media' in m.content) {
+          expect(m.attachment).toMatchObject({ status: 'ready', mime: m.content.media.mime });
+        } else {
+          expect(m.attachment).toBeNull();
+        }
+      }
+    });
+
+    it('pages older messages with a cursor, none twice or missing', async () => {
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: MessageListResponse = await messages(
+          ws.owner,
+          thread,
+          `?limit=5${cursor ? `&cursor=${cursor}` : ''}`,
+        );
+        seen.push(...page.data.map((m) => m.id));
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(seen).toHaveLength(Object.keys(content).length + 1);
+      expect(new Set(seen).size).toBe(seen.length);
+    });
+
+    it('returns the conversation header, and 404 to a member who may not see it', async () => {
+      const res = await call('GET', `/v1/conversations/${thread}`, ws.owner, ws.id);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toMatchObject({ id: thread, contact: { name: 'Asha' } });
+      expect(
+        (await call('GET', `/v1/conversations/${ownersOne}`, ws.agent, ws.id)).statusCode,
+      ).toBe(404);
+      const hidden = await call('GET', `/v1/conversations/${ownersOne}/messages`, ws.agent, ws.id);
+      expect(hidden.statusCode).toBe(404);
+      const bad = await call(
+        'GET',
+        `/v1/conversations/${thread}/messages?cursor=nope`,
+        ws.owner,
+        ws.id,
+      );
+      expect(bad.statusCode).toBe(422);
+    });
   });
 });

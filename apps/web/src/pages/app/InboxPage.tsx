@@ -15,7 +15,7 @@ const LIST_FRAME = 'flex-col overflow-hidden h-[calc(100dvh-13rem)] min-h-96';
 // Below `lg` the list and the conversation are separate screens (plan §4.4).
 const LIST_PANE = [PANE, LIST_FRAME, 'flex'].join(' ');
 const LIST_PANE_BEHIND = [PANE, LIST_FRAME, 'hidden lg:flex'].join(' ');
-const THREAD_PANE = [PANE, 'flex p-6'].join(' ');
+const THREAD_PANE = [PANE, LIST_FRAME, 'flex'].join(' ');
 const THREAD_PANE_IDLE = [PANE, 'hidden items-center justify-center p-6 lg:flex'].join(' ');
 
 /** Inbox (M1-20; plan §4.4, requirements FR-INBOX-01..05, 08). */

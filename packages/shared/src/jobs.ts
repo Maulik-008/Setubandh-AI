@@ -1,3 +1,4 @@
+import { MESSAGE_STATUSES } from './enums';
 import { z } from './zod';
 
 // Background job contracts shared by the API (producer) and the worker (consumer). The worker
@@ -66,6 +67,16 @@ export const appEventSchema = z.discriminatedUnion('type', [
       tenantId: z.uuid(),
       conversationId: z.uuid(),
       messageId: z.uuid(),
+    })
+    .strict(),
+  // An outbound message's delivery state moved (M1-21): queued, sent, delivered, read, failed.
+  z
+    .object({
+      type: z.literal('message.status'),
+      tenantId: z.uuid(),
+      conversationId: z.uuid(),
+      messageId: z.uuid(),
+      status: z.enum(MESSAGE_STATUSES),
     })
     .strict(),
   // A conversation changed without a new message, e.g. it was read (M1-20).

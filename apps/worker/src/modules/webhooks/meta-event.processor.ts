@@ -13,7 +13,7 @@ import {
 import { Queue, UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { AppEvents } from '../../core/events';
-import { InboxRepository, type StoredMessage } from '../inbox';
+import { InboxRepository, type StatusOutcome, type StoredMessage } from '../inbox';
 
 export type MetaEventOutcome =
   | {
@@ -93,6 +93,7 @@ export class MetaEventProcessor extends WorkerHost {
     const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
     const parsedEvents = parseWhatsAppWebhook(event.payload);
     const stored: StoredMessage[] = [];
+    const moved: Extract<StatusOutcome, { result: 'applied' }>[] = [];
     let duplicates = 0;
     let statuses = 0;
     let missing = 0;
@@ -120,6 +121,7 @@ export class MetaEventProcessor extends WorkerHost {
             const outcome = await this.inbox.applyStatus(tx, channelId, e);
             if (outcome.result === 'missing') missing += 1;
             else statuses += 1;
+            if (outcome.result === 'applied') moved.push(outcome);
           } else if (e.kind === 'parse_error') {
             parseErrors += 1;
           }
@@ -146,7 +148,7 @@ export class MetaEventProcessor extends WorkerHost {
       throw error;
     }
 
-    await this.afterCommit(tenantId, stored);
+    await this.afterCommit(tenantId, stored, moved);
     const result: MetaEventOutcome = {
       status: 'processed',
       routed: true,
@@ -162,7 +164,21 @@ export class MetaEventProcessor extends WorkerHost {
     return result;
   }
 
-  private async afterCommit(tenantId: string, stored: StoredMessage[]): Promise<void> {
+  private async afterCommit(
+    tenantId: string,
+    stored: StoredMessage[],
+    moved: Extract<StatusOutcome, { result: 'applied' }>[],
+  ): Promise<void> {
+    // Ticks move live in every open thread (M1-21).
+    for (const status of moved) {
+      await this.events.publish({
+        type: 'message.status',
+        tenantId,
+        conversationId: status.conversationId,
+        messageId: status.messageId,
+        status: status.status,
+      });
+    }
     for (const message of stored) {
       if (message.attachmentId) {
         const data: MediaDownloadJob = { tenantId, attachmentId: message.attachmentId };

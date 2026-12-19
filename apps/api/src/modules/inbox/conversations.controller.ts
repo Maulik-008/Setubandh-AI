@@ -3,10 +3,14 @@ import {
   conversationCountsQuerySchema,
   conversationListQuerySchema,
   conversationParamsSchema,
+  messageListQuerySchema,
   type ConversationCountsQuery,
   type ConversationCountsResponse,
+  type ConversationListItem,
   type ConversationListQuery,
   type ConversationListResponse,
+  type MessageListQuery,
+  type MessageListResponse,
 } from '@setubandh/shared';
 import { RequirePermission } from '../../core/access';
 import { ZodParams, ZodQuery } from '../../core/validation';
@@ -48,6 +52,28 @@ export class ConversationsController {
     @ZodQuery(conversationCountsQuerySchema) query: ConversationCountsQuery,
   ): Promise<ConversationCountsResponse> {
     return this.conversations.counts(viewer(ws, user), query.channelId);
+  }
+
+  @Get(':id')
+  @RequirePermission()
+  get(
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @ZodParams(conversationParamsSchema) params: { id: string },
+  ): Promise<ConversationListItem> {
+    return this.conversations.get(viewer(ws, user), params.id);
+  }
+
+  /** The thread (M1-21). A conversation the member cannot see answers 404. */
+  @Get(':id/messages')
+  @RequirePermission()
+  messages(
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @ZodParams(conversationParamsSchema) params: { id: string },
+    @ZodQuery(messageListQuerySchema) query: MessageListQuery,
+  ): Promise<MessageListResponse> {
+    return this.conversations.messages(viewer(ws, user), params.id, query);
   }
 
   @Post(':id/read')

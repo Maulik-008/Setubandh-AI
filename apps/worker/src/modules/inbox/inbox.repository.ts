@@ -18,6 +18,7 @@ import {
   isMediaContent,
   messagePreview,
   nextMessageStatus,
+  type MessageStatus,
   type NormalisedEvent,
 } from '@setubandh/shared';
 import { uuidv7 } from 'uuidv7';
@@ -34,7 +35,9 @@ export interface StoredMessage {
 export type MessageOutcome =
   ({ result: 'stored' } & StoredMessage) | { result: 'duplicate' } | { result: 'no_channel' };
 
-export type StatusOutcome = { result: 'applied' | 'stale' | 'missing' | 'no_channel' };
+export type StatusOutcome =
+  | { result: 'applied'; messageId: string; conversationId: string; status: MessageStatus }
+  | { result: 'stale' | 'missing' | 'no_channel' };
 
 const WINDOW_MS = 24 * 3600 * 1000;
 
@@ -164,7 +167,7 @@ export class InboxRepository {
     // concurrent statuses for the same message.
     const where = and(eq(messages.id, ref.messageId), eq(messages.createdAt, ref.createdAt));
     const [current] = await tx
-      .select({ status: messages.status })
+      .select({ status: messages.status, conversationId: messages.conversationId })
       .from(messages)
       .where(where)
       .for('update')
@@ -182,7 +185,12 @@ export class InboxRepository {
         updatedAt: sql`now()`,
       })
       .where(where);
-    return { result: 'applied' };
+    return {
+      result: 'applied',
+      messageId: ref.messageId,
+      conversationId: current.conversationId,
+      status: next,
+    };
   }
 
   private async findOrCreateContact(

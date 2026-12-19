@@ -3,27 +3,35 @@ import {
   AppError,
   z,
   type ConversationCountsResponse,
+  type ConversationListItem,
   type ConversationListQuery,
   type ConversationListResponse,
+  type MessageListQuery,
+  type MessageListResponse,
 } from '@setubandh/shared';
 import { AppEventsPublisher } from '../../core/valkey';
 import { MembershipService } from '../tenancy';
 import { ConversationsRepository, type InboxViewer } from './conversations.repository';
 
-/** Keyset cursor: the last row's `last_activity_at` (Postgres text, microseconds kept) and id. */
+type ListRow = Awaited<ReturnType<ConversationsRepository['list']>>[number];
+
+/** A removed member keeps their conversations and messages until reassigned (M1-23). */
+const FORMER_MEMBER = 'Former member';
+
+/** Keyset cursor: the last row's timestamp (Postgres text, microseconds kept) and id. */
 const cursorSchema = z.tuple([z.string().min(10).max(40), z.uuid()]);
 
-export function encodeCursor(lastActivityAt: string, id: string): string {
-  return Buffer.from(JSON.stringify([lastActivityAt, id])).toString('base64url');
+export function encodeCursor(at: string, id: string): string {
+  return Buffer.from(JSON.stringify([at, id])).toString('base64url');
 }
 
-function decodeCursor(cursor: string): { lastActivityAt: string; id: string } {
+function decodeCursor(cursor: string): { at: string; id: string } {
   try {
     const parsed = cursorSchema.safeParse(
       JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')),
     );
     if (parsed.success && !Number.isNaN(Date.parse(parsed.data[0]))) {
-      return { lastActivityAt: parsed.data[0], id: parsed.data[1] };
+      return { at: parsed.data[0], id: parsed.data[1] };
     }
   } catch {
     // Falls through to the validation error.
@@ -31,7 +39,27 @@ function decodeCursor(cursor: string): { lastActivityAt: string; id: string } {
   throw new AppError('VALIDATION_FAILED', { details: { fields: { cursor: 'Invalid cursor.' } } });
 }
 
-/** The inbox list (M1-20; requirements FR-INBOX-01..05). */
+const toActivity = (c: { at: string; id: string }) => ({ lastActivityAt: c.at, id: c.id });
+
+function toItem(r: ListRow, names: Map<string, string>): ConversationListItem {
+  return {
+    id: r.id,
+    status: r.status,
+    channel: { id: r.channelId, type: r.channelType, name: r.channelName },
+    contact: { id: r.contactId, name: r.contactName, phone: r.contactPhone },
+    assignee: r.assigneeMembershipId
+      ? {
+          membershipId: r.assigneeMembershipId,
+          name: names.get(r.assigneeMembershipId) ?? FORMER_MEMBER,
+        }
+      : null,
+    lastMessagePreview: r.lastMessagePreview,
+    lastActivityAt: r.lastActivityAt.toISOString(),
+    unreadCount: r.unreadCount,
+  };
+}
+
+/** The inbox list (M1-20; requirements FR-INBOX-01..05) and the thread (M1-21). */
 @Injectable()
 export class ConversationsService {
   constructor(
@@ -46,7 +74,7 @@ export class ConversationsService {
       channelId: query.channelId,
       q: query.q,
       limit: query.limit,
-      after: query.cursor ? decodeCursor(query.cursor) : undefined,
+      after: query.cursor ? toActivity(decodeCursor(query.cursor)) : undefined,
     });
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
@@ -54,21 +82,66 @@ export class ConversationsService {
       ...new Set(page.flatMap((r) => (r.assigneeMembershipId ? [r.assigneeMembershipId] : []))),
     ]);
     return {
+      data: page.map((r) => toItem(r, names)),
+      nextCursor: rows.length > query.limit && last ? encodeCursor(last.cursorAt, last.id) : null,
+    };
+  }
+
+  /** The open conversation's header (deep links have no list row to read it from). */
+  async get(viewer: InboxViewer, conversationId: string): Promise<ConversationListItem> {
+    const row = await this.repo.findOne(viewer, conversationId);
+    if (!row) throw new AppError('NOT_FOUND');
+    const names = await this.memberships.names(
+      viewer.tenantId,
+      row.assigneeMembershipId ? [row.assigneeMembershipId] : [],
+    );
+    return toItem(row, names);
+  }
+
+  /** The thread (M1-21; FR-INBOX-10..12): newest first, every message with who sent it. */
+  async messages(
+    viewer: InboxViewer,
+    conversationId: string,
+    query: MessageListQuery,
+  ): Promise<MessageListResponse> {
+    if (!(await this.repo.findOne(viewer, conversationId))) throw new AppError('NOT_FOUND');
+    const after = query.cursor ? decodeCursor(query.cursor) : undefined;
+    const rows = await this.repo.messages(viewer, conversationId, {
+      limit: query.limit,
+      after: after && { sentAt: after.at, id: after.id },
+    });
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    const names = await this.memberships.names(viewer.tenantId, [
+      ...new Set(page.flatMap((r) => (r.senderMembershipId ? [r.senderMembershipId] : []))),
+    ]);
+    return {
       data: page.map((r) => ({
         id: r.id,
-        status: r.status,
-        channel: { id: r.channelId, type: r.channelType, name: r.channelName },
-        contact: { id: r.contactId, name: r.contactName, phone: r.contactPhone },
-        assignee: r.assigneeMembershipId
+        direction: r.direction,
+        senderType: r.senderType,
+        sender: r.senderMembershipId
           ? {
-              membershipId: r.assigneeMembershipId,
-              // A member who left keeps their conversations until they are reassigned (M1-23).
-              name: names.get(r.assigneeMembershipId) ?? 'Former member',
+              membershipId: r.senderMembershipId,
+              name: names.get(r.senderMembershipId) ?? FORMER_MEMBER,
             }
           : null,
-        lastMessagePreview: r.lastMessagePreview,
-        lastActivityAt: r.lastActivityAt.toISOString(),
-        unreadCount: r.unreadCount,
+        content: r.content,
+        status: r.status,
+        error:
+          r.status === 'failed'
+            ? { code: r.errorCode ?? 'unknown', text: r.errorText ?? 'The message was not sent.' }
+            : null,
+        sentAt: r.sentAt.toISOString(),
+        attachment: r.attachmentId
+          ? {
+              id: r.attachmentId,
+              status: r.attachmentStatus!,
+              mime: r.attachmentMime,
+              filename: r.attachmentFilename,
+              sizeBytes: r.attachmentSize,
+            }
+          : null,
       })),
       nextCursor: rows.length > query.limit && last ? encodeCursor(last.cursorAt, last.id) : null,
     };

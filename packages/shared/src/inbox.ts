@@ -1,6 +1,13 @@
 import { CHANNEL_TYPES } from './channels';
-import { CONVERSATION_STATUSES, type MessageStatus } from './enums';
-import type { NormalisedContent } from './normalised';
+import {
+  ATTACHMENT_STATUSES,
+  CONVERSATION_STATUSES,
+  MESSAGE_DIRECTIONS,
+  MESSAGE_SENDER_TYPES,
+  MESSAGE_STATUSES,
+  type MessageStatus,
+} from './enums';
+import { normalisedContentSchema, type NormalisedContent } from './normalised';
 import { z } from './zod';
 
 // Inbox rules shared by the worker (M1-18) and the web app (M1-20, M1-21).
@@ -159,3 +166,46 @@ export const conversationCountsResponseSchema = z.object({
 export type ConversationCountsResponse = z.infer<typeof conversationCountsResponseSchema>;
 
 export const conversationParamsSchema = z.object({ id: z.uuid() }).strict();
+
+// --- Thread (M1-21; requirements FR-INBOX-10..12, §12.2) -----------------------------------------
+
+/** `GET /v1/conversations/:id/messages`: newest first, older pages through `cursor`. */
+export const messageListQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(CONVERSATION_PAGE_MAX).default(50),
+    cursor: z.string().max(200).optional(),
+  })
+  .strict();
+export type MessageListQuery = z.infer<typeof messageListQuerySchema>;
+
+/** The stored copy of a message's media; fetch it through `GET /v1/attachments/:id`. */
+export const threadAttachmentSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(ATTACHMENT_STATUSES),
+  mime: z.string().nullable(),
+  filename: z.string().nullable(),
+  sizeBytes: z.number().int().nonnegative().nullable(),
+});
+export type ThreadAttachment = z.infer<typeof threadAttachmentSchema>;
+
+export const threadMessageSchema = z.object({
+  id: z.uuid(),
+  direction: z.enum(MESSAGE_DIRECTIONS),
+  senderType: z.enum(MESSAGE_SENDER_TYPES),
+  /** The member who sent it, for agent messages ("who sent it" is never ambiguous). */
+  sender: z.object({ membershipId: z.uuid(), name: z.string() }).nullable(),
+  content: normalisedContentSchema,
+  /** Delivery state of outbound messages; null for inbound. */
+  status: z.enum(MESSAGE_STATUSES).nullable(),
+  /** Why a send failed, in plain words (FR-INBOX-12). */
+  error: z.object({ code: z.string(), text: z.string() }).nullable(),
+  sentAt: z.iso.datetime(),
+  attachment: threadAttachmentSchema.nullable(),
+});
+export type ThreadMessage = z.infer<typeof threadMessageSchema>;
+
+export const messageListResponseSchema = z.object({
+  data: z.array(threadMessageSchema),
+  nextCursor: z.string().nullable(),
+});
+export type MessageListResponse = z.infer<typeof messageListResponseSchema>;

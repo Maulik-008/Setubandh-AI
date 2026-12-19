@@ -1,3 +1,4 @@
+import { MESSAGE_STATUSES } from './enums';
 import { z } from './zod';
 
 // Realtime over Socket.IO (M1-19; requirements §12.4). Delivery is best effort: clients refetch
@@ -30,9 +31,19 @@ export const conversationUpdatedEventSchema = z.object({
 });
 export type ConversationUpdatedEvent = z.infer<typeof conversationUpdatedEventSchema>;
 
+/** An outbound message's delivery state moved (§12.4); the client refetches the thread. */
+export const messageStatusEventSchema = z.object({
+  workspaceId: z.uuid(),
+  conversationId: z.uuid(),
+  messageId: z.uuid(),
+  status: z.enum(MESSAGE_STATUSES),
+});
+export type MessageStatusEvent = z.infer<typeof messageStatusEventSchema>;
+
 export interface ServerToClientEvents {
   'message.created': (event: MessageCreatedEvent) => void;
   'conversation.updated': (event: ConversationUpdatedEvent) => void;
+  'message.status': (event: MessageStatusEvent) => void;
 }
 
 export interface ClientToServerEvents {

@@ -40,6 +40,8 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
   'POST /v1/files/:id/complete': (a) => ({ params: { id: a.fileId } }),
   'GET /v1/attachments/:id': (a) => ({ params: { id: a.attachmentId } }),
   'POST /v1/conversations/:id/read': (a) => ({ params: { id: a.conversationId } }),
+  'GET /v1/conversations/:id': (a) => ({ params: { id: a.conversationId } }),
+  'GET /v1/conversations/:id/messages': (a) => ({ params: { id: a.conversationId } }),
 };
 
 const key = (r: RouteInfo) => `${r.method} ${r.path}`;

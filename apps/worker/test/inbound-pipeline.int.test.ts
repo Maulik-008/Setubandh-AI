@@ -335,6 +335,20 @@ describe('inbound pipeline (M1-18)', () => {
       await run(status(externalId, message.recipient, 'read'));
       await run(status(externalId, message.recipient, 'delivered')); // late
       expect(await statusOf(message.id)).toMatchObject({ status: 'read' });
+      // Ticks move live (M1-21): one event per applied status, none for the late one.
+      const moves = await waitFor(
+        () => Promise.resolve(published.filter((e) => e.messageId === message.id)),
+        (events) => events.length >= 1,
+      );
+      expect(moves).toEqual([
+        {
+          type: 'message.status',
+          tenantId: tenant,
+          conversationId: expect.any(String),
+          messageId: message.id,
+          status: 'read',
+        },
+      ]);
 
       const failing = `wamid.${uuidv7()}`;
       const other = await outbound(failing, 'sent');

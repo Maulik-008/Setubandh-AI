@@ -1,12 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
+  attachments,
   channels,
   contacts,
   conversations,
   desc,
   eq,
   isNull,
+  messages,
   ne,
   or,
   sql,
@@ -79,6 +81,23 @@ function matches(q: string): SQL {
   return or(...terms)!;
 }
 
+/** What a list row (and the open conversation's header) reads. */
+const LIST_COLUMNS = {
+  id: conversations.id,
+  status: conversations.status,
+  assigneeMembershipId: conversations.assigneeMembershipId,
+  lastMessagePreview: conversations.lastMessagePreview,
+  lastActivityAt: conversations.lastActivityAt,
+  cursorAt: sql<string>`${conversations.lastActivityAt}::text`,
+  unreadCount: conversations.unreadCount,
+  channelId: channels.id,
+  channelType: channels.type,
+  channelName: channels.name,
+  contactId: contacts.id,
+  contactName: contacts.name,
+  contactPhone: contacts.phoneE164,
+};
+
 /** Conversation reads and writes for the inbox. Tenant data: withTenant only (rule 1). */
 @Injectable()
 export class ConversationsRepository {
@@ -109,27 +128,76 @@ export class ConversationsRepository {
     );
     return this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
       tx
-        .select({
-          id: conversations.id,
-          status: conversations.status,
-          assigneeMembershipId: conversations.assigneeMembershipId,
-          lastMessagePreview: conversations.lastMessagePreview,
-          lastActivityAt: conversations.lastActivityAt,
-          cursorAt: sql<string>`${conversations.lastActivityAt}::text`,
-          unreadCount: conversations.unreadCount,
-          channelId: channels.id,
-          channelType: channels.type,
-          channelName: channels.name,
-          contactId: contacts.id,
-          contactName: contacts.name,
-          contactPhone: contacts.phoneE164,
-        })
+        .select(LIST_COLUMNS)
         .from(conversations)
         .innerJoin(contacts, eq(contacts.id, conversations.contactId))
         .innerJoin(channels, eq(channels.id, conversations.channelId))
         .where(where)
         .orderBy(desc(conversations.lastActivityAt), desc(conversations.id))
         .limit(filter.limit + 1),
+    );
+  }
+
+  /** One conversation as a list row, or undefined when it is missing or not visible. */
+  async findOne(viewer: InboxViewer, conversationId: string) {
+    const [row] = await this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
+      tx
+        .select(LIST_COLUMNS)
+        .from(conversations)
+        .innerJoin(contacts, eq(contacts.id, conversations.contactId))
+        .innerJoin(channels, eq(channels.id, conversations.channelId))
+        .where(and(eq(conversations.id, conversationId), visibleTo(viewer)))
+        .limit(1),
+    );
+    return row;
+  }
+
+  /**
+   * One page of a thread, newest first (ordered by the channel's clock, §10.4), each message with
+   * its stored media. The caller has checked the conversation is visible.
+   */
+  messages(
+    viewer: InboxViewer,
+    conversationId: string,
+    page: { limit: number; after?: { sentAt: string; id: string } },
+  ) {
+    return this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
+      tx
+        .select({
+          id: messages.id,
+          direction: messages.direction,
+          senderType: messages.senderType,
+          senderMembershipId: messages.senderMembershipId,
+          content: messages.content,
+          status: messages.status,
+          errorCode: messages.errorCode,
+          errorText: messages.errorText,
+          sentAt: messages.sentAt,
+          cursorAt: sql<string>`${messages.sentAt}::text`,
+          attachmentId: attachments.id,
+          attachmentStatus: attachments.status,
+          attachmentMime: attachments.mime,
+          attachmentFilename: attachments.filename,
+          attachmentSize: attachments.sizeBytes,
+        })
+        .from(messages)
+        .leftJoin(
+          attachments,
+          and(
+            eq(attachments.messageId, messages.id),
+            eq(attachments.messageCreatedAt, messages.createdAt),
+          ),
+        )
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            page.after
+              ? sql`(${messages.sentAt}, ${messages.id}) < (${page.after.sentAt}::timestamptz, ${page.after.id}::uuid)`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(messages.sentAt), desc(messages.id))
+        .limit(page.limit + 1),
     );
   }
 

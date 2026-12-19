@@ -1,0 +1,159 @@
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
+import type { ThreadMessage } from '@setubandh/shared';
+import { Fragment, useLayoutEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ApiError } from '../../../../api/client';
+import { useThread } from '../../../../api/inbox';
+import { MessageItem } from './MessageItem';
+
+/** Within this many pixels of the end counts as "reading the latest". */
+const NEAR_END = 120;
+
+const dayKey = (iso: string) => new Date(iso).toDateString();
+
+function dayLabel(iso: string, now: Date, locale: string, t: (key: string) => string) {
+  const day = new Date(iso);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = Math.round(
+    (today.getTime() - new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()) /
+      86_400_000,
+  );
+  if (diff === 0) return t('inbox.thread.today');
+  if (diff === 1) return t('inbox.thread.yesterday');
+  return new Intl.DateTimeFormat(locale, {
+    weekday: diff < 7 ? 'long' : undefined,
+    day: 'numeric',
+    month: 'long',
+    year: day.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  }).format(day);
+}
+
+interface Props {
+  conversationId: string;
+  contactName: string;
+}
+
+/**
+ * The thread (FR-INBOX-10..12), oldest at the top. It opens at the latest message and follows new
+ * ones while the reader is at the end; earlier pages load on request, keeping the reader's place.
+ */
+export function Thread({ conversationId, contactName }: Props) {
+  const { t, i18n } = useTranslation();
+  const query = useThread(conversationId);
+  const messages = useMemo<ThreadMessage[]>(
+    () => (query.data?.pages.flatMap((p) => p.data) ?? []).slice().reverse(),
+    [query.data],
+  );
+  const scrollRef = useRef<HTMLElement>(null);
+  const atEnd = useRef(true);
+  const lastId = useRef<string | undefined>(undefined);
+  const restore = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (restore.current !== null) {
+      // An earlier page went in above: keep the same messages in view.
+      el.scrollTop = el.scrollHeight - restore.current;
+      restore.current = null;
+      return;
+    }
+    const newest = messages.at(-1)?.id;
+    if (newest !== lastId.current && atEnd.current) el.scrollTop = el.scrollHeight;
+    lastId.current = newest;
+  }, [messages]);
+
+  const loadEarlier = () => {
+    const el = scrollRef.current;
+    if (el) restore.current = el.scrollHeight - el.scrollTop;
+    void query.fetchNextPage();
+  };
+
+  if (query.isPending) {
+    return (
+      <span
+        role="status"
+        aria-label={t('inbox.thread.loading')}
+        className="flex flex-1 flex-col gap-4 p-6"
+      >
+        {[60, 40, 70, 50].map((width, index) => (
+          <span key={index} className={index % 2 ? 'flex justify-end' : 'flex'}>
+            <Skeleton height={44} width={`${width}%`} radius={4} index={index} />
+          </span>
+        ))}
+      </span>
+    );
+  }
+
+  if (query.isError) {
+    return (
+      <span className="block p-6">
+        <Banner
+          status="error"
+          title={
+            query.error instanceof ApiError ? query.error.message : t('inbox.thread.loadFailed')
+          }
+          description={t('inbox.loadFailedLead')}
+          endContent={
+            <Button size="sm" label={t('routeError.retry')} onClick={() => void query.refetch()} />
+          }
+        />
+      </span>
+    );
+  }
+
+  const now = new Date();
+  const locale = i18n.resolvedLanguage ?? 'en';
+
+  return (
+    <section
+      ref={scrollRef}
+      aria-label={t('inbox.thread.label')}
+      onScroll={(event) => {
+        const el = event.currentTarget;
+        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+      }}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+    >
+      {query.hasNextPage ? (
+        <span className="flex justify-center pb-4">
+          <Button
+            size="sm"
+            label={t('inbox.thread.earlier')}
+            isLoading={query.isFetchingNextPage}
+            onClick={loadEarlier}
+          />
+        </span>
+      ) : null}
+      {messages.length === 0 ? (
+        <span className="flex justify-center py-10 text-sm text-secondary">
+          {t('inbox.thread.empty')}
+        </span>
+      ) : null}
+      <span role="log" aria-live="polite" aria-label={t('inbox.thread.logLabel')} className="block">
+        <ol className="flex flex-col gap-3">
+          {messages.map((message, index) => {
+            const newDay =
+              index === 0 || dayKey(message.sentAt) !== dayKey(messages[index - 1]!.sentAt);
+            return (
+              <Fragment key={message.id}>
+                {newDay ? (
+                  <li className="flex justify-center py-1">
+                    <span className="rounded-full bg-surface-1 px-3 py-0.5 font-mono text-[11px] text-secondary">
+                      {dayLabel(message.sentAt, now, locale, t)}
+                    </span>
+                  </li>
+                ) : null}
+                <li>
+                  <MessageItem message={message} contactName={contactName} />
+                </li>
+              </Fragment>
+            );
+          })}
+        </ol>
+      </span>
+    </section>
+  );
+}

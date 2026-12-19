@@ -53,6 +53,47 @@ const INBOX_ROWS = [
   unreadCount: r.unread,
 }));
 
+const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const INBOX_THREAD = [
+  {
+    direction: 'in',
+    senderType: 'contact',
+    sender: null,
+    status: null,
+    error: null,
+    content: { type: 'text', text: 'Is the silk dupatta in stock?' },
+  },
+  {
+    direction: 'out',
+    senderType: 'agent',
+    status: 'read',
+    error: null,
+    sender: { membershipId: '01900000-0000-7000-8000-0000000000f1', name: 'Ravi Kumar' },
+    content: { type: 'text', text: 'Yes, maroon is in stock.' },
+  },
+  {
+    direction: 'out',
+    senderType: 'ai',
+    sender: null,
+    status: 'delivered',
+    error: null,
+    content: { type: 'text', text: 'It ships in 2 days.' },
+  },
+  {
+    direction: 'out',
+    senderType: 'agent',
+    status: 'failed',
+    sender: { membershipId: '01900000-0000-7000-8000-0000000000f1', name: 'Ravi Kumar' },
+    error: { code: '131047', text: 'More than 24 hours have passed since the customer replied.' },
+    content: { type: 'text', text: 'A code for you: FESTIVE10' },
+  },
+].map((m, n) => ({
+  ...m,
+  id: `01900000-0000-7000-8000-00000000e10${n}`,
+  sentAt: at(30 - n),
+  attachment: null,
+}));
+
 export async function mockSignedInApi(
   page: Page,
   options: { emailVerified?: boolean; channels?: object[] } = {},
@@ -91,6 +132,11 @@ export async function mockSignedInApi(
   );
   await page.route('**/v1/conversations/counts*', (route) =>
     route.fulfill(json({ all: 3, mine: 1, unassigned: 1, resolved: 12 })),
+  );
+  // M1-21: the first conversation's thread, with an agent reply, an AI reply and a failed send.
+  await page.route('**/v1/conversations/*', (route) => route.fulfill(json(conversations[0])));
+  await page.route('**/v1/conversations/*/messages*', (route) =>
+    route.fulfill(json({ data: INBOX_THREAD.toReversed(), nextCursor: null })),
   );
   await page.route('**/v1/conversations/*/read', (route) => route.fulfill({ status: 204 }));
   await page.route('https://connect.facebook.net/**', (route) =>

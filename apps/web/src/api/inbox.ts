@@ -1,7 +1,10 @@
 import type {
+  AttachmentUrlResponse,
   ConversationCountsResponse,
+  ConversationListItem,
   ConversationListResponse,
   ConversationView,
+  MessageListResponse,
 } from '@setubandh/shared';
 import {
   useInfiniteQuery,
@@ -70,6 +73,11 @@ export function useMarkRead() {
   return useMutation({
     mutationFn: (conversationId: string) =>
       api<void>(`/v1/conversations/${conversationId}/read`, { method: 'POST' }),
+    // A list fetched while the read was in flight still holds the old count.
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: [...inboxKeys.conversations(active?.id ?? ''), 'list'],
+      }),
     onMutate: (conversationId) => {
       queryClient.setQueriesData<InfiniteData<ConversationListResponse>>(
         { queryKey: [...inboxKeys.conversations(active?.id ?? ''), 'list'] },
@@ -83,5 +91,59 @@ export function useMarkRead() {
           },
       );
     },
+  });
+}
+
+/** The open conversation's header. A list row, if one is loaded, shows at once. */
+export function useConversation(conversationId: string | undefined) {
+  const { active } = useWorkspace();
+  const queryClient = useQueryClient();
+  const workspaceId = active?.id ?? '';
+  return useQuery({
+    queryKey: [...inboxKeys.conversations(workspaceId), 'one', conversationId],
+    queryFn: () => api<ConversationListItem>(`/v1/conversations/${conversationId}`),
+    enabled: !!active && !!conversationId,
+    placeholderData: () => {
+      const lists = queryClient.getQueriesData<InfiniteData<ConversationListResponse>>({
+        queryKey: [...inboxKeys.conversations(workspaceId), 'list'],
+      });
+      for (const [, data] of lists) {
+        const found = data?.pages.flatMap((p) => p.data).find((c) => c.id === conversationId);
+        if (found) return found;
+      }
+      return undefined;
+    },
+  });
+}
+
+/** The thread (M1-21): pages come newest first; older ones load on request. */
+export function useThread(conversationId: string) {
+  const { active } = useWorkspace();
+  return useInfiniteQuery({
+    queryKey: inboxKeys.thread(active?.id ?? '', conversationId),
+    queryFn: ({ pageParam }) =>
+      api<MessageListResponse>(
+        `/v1/conversations/${conversationId}/messages?limit=${PAGE_SIZE}${pageParam ? `&cursor=${pageParam}` : ''}`,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: !!active,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/**
+ * A short-lived signed URL for a message's media (M1-18). It is fetched when the media is shown
+ * and kept a little less than its 5-minute life.
+ */
+export function useAttachmentUrl(attachmentId: string | null) {
+  const { active } = useWorkspace();
+  return useQuery({
+    queryKey: [active?.id ?? '', 'attachments', attachmentId],
+    queryFn: () => api<AttachmentUrlResponse>(`/v1/attachments/${attachmentId}`),
+    enabled: !!active && !!attachmentId,
+    staleTime: 4 * 60_000,
+    gcTime: 4 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }

@@ -155,9 +155,51 @@
       "pickTitle": "Pick a conversation",
       "pickDescription": "Choose one from the list to see who it is with. Search and views keep their place.",
       "back": "Back to conversations",
-      "threadSoon": "The message thread and the reply box come with the next update of the inbox."
+      "missingTitle": "This conversation is not available",
+      "missingDescription": "It may belong to a teammate now, or the link is wrong. Pick one from the list.",
+      "customer": "Customer"
     },
-    "viewsLabel": "Views"
+    "viewsLabel": "Views",
+    "thread": {
+      "label": "Messages",
+      "logLabel": "Message history",
+      "loading": "Loading messages",
+      "loadFailed": "Messages did not load.",
+      "earlier": "Load earlier messages",
+      "empty": "No messages yet.",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "from": "From {{name}}:",
+      "team": "Team",
+      "ai": "AI",
+      "automation": "Automation",
+      "failed": "Not sent: {{reason}}",
+      "status": {
+        "queued": "Queued",
+        "sent": "Sent",
+        "delivered": "Delivered",
+        "read": "Read",
+        "failed": "Failed"
+      },
+      "mediaLoading": "Media is still downloading",
+      "mediaFailed": "This media could not be downloaded.",
+      "alt": {
+        "image": "Photo from the customer",
+        "sticker": "Sticker"
+      },
+      "voiceNote": "Voice note",
+      "audio": "Audio",
+      "document": "Document",
+      "location": "Shared location",
+      "openMap": "Open in map",
+      "reacted": "Reacted {{emoji}} to a message",
+      "reactionRemoved": "Removed a reaction",
+      "picked": {
+        "button": "Tapped a button",
+        "list": "Picked from a list"
+      },
+      "tapped": "Tapped a quick reply"
+    }
   },
   "notFound": {
     "title": "Page not found",

@@ -77,7 +77,10 @@ function mockInbox(rows: ConversationListItem[], options: { channels?: object[] 
       const limit = Number(params.get('limit') ?? 50);
       const end = start + limit;
       return HttpResponse.json({
-        data: matching.slice(start, end),
+        // A read clears the count for everyone (M1-20), so later fetches show it cleared.
+        data: matching
+          .slice(start, end)
+          .map((r) => (log.reads.includes(r.id) ? { ...r, unreadCount: 0 } : r)),
         nextCursor: end < matching.length ? String(end) : null,
       });
     }),
@@ -85,6 +88,14 @@ function mockInbox(rows: ConversationListItem[], options: { channels?: object[] 
       log.counts.push(new URL(request.url).searchParams);
       return HttpResponse.json(COUNTS);
     }),
+    // The open conversation (M1-21): its header and an empty thread.
+    http.get('/v1/conversations/:id', ({ params }) => {
+      const row = rows.find((r) => r.id === params.id);
+      return row ? HttpResponse.json(row) : new HttpResponse(null, { status: 404 });
+    }),
+    http.get('/v1/conversations/:id/messages', () =>
+      HttpResponse.json({ data: [], nextCursor: null }),
+    ),
     http.post('/v1/conversations/:id/read', ({ params }) => {
       log.reads.push(String(params.id));
       return new HttpResponse(null, { status: 204 });

@@ -3,9 +3,12 @@ import {
   attachmentUrlResponseSchema,
   conversationCountsQuerySchema,
   conversationCountsResponseSchema,
+  conversationListItemSchema,
   conversationListQuerySchema,
   conversationListResponseSchema,
   conversationParamsSchema,
+  messageListQuerySchema,
+  messageListResponseSchema,
   z,
 } from '@setubandh/shared';
 import { registerRoute } from '../../core/openapi';
@@ -50,4 +53,26 @@ registerRoute({
   summary: 'Clear the unread count of a conversation (when it is opened)',
   request: { headers: workspaceHeader, params: conversationParamsSchema },
   responses: { 204: { description: 'Read' } },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/v1/conversations/{id}',
+  tags: ['inbox'],
+  summary: 'One conversation, as a list row; 404 when the member may not see it',
+  request: { headers: workspaceHeader, params: conversationParamsSchema },
+  responses: { 200: { description: 'Conversation', ...json(conversationListItemSchema) } },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/v1/conversations/{id}/messages',
+  tags: ['inbox'],
+  summary: 'The thread, newest first, with sender, delivery status and stored media',
+  request: {
+    headers: workspaceHeader,
+    params: conversationParamsSchema,
+    query: messageListQuerySchema,
+  },
+  responses: { 200: { description: 'One page', ...json(messageListResponseSchema) } },
 });

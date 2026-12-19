@@ -147,3 +147,73 @@ export async function seedConversation(
   }
   return { channelId, contactId, conversationId };
 }
+
+export interface SeedMessageOptions {
+  conversationId: string;
+  channelId: string;
+  content: Record<string, unknown> & { type: string };
+  direction?: 'in' | 'out';
+  senderType?: 'contact' | 'agent' | 'system' | 'ai' | 'automation';
+  senderMembershipId?: string | null;
+  status?: 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | null;
+  errorCode?: string | null;
+  errorText?: string | null;
+  sentAt?: Date;
+  /** Adds an attachment row for media content. */
+  attachment?: { status: 'pending' | 'ready' | 'failed'; mime?: string; filename?: string | null };
+}
+
+/** One message (any type) in a conversation, as the worker or the sender stores it. */
+export async function seedMessage(
+  adminUrl: string,
+  tenantId: string,
+  options: SeedMessageOptions,
+): Promise<{ messageId: string; attachmentId: string | null }> {
+  const messageId = uuidv7();
+  const sentAt = options.sentAt ?? new Date();
+  const direction = options.direction ?? 'in';
+  await adminQuery(
+    adminUrl,
+    `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type,
+       sender_membership_id, type, content, status, error_code, error_text, sent_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)`,
+    [
+      messageId,
+      tenantId,
+      options.conversationId,
+      options.channelId,
+      direction,
+      options.senderType ?? (direction === 'in' ? 'contact' : 'agent'),
+      options.senderMembershipId ?? null,
+      options.content.type,
+      JSON.stringify(options.content),
+      options.status ?? (direction === 'out' ? 'sent' : null),
+      options.errorCode ?? null,
+      options.errorText ?? null,
+      sentAt,
+    ],
+  );
+  if (!options.attachment) return { messageId, attachmentId: null };
+  const attachmentId = uuidv7();
+  const ready = options.attachment.status === 'ready';
+  await adminQuery(
+    adminUrl,
+    `INSERT INTO attachments (id, tenant_id, message_id, message_created_at, channel_id, kind, mime,
+       size_bytes, storage_key, filename, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      attachmentId,
+      tenantId,
+      messageId,
+      sentAt,
+      options.channelId,
+      options.content.type,
+      options.attachment.mime ?? 'image/jpeg',
+      ready ? 2048 : null,
+      ready ? `tenants/${tenantId}/attachments/${attachmentId}` : null,
+      options.attachment.filename ?? null,
+      options.attachment.status,
+    ],
+  );
+  return { messageId, attachmentId };
+}

@@ -7,6 +7,9 @@ export type RealtimeSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 /** Query keys the realtime events refresh. Every inbox query starts with these. */
 export const inboxKeys = {
   conversations: (workspaceId: string) => [workspaceId, 'conversations'] as const,
+  /** One conversation's thread (M1-21): under `conversations`, so inbox events refresh it too. */
+  thread: (workspaceId: string, conversationId: string) =>
+    [workspaceId, 'conversations', 'thread', conversationId] as const,
 };
 
 interface BindOptions {
@@ -78,8 +81,17 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
   socket.on('connect', onConnect);
   socket.on('connect_error', onConnectError);
   socket.on('disconnect', onDisconnect);
+  // Only the ticks moved: refetch that thread, not the list (M1-21).
+  const onStatus = (event: { workspaceId: string; conversationId: string }) => {
+    if (event.workspaceId !== workspace()) return;
+    void queryClient.invalidateQueries({
+      queryKey: inboxKeys.thread(event.workspaceId, event.conversationId),
+    });
+  };
+
   socket.on('message.created', onInboxEvent);
   socket.on('conversation.updated', onInboxEvent);
+  socket.on('message.status', onStatus);
 
   return {
     join,
@@ -91,6 +103,7 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
       socket.off('disconnect', onDisconnect);
       socket.off('message.created', onInboxEvent);
       socket.off('conversation.updated', onInboxEvent);
+      socket.off('message.status', onStatus);
     },
   };
 }

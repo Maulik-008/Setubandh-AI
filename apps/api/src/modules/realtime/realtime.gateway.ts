@@ -223,6 +223,16 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       conversation.assigneeMembershipId,
     );
     const target = nsp.local.to(audience);
+    if (event.type === 'message.status') {
+      // Only the ticks moved: the list row is unchanged.
+      target.emit('message.status', {
+        workspaceId: event.tenantId,
+        conversationId: event.conversationId,
+        messageId: event.messageId,
+        status: event.status,
+      });
+      return;
+    }
     if (event.type === 'message.received') {
       target.emit('message.created', {
         workspaceId: event.tenantId,
