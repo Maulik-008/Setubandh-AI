@@ -150,7 +150,8 @@ describe('settings (real Chromium, MSW-mocked API)', () => {
     renderApp('/settings/members');
     // The Owner's own row has no controls.
     await findVisibleText('Ravi Kumar');
-    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
+    // Rows can render before the workspace (and so the permission) has loaded: wait for controls.
+    expect(await screen.findAllByRole('button', { name: 'Remove' })).toHaveLength(1);
 
     await userEvent.click(await findVisibleByRole('combobox', 'Role for Ravi Kumar'));
     await userEvent.click(await findVisibleByRole('option', 'Admin'));
