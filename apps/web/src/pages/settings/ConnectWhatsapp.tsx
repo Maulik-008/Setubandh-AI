@@ -45,7 +45,7 @@ export function ConnectWhatsapp({
   useEffect(() => {
     if (!allowed || !config.data) return;
     let active = true;
-    loadFacebookSdk(config.data.appId, config.data.graphVersion).then(
+    loadFacebookSdk(config.data.appId, config.data.graphVersion, config.data.sdkUrl).then(
       (loaded) => active && setSdk(loaded),
       () => active && setSdkFailed(true),
     );
@@ -58,7 +58,7 @@ export function ConnectWhatsapp({
     if (!sdk || !config.data) return;
     onNotice(null);
     setPhase('popup');
-    const result = await launchEmbeddedSignup(sdk, config.data.configId);
+    const result = await launchEmbeddedSignup(sdk, config.data.configId, config.data.sdkUrl);
     if (result.kind === 'cancelled') {
       setPhase('idle');
       onNotice({ kind: 'cancelled' });

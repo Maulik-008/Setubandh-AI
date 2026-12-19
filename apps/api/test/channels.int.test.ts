@@ -181,7 +181,12 @@ describe('connect WhatsApp through Embedded Signup (requirements §10.2, FR-CH-0
     const o = await owner('Config Shop');
     const res = await call('GET', '/v1/channels/whatsapp/config', o);
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ appId: APP_ID, configId: CONFIG_ID, graphVersion: 'v24.0' });
+    expect(res.json()).toEqual({
+      appId: APP_ID,
+      configId: CONFIG_ID,
+      graphVersion: 'v24.0',
+      sdkUrl: 'https://connect.facebook.net/en_US/sdk.js',
+    });
     expect(res.body).not.toContain(APP_SECRET);
   });
 

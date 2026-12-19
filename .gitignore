@@ -40,3 +40,4 @@ CLAUDE.local.md
 
 # Claude Code agent worktrees (local only)
 .claude/worktrees/
+/.sandbox/

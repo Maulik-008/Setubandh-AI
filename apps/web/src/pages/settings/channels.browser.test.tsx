@@ -27,7 +27,12 @@ const CHANNEL = {
   tier: 'TIER_1K',
   connectedAt: '2026-12-15T09:00:00.000Z',
 };
-const CONFIG = { appId: '1234567890', configId: '987654321', graphVersion: 'v24.0' };
+const CONFIG = {
+  appId: '1234567890',
+  configId: '987654321',
+  graphVersion: 'v24.0',
+  sdkUrl: 'https://connect.facebook.net/en_US/sdk.js',
+};
 
 /** A stand-in for the Facebook JS SDK: records calls and lets the test finish or cancel. */
 function stubFacebookSdk() {

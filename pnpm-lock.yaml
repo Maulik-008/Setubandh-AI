@@ -618,6 +618,19 @@ importers:
         specifier: ^1.12.1
         version: 1.12.1(@swc/core@1.16.22)(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3)
 
+  packages/meta-sandbox:
+    dependencies:
+      '@setubandh/channels':
+        specifier: workspace:*
+        version: link:../channels
+    devDependencies:
+      '@setubandh/config':
+        specifier: workspace:*
+        version: link:../config
+      '@swc-node/register':
+        specifier: ^1.12.1
+        version: 1.12.1(@swc/core@1.16.22)(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3)
+
   packages/shared:
     dependencies:
       '@asteasolutions/zod-to-openapi':

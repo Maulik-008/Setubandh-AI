@@ -76,6 +76,31 @@ describe('parseEnv formats', () => {
   it('returns a frozen object', () => {
     expect(Object.isFrozen(parseEnv(validEnv()))).toBe(true);
   });
+
+  it("defaults the Facebook SDK URL to Meta's when it is empty", () => {
+    expect(parseEnv({ ...validEnv(), META_SDK_URL: '' }).META_SDK_URL).toBe(
+      'https://connect.facebook.net/en_US/sdk.js',
+    );
+  });
+
+  it('refuses stand-ins for Meta in production (the sandbox must never reach production)', () => {
+    const production = { ...validEnv(), NODE_ENV: 'production' };
+    expect(() => parseEnv(production)).not.toThrow();
+    const error = captureError(() =>
+      parseEnv({
+        ...production,
+        META_GRAPH_BASE_URL: 'http://localhost:4100',
+        META_SDK_URL: 'http://localhost:4100/sdk.js',
+      }),
+    );
+    expect(error.problems).toEqual([
+      'Invalid environment variable: META_GRAPH_BASE_URL must be https://graph.facebook.com in production',
+      'Invalid environment variable: META_SDK_URL must be https://connect.facebook.net/en_US/sdk.js in production',
+    ]);
+    expect(
+      parseEnv({ ...validEnv(), META_GRAPH_BASE_URL: 'http://localhost:4100' }).META_GRAPH_BASE_URL,
+    ).toBe('http://localhost:4100');
+  });
 });
 
 function captureError(fn: () => unknown): EnvError {

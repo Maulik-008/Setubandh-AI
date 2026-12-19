@@ -41,6 +41,8 @@ export const whatsappConfigResponseSchema = z.object({
   appId: z.string(),
   configId: z.string(),
   graphVersion: z.string(),
+  /** Facebook JS SDK to load: Meta's, or the local sandbox's fake (`pnpm sandbox`). */
+  sdkUrl: z.url(),
 });
 export type WhatsappConfigResponse = z.infer<typeof whatsappConfigResponseSchema>;
 

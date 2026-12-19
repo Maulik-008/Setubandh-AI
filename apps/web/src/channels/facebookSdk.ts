@@ -34,6 +34,14 @@ export const FACEBOOK_SDK_URL = 'https://connect.facebook.net/en_US/sdk.js';
 export const FACEBOOK_ORIGINS = ['https://www.facebook.com', 'https://web.facebook.com'];
 
 /**
+ * Origins allowed to post the session info: Facebook's for Meta's SDK, otherwise only the SDK's
+ * own origin (the local sandbox, `pnpm sandbox`). The API refuses a non-Meta SDK in production.
+ */
+export function sessionInfoOrigins(sdkUrl: string = FACEBOOK_SDK_URL): string[] {
+  return sdkUrl === FACEBOOK_SDK_URL ? FACEBOOK_ORIGINS : [new URL(sdkUrl).origin];
+}
+
+/**
  * `extras` for FB.login, from Meta's Embedded Signup docs (v4, session info version 3). Check
  * them against the current docs during platform setup (docs/guides/meta-dev-setup.md).
  */
@@ -51,7 +59,11 @@ function initOnce(sdk: FacebookSdk, appId: string, version: string): FacebookSdk
 }
 
 /** Load and initialise the SDK once per page. Resolves at once when it is already there. */
-export function loadFacebookSdk(appId: string, version: string): Promise<FacebookSdk> {
+export function loadFacebookSdk(
+  appId: string,
+  version: string,
+  sdkUrl: string = FACEBOOK_SDK_URL,
+): Promise<FacebookSdk> {
   if (window.FB) return Promise.resolve(initOnce(window.FB, appId, version));
   loading ??= new Promise<FacebookSdk>((resolve, reject) => {
     window.fbAsyncInit = () => {
@@ -59,7 +71,7 @@ export function loadFacebookSdk(appId: string, version: string): Promise<Faceboo
       else reject(new Error('The Facebook SDK did not start'));
     };
     const script = document.createElement('script');
-    script.src = FACEBOOK_SDK_URL;
+    script.src = sdkUrl;
     script.async = true;
     script.defer = true;
     script.crossOrigin = 'anonymous';
@@ -90,7 +102,9 @@ const SESSION_INFO_WAIT_MS = 10_000;
 export function launchEmbeddedSignup(
   sdk: FacebookSdk,
   configId: string,
+  sdkUrl: string = FACEBOOK_SDK_URL,
 ): Promise<EmbeddedSignupResult> {
+  const origins = sessionInfoOrigins(sdkUrl);
   return new Promise((resolve) => {
     let code: string | null = null;
     let ids: { wabaId: string; phoneNumberId: string } | null = null;
@@ -109,7 +123,7 @@ export function launchEmbeddedSignup(
     };
 
     function onMessage(event: MessageEvent) {
-      if (!FACEBOOK_ORIGINS.includes(event.origin)) return;
+      if (!origins.includes(event.origin)) return;
       let raw: unknown;
       try {
         raw = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;

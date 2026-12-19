@@ -1,0 +1,26 @@
+{
+  "name": "@setubandh/meta-sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local stand-in for Meta (Graph API, Embedded Signup popup, WhatsApp phone simulator) so the app runs end to end with no Meta account or credentials. Development and tests only.",
+  "exports": {
+    ".": {
+      "@setubandh/source": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --project unit",
+    "start": "node --conditions=@setubandh/source --import @swc-node/register/esm-register src/main.ts"
+  },
+  "dependencies": {
+    "@setubandh/channels": "workspace:*"
+  },
+  "devDependencies": {
+    "@setubandh/config": "workspace:*",
+    "@swc-node/register": "^1.12.1"
+  }
+}

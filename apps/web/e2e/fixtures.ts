@@ -49,7 +49,14 @@ export async function mockSignedInApi(
     route.fulfill(json({ channels: options.channels ?? [] })),
   );
   await page.route('**/v1/channels/whatsapp/config', (route) =>
-    route.fulfill(json({ appId: '1234567890', configId: '987654321', graphVersion: 'v24.0' })),
+    route.fulfill(
+      json({
+        appId: '1234567890',
+        configId: '987654321',
+        graphVersion: 'v24.0',
+        sdkUrl: 'https://connect.facebook.net/en_US/sdk.js',
+      }),
+    ),
   );
   await page.route('https://connect.facebook.net/**', (route) =>
     route.fulfill({

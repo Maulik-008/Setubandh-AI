@@ -52,6 +52,7 @@ const defaults = {
   META_VERIFY_TOKEN: secret(24),
   META_GRAPH_VERSION: 'v24.0',
   META_GRAPH_BASE_URL: 'https://graph.facebook.com',
+  META_SDK_URL: 'https://connect.facebook.net/en_US/sdk.js',
   META_ES_CONFIG_ID: PLACEHOLDER,
   ANTHROPIC_API_KEY: PLACEHOLDER,
   AI_MODEL_DEFAULT: 'claude-haiku-5-5',

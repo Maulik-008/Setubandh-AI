@@ -44,6 +44,9 @@ const strongSecret = required.refine((v) => v.length >= 32, {
 const httpUrlWithDefault = (fallback: string) =>
   z.preprocess((v) => (v === undefined || v === '' ? fallback : v), httpUrl);
 
+export const META_GRAPH_DEFAULT_URL = 'https://graph.facebook.com';
+export const META_SDK_DEFAULT_URL = 'https://connect.facebook.net/en_US/sdk.js';
+
 /**
  * Every environment variable from requirements §15.6. All are required at boot.
  * Keep in sync with `.env.example` (a test enforces this).
@@ -69,8 +72,10 @@ export const envSchema = z.object({
   META_VERIFY_TOKEN: required,
   META_GRAPH_VERSION: required,
   /** Graph API host (M1-16); tests point it at a fake Graph server. */
-  META_GRAPH_BASE_URL: httpUrlWithDefault('https://graph.facebook.com'),
+  META_GRAPH_BASE_URL: httpUrlWithDefault(META_GRAPH_DEFAULT_URL),
   META_ES_CONFIG_ID: required,
+  /** Facebook JS SDK for Embedded Signup; the local sandbox points it at its fake SDK. */
+  META_SDK_URL: httpUrlWithDefault(META_SDK_DEFAULT_URL),
   ANTHROPIC_API_KEY: required,
   AI_MODEL_DEFAULT: required,
   AI_MODEL_ESCALATION: required,

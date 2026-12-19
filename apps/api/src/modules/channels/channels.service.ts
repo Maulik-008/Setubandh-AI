@@ -75,6 +75,7 @@ export class ChannelsService {
       appId: this.env.META_APP_ID,
       configId: this.env.META_ES_CONFIG_ID,
       graphVersion: this.env.META_GRAPH_VERSION,
+      sdkUrl: this.env.META_SDK_URL,
     };
   }
 
