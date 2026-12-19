@@ -11,6 +11,7 @@ import { updateWorkspaceRequestSchema, z, type WorkspaceResponse } from '@setuba
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { ApiError } from '../../api/client';
 import { useUpdateWorkspace } from '../../api/settings';
 import { FormError } from '../../components/FormError';
 import { TextField } from '../../components/TextField';
@@ -32,7 +33,20 @@ type FormValues = z.infer<typeof formSchema>;
 export function WorkspaceSettingsPage() {
   const { t } = useTranslation();
   usePageTitle(t('settings.tabs.workspace'));
-  const { current } = useWorkspace();
+  const { current, currentError, retryCurrent } = useWorkspace();
+  if (!current && currentError) {
+    return (
+      <SettingsSection title={t('settings.workspace.title')}>
+        <Banner
+          status="error"
+          title={
+            currentError instanceof ApiError ? currentError.message : t('settings.pageLoadFailed')
+          }
+          endContent={<Button label={t('routeError.retry')} onClick={retryCurrent} />}
+        />
+      </SettingsSection>
+    );
+  }
   if (!current) {
     return (
       <SettingsSection title={t('settings.workspace.title')}>

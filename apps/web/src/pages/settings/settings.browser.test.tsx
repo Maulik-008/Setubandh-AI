@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { worker } from '../../test/msw';
 import {
+  apiError,
   findVisibleByRole,
   findVisibleText,
   mockSession,
   mockWorkspaces,
+  OWNER_PERMISSIONS,
   renderApp,
   USER,
 } from '../../test/render';
@@ -221,5 +223,74 @@ describe('settings (real Chromium, MSW-mocked API)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'I saved them' }));
     expect(await findVisibleText('On')).toBeVisible();
     expect(screen.queryByRole('list', { name: 'Recovery codes' })).toBeNull();
+  });
+});
+
+describe('settings and Home: load failures and permissions', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+    mockSession(true);
+  });
+
+  it('Profile shows an error with Try again when the profile does not load, then recovers', async () => {
+    mockWorkspaces();
+    let fail = true;
+    worker.use(
+      http.get('/v1/me', () =>
+        fail
+          ? apiError(503, 'SERVICE_UNAVAILABLE', 'The service is temporarily unavailable.')
+          : HttpResponse.json({ ...USER, locale: 'en', avatarUrl: null, twoFactorEnabled: false }),
+      ),
+    );
+    renderApp('/settings/profile');
+    expect(await findVisibleText('The service is temporarily unavailable.')).toBeVisible();
+    fail = false;
+    await userEvent.click(await findVisibleByRole('button', 'Try again'));
+    expect(await screen.findByRole('textbox', { name: /Your name/ })).toHaveValue(USER.name);
+  });
+
+  it('Workspace settings show an error with Try again when the workspace does not load', async () => {
+    mockWorkspaces();
+    let fail = true;
+    worker.use(
+      http.get('/v1/workspace', ({ request }) =>
+        fail
+          ? apiError(500, 'INTERNAL', 'Something went wrong on our side.')
+          : HttpResponse.json({
+              id: request.headers.get('x-workspace-id'),
+              name: 'Kesari Threads',
+              timezone: 'Asia/Kolkata',
+              country: 'IN',
+              currency: 'INR',
+              agentsSeeAllConversations: false,
+              role: 'owner',
+              permissions: OWNER_PERMISSIONS,
+              availability: 'offline',
+            }),
+      ),
+    );
+    renderApp('/settings/workspace');
+    expect(await findVisibleText('Something went wrong on our side.')).toBeVisible();
+    fail = false;
+    await userEvent.click(await findVisibleByRole('button', 'Try again'));
+    expect(await screen.findByRole('textbox', { name: /Business name/ })).toHaveValue(
+      'Kesari Threads',
+    );
+  });
+
+  it('Home offers Invite teammates only to members who may invite (<Can>)', async () => {
+    mockWorkspaces({ roleInA: 'agent' });
+    renderApp('/');
+    expect(await findVisibleText(/Your Owner or an Admin connects the channels/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Invite teammates' })).toBeNull();
+  });
+
+  it('Home shows Invite teammates to the Owner', async () => {
+    mockWorkspaces();
+    renderApp('/');
+    expect(await findVisibleByRole('link', 'Invite teammates')).toHaveAttribute(
+      'href',
+      '/settings/members',
+    );
   });
 });

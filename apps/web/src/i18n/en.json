@@ -101,7 +101,8 @@
   "home": {
     "empty": {
       "title": "Your inbox starts with a channel",
-      "description": "Connecting WhatsApp, Instagram and Messenger arrives in the next release. Meanwhile, invite the people who will answer customers.",
+      "description": "Connect your WhatsApp number in Settings, then invite the people who will answer customers. Instagram and Messenger arrive in a later release.",
+      "descriptionMember": "Your Owner or an Admin connects the channels and invites the team. Conversations will show up in the Inbox.",
       "invite": "Invite teammates"
     }
   },
@@ -174,6 +175,7 @@
     "save": "Save changes",
     "saved": "Changes saved.",
     "loadFailed": "This list did not load. Try again.",
+    "pageLoadFailed": "These settings did not load. Try again.",
     "workspace": {
       "title": "Workspace profile",
       "lead": "How your business appears to your team, and the time zone for dates and reports.",

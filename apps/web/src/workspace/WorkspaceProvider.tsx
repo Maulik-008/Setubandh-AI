@@ -25,6 +25,9 @@ interface WorkspaceContextValue {
   active: WorkspaceSummary | null;
   /** Its details, my role and effective permissions. */
   current: WorkspaceResponse | undefined;
+  /** The details request failed (the list itself loaded). */
+  currentError: unknown;
+  retryCurrent: () => void;
   listStatus: 'pending' | 'error' | 'success';
   retry: () => void;
   switchTo: (id: string) => void;
@@ -98,12 +101,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       workspaces,
       active: workspaces.find((w) => w.id === activeId) ?? null,
       current: current.data,
+      currentError: current.error,
+      retryCurrent: () => void current.refetch(),
       listStatus: list.status,
       retry: () => void list.refetch(),
       switchTo,
       create: createMutation.mutateAsync,
     }),
-    [workspaces, activeId, current.data, list, switchTo, createMutation.mutateAsync],
+    [workspaces, activeId, current, list, switchTo, createMutation.mutateAsync],
   );
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>;
 }

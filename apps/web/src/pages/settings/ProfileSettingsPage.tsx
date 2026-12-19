@@ -1,3 +1,4 @@
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -7,6 +8,7 @@ import { z, type MeResponse } from '@setubandh/shared';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { ApiError } from '../../api/client';
 import { useMe, useUpdateMe } from '../../api/settings';
 import { useSession } from '../../auth/SessionProvider';
 import { FormError } from '../../components/FormError';
@@ -22,6 +24,17 @@ export function ProfileSettingsPage() {
   const { t } = useTranslation();
   usePageTitle(t('settings.tabs.profile'));
   const me = useMe();
+  if (me.isError) {
+    return (
+      <SettingsSection title={t('settings.profile.title')}>
+        <Banner
+          status="error"
+          title={me.error instanceof ApiError ? me.error.message : t('settings.pageLoadFailed')}
+          endContent={<Button label={t('routeError.retry')} onClick={() => void me.refetch()} />}
+        />
+      </SettingsSection>
+    );
+  }
   if (!me.data) {
     return (
       <SettingsSection title={t('settings.profile.title')}>
