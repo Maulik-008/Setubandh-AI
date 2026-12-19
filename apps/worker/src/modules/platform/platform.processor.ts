@@ -1,6 +1,7 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { sql, type Database } from '@setubandh/db';
+import { MEDIA_DOWNLOAD_JOB, MEDIA_QUEUE, type MediaDownloadJob } from '@setubandh/shared';
 import type { Job, Queue } from 'bullmq';
 import { DATABASE } from '../../core/database';
 
@@ -16,12 +17,23 @@ export const AUDIT_PARTITIONS_MONTHS_AHEAD = 3;
 /** Daily at 02:17 UTC (off the hour so it does not pile up with other schedules). */
 export const AUDIT_PARTITIONS_SCHEDULE = '17 2 * * *';
 
+/**
+ * Re-queues media downloads for attachments stuck in `pending` (M1-18): their job was never
+ * queued (Valkey failed right after the commit) or ended without updating the row.
+ */
+export const MEDIA_SWEEP_JOB = 'platform.media-sweep';
+export const MEDIA_SWEEP_SCHEDULE = '*/15 * * * *';
+/** Only attachments older than this: a fresh one is normally being downloaded already. */
+export const MEDIA_SWEEP_MIN_AGE_SECONDS = 10 * 60;
+export const MEDIA_SWEEP_BATCH = 500;
+
 @Processor(PLATFORM_QUEUE)
 export class PlatformProcessor extends WorkerHost implements OnApplicationBootstrap {
   private readonly logger = new Logger(PlatformProcessor.name);
 
   constructor(
     @InjectQueue(PLATFORM_QUEUE) private readonly queue: Queue,
+    @InjectQueue(MEDIA_QUEUE) private readonly mediaQueue: Queue,
     @Inject(DATABASE) private readonly db: Database,
   ) {
     super();
@@ -33,6 +45,11 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
       AUDIT_PARTITIONS_JOB,
       { pattern: AUDIT_PARTITIONS_SCHEDULE, tz: 'UTC' },
       { name: AUDIT_PARTITIONS_JOB },
+    );
+    await this.queue.upsertJobScheduler(
+      MEDIA_SWEEP_JOB,
+      { pattern: MEDIA_SWEEP_SCHEDULE, tz: 'UTC' },
+      { name: MEDIA_SWEEP_JOB },
     );
     await this.queue.add(AUDIT_PARTITIONS_JOB, {}, { jobId: `${AUDIT_PARTITIONS_JOB}.boot` });
   }
@@ -50,9 +67,39 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
         this.logger.log({ jobId: job.id, created }, 'Monthly partitions checked');
         return { created };
       }
+      case MEDIA_SWEEP_JOB:
+        return this.sweepMedia(job);
       default:
         this.logger.warn({ jobId: job.id, jobName: job.name }, 'Unknown platform job');
         throw new Error(`Unknown job: ${job.name}`);
     }
+  }
+
+  /** Ids only cross workspaces here (rule 1): the download itself runs inside withTenant. */
+  private async sweepMedia(job: Job): Promise<{ found: number; queued: number }> {
+    const { rows } = await this.db.platform.execute<{ tenant_id: string; attachment_id: string }>(
+      sql`SELECT tenant_id, attachment_id
+          FROM app_stale_pending_attachments(${MEDIA_SWEEP_MIN_AGE_SECONDS}, ${MEDIA_SWEEP_BATCH})`,
+    );
+    let queued = 0;
+    for (const row of rows) {
+      const jobId = row.attachment_id;
+      const existing = await this.mediaQueue.getJob(jobId);
+      if (existing) {
+        const state = await existing.getState();
+        // Waiting, delayed or running: it will finish the row itself.
+        if (state !== 'completed' && state !== 'failed') continue;
+        await existing.remove();
+      }
+      const data: MediaDownloadJob = { tenantId: row.tenant_id, attachmentId: row.attachment_id };
+      await this.mediaQueue.add(MEDIA_DOWNLOAD_JOB, data, {
+        jobId,
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 2_000 },
+      });
+      queued += 1;
+    }
+    this.logger.log({ jobId: job.id, found: rows.length, queued }, 'Stale media re-queued');
+    return { found: rows.length, queued };
   }
 }

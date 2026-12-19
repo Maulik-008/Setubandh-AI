@@ -188,6 +188,10 @@ export const attachments = pgTable(
   (t) => [
     index('attachments_tenant_message_idx').on(t.tenantId, t.messageId),
     index('attachments_channel_idx').on(t.channelId),
+    // The media sweep finds attachments stuck in `pending` (migration 0017).
+    index('attachments_pending_created_idx')
+      .on(t.createdAt)
+      .where(sql`status = 'pending'`),
     check('attachments_status_check', oneOf('status', ATTACHMENT_STATUSES)),
   ],
 );

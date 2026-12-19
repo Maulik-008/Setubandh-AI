@@ -9,6 +9,8 @@ import { ENV } from '../src/core/env';
 import {
   AUDIT_PARTITIONS_JOB,
   AUDIT_PARTITIONS_SCHEDULE,
+  MEDIA_SWEEP_JOB,
+  MEDIA_SWEEP_SCHEDULE,
   PLATFORM_QUEUE,
 } from '../src/modules/platform';
 
@@ -83,6 +85,7 @@ describe('worker BullMQ on Valkey 8.1', () => {
     expect(schedulers).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ key: AUDIT_PARTITIONS_JOB, pattern: AUDIT_PARTITIONS_SCHEDULE }),
+        expect.objectContaining({ key: MEDIA_SWEEP_JOB, pattern: MEDIA_SWEEP_SCHEDULE }),
       ]),
     );
   });

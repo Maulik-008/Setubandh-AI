@@ -79,9 +79,9 @@ The `meta.event` processor in the worker replaces its M1-15 stub:
 
 **Read API.** `GET /v1/attachments/:id` is open to any member of the workspace (`@RequirePermission()`), then checks that the member may see the attachment's conversation: `inbox.view_all`, or it is assigned to them, or it is unassigned and they have `inbox.view_unassigned` (requirements §6.2). Otherwise it answers 404, like an id from another workspace. It answers `{ url, mime, kind, filename, sizeBytes }` with a 5-minute signed URL when the attachment is ready, and `409 MEDIA_NOT_READY` otherwise. Images, audio and video in a short allowlist are served inline; any other type (SVG, HTML, PDF) is served as a download. Its path id is added to the cross-tenant isolation fixtures. The conversations and messages list endpoints come with M1-20 and M1-21.
 
-**Migrations.** 0013 inbox tables (drizzle-kit), 0014 partitioned `messages` (hand-written), 0015 RLS for the inbox tables, 0016 the `status_target_missing` webhook error.
+**Migrations.** 0013 inbox tables (drizzle-kit), 0014 partitioned `messages` (hand-written), 0015 RLS for the inbox tables, 0016 the `status_target_missing` webhook error, 0017 the stale-attachment function and its partial index.
 
-**Known limit.** Media jobs and events go out after the commit. If queueing a media job fails at that moment, the event is already processed and its attachment stays `pending`; a sweeper for old pending attachments comes with channel health (M1-26).
+**Stuck media.** Media jobs and events go out after the commit. If queueing a media job fails at that moment, the attachment would stay `pending`. The worker's `platform.media-sweep` job (every 15 minutes) lists attachments still `pending` after 10 minutes through `app_stale_pending_attachments` (migration 0017; SECURITY DEFINER, ids only, at most 1,000) and queues them again. A job that is still waiting or running is left alone; a finished one is replaced. A lost `message.received` event is not replayed: realtime clients refetch on reconnect (M1-19).
 
 **Logs.** Event id, workspace id and counts only. Never phone numbers, names, message text or media URLs (rule 7).
 

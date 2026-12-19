@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { ENV } from '../src/core/env';
 import { attachmentKey } from '../src/modules/media';
+import { MEDIA_SWEEP_JOB, PlatformProcessor } from '../src/modules/platform';
 import { MetaEventProcessor, StatusTargetMissingError } from '../src/modules/webhooks';
 
 // M1-18: Meta deliveries become contacts, conversations, messages and stored media, exactly once.
@@ -467,6 +468,34 @@ describe('inbound pipeline (M1-18)', () => {
         (r) => r[0]?.status === 'failed',
       );
       expect(rows[0]).toMatchObject({ status: 'failed', storage_key: null });
+    });
+
+    it('re-queues an attachment left pending when its job was never queued', async () => {
+      const png = samplePng(11);
+      const media = sandbox.state.addMedia(png, 'image/png', null);
+      const id = uuidv7();
+      // As if Valkey failed right after the commit: the row exists, no job does.
+      await q(
+        `INSERT INTO attachments (id, tenant_id, message_id, message_created_at, channel_id, kind, mime, external_media_id, created_at)
+         VALUES ($1, $2, $3, now(), $4, 'image', 'image/png', $5, now() - interval '1 hour')`,
+        [id, tenant, uuidv7(), channel, media.id],
+      );
+      const platform = app.get(PlatformProcessor);
+      const sweep = () =>
+        platform.process({ id: 'sweep', name: MEDIA_SWEEP_JOB, data: {} } as unknown as Job);
+      expect(await sweep()).toMatchObject({ queued: 1 });
+      const [row] = await waitFor(
+        () =>
+          q<{ status: string; storage_key: string | null }>(
+            `SELECT status, storage_key FROM attachments WHERE id = $1`,
+            [id],
+          ),
+        (r) => r[0]?.status !== 'pending',
+      );
+      expect(row).toEqual({ status: 'ready', storage_key: attachmentKey(tenant, id) });
+      expect((await objectBytes(row!.storage_key!)).bytes.equals(png)).toBe(true);
+      // Nothing left to sweep.
+      expect(await sweep()).toMatchObject({ found: 0, queued: 0 });
     });
   });
 
