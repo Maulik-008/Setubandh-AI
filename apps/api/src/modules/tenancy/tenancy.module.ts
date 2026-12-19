@@ -6,6 +6,7 @@ import { AcceptInviteController, InvitationsController } from './invitations.con
 import { InvitationsService } from './invitations.service';
 import { MembersController, OwnershipController } from './members.controller';
 import { MembersService } from './members.service';
+import { MembershipService } from './membership.service';
 import { TenancyRepository } from './tenancy.repository';
 import { TenantGuard } from './tenant.guard';
 import {
@@ -36,7 +37,9 @@ import './tenancy.openapi';
     WorkspacesService,
     MembersService,
     InvitationsService,
+    MembershipService,
     { provide: APP_GUARD, useClass: TenantGuard },
   ],
+  exports: [MembershipService],
 })
 export class TenancyModule {}

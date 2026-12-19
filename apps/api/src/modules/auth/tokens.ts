@@ -43,7 +43,7 @@ export class TokenService {
   }
 
   /** Returns the claims, or null for any invalid, expired or forged token. */
-  async verifyAccess(token: string): Promise<AccessClaims | null> {
+  async verifyAccess(token: string): Promise<(AccessClaims & { exp: number }) | null> {
     try {
       const { payload } = await jwtVerify(token, this.accessKey, {
         algorithms: ['HS256'],
@@ -52,7 +52,8 @@ export class TokenService {
         currentDate: this.clock.now(),
       });
       if (typeof payload.sub !== 'string' || typeof payload.sid !== 'string') return null;
-      return { sub: payload.sub, sid: payload.sid, ev: payload.ev === true };
+      if (typeof payload.exp !== 'number') return null;
+      return { sub: payload.sub, sid: payload.sid, ev: payload.ev === true, exp: payload.exp };
     } catch {
       return null;
     }

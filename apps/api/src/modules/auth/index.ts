@@ -1,6 +1,7 @@
 // Public entry of the auth module.
 export { AuthModule } from './auth.module';
 export { AuthService, type IssuedSession } from './auth.service';
+export { TokenService } from './tokens';
 export { hashPassword } from './passwords';
 export { withSessionCookie } from './session-cookie';
 export { AuthRateLimitGuard } from './rate-limit.guard';

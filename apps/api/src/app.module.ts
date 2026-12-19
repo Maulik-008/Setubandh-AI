@@ -17,6 +17,7 @@ import { HealthModule } from './modules/health';
 import { WebhooksModule } from './modules/webhooks';
 import { ChannelsModule } from './modules/channels';
 import { InboxModule } from './modules/inbox';
+import { RealtimeModule } from './modules/realtime';
 
 /** Root module of the api app. Feature modules are added here as tickets land. */
 @Module({
@@ -34,6 +35,7 @@ import { InboxModule } from './modules/inbox';
     FilesModule,
     ChannelsModule,
     InboxModule,
+    RealtimeModule,
     WebhooksModule,
     HealthModule,
     ExampleModule,
