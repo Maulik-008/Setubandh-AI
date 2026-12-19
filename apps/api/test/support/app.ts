@@ -29,6 +29,20 @@ export class ProbeController {
     throw new Error('secret internal detail: db password is hunter2');
   }
 
+  /** Shaped like drizzle-orm's DrizzleQueryError, whose message carries the query parameters. */
+  @Public()
+  @Get('query-crash')
+  queryCrash(): never {
+    const error = new Error(
+      'Failed query: insert into "webhook_events" values ($1)\nparams: {"text":"Private Customer Message"}',
+    );
+    throw Object.assign(error, {
+      name: 'DrizzleQueryError',
+      query: 'insert into "webhook_events" values ($1)',
+      params: ['{"text":"Private Customer Message"}'],
+    });
+  }
+
   /** Stands in for "connect a channel" (M1-16) in the EMAIL_NOT_VERIFIED acceptance test. */
   @Get('verified-only')
   @UserScoped()

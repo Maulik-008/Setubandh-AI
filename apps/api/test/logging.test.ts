@@ -62,4 +62,15 @@ describe('api logs (rule 7, requirements §14.6)', () => {
     const errorLine = lines.find((line) => line.level === 50 && line.requestId === id);
     expect(errorLine).toMatchObject({ code: 'INTERNAL', err: { stack: expect.any(String) } });
   });
+
+  it('never logs the parameters of a failed database query', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/test/query-crash' });
+    const id = String(res.headers['x-request-id']);
+    const errorLine = lines.find((line) => line.level === 50 && line.requestId === id);
+    expect(errorLine).toMatchObject({
+      code: 'INTERNAL',
+      err: { type: 'DrizzleQueryError', query: 'insert into "webhook_events" values ($1)' },
+    });
+    expect(JSON.stringify(lines)).not.toContain('Private Customer Message');
+  });
 });
