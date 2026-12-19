@@ -22,6 +22,7 @@ interface Tenant {
   invitationId: string; // an open invitation
   fileId: string; // a file (pending: B must not even learn it exists)
   attachmentId: string; // media of an inbound message (M1-18)
+  conversationId: string; // its conversation (M1-20)
 }
 
 /**
@@ -38,6 +39,7 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
   'GET /v1/files/:id': (a) => ({ params: { id: a.fileId } }),
   'POST /v1/files/:id/complete': (a) => ({ params: { id: a.fileId } }),
   'GET /v1/attachments/:id': (a) => ({ params: { id: a.attachmentId } }),
+  'POST /v1/conversations/:id/read': (a) => ({ params: { id: a.conversationId } }),
 };
 
 const key = (r: RouteInfo) => `${r.method} ${r.path}`;
@@ -119,8 +121,8 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
         sizeBytes: 10,
       })
     ).json<{ fileId: string }>().fileId;
-    const { attachmentId } = await seedAttachment(t.db.adminUrl, workspaceId);
-    return { owner, workspaceId, memberId, invitationId, fileId, attachmentId };
+    const { attachmentId, conversationId } = await seedAttachment(t.db.adminUrl, workspaceId);
+    return { owner, workspaceId, memberId, invitationId, fileId, attachmentId, conversationId };
   }
 
   beforeAll(async () => {
@@ -173,6 +175,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       a.invitationId,
       a.fileId,
       a.attachmentId,
+      a.conversationId,
       a.owner.userId,
       a.owner.email,
     ];

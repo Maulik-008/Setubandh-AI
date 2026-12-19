@@ -1,4 +1,13 @@
-import { attachmentParamsSchema, attachmentUrlResponseSchema, z } from '@setubandh/shared';
+import {
+  attachmentParamsSchema,
+  attachmentUrlResponseSchema,
+  conversationCountsQuerySchema,
+  conversationCountsResponseSchema,
+  conversationListQuerySchema,
+  conversationListResponseSchema,
+  conversationParamsSchema,
+  z,
+} from '@setubandh/shared';
 import { registerRoute } from '../../core/openapi';
 
 const json = <T extends z.ZodType>(schema: T) => ({ content: { 'application/json': { schema } } });
@@ -11,4 +20,34 @@ registerRoute({
     'Get a signed URL (5 minutes) for the media of a message; 409 MEDIA_NOT_READY until it is stored',
   request: { headers: z.object({ 'x-workspace-id': z.uuid() }), params: attachmentParamsSchema },
   responses: { 200: { description: 'Media URL', ...json(attachmentUrlResponseSchema) } },
+});
+
+const workspaceHeader = z.object({ 'x-workspace-id': z.uuid() });
+
+registerRoute({
+  method: 'get',
+  path: '/v1/conversations',
+  tags: ['inbox'],
+  summary:
+    'List conversations the member may see, newest activity first (views, channel filter, search, cursor pages)',
+  request: { headers: workspaceHeader, query: conversationListQuerySchema },
+  responses: { 200: { description: 'One page', ...json(conversationListResponseSchema) } },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/v1/conversations/counts',
+  tags: ['inbox'],
+  summary: 'Conversation counts per view, for the conversations the member may see',
+  request: { headers: workspaceHeader, query: conversationCountsQuerySchema },
+  responses: { 200: { description: 'Counts', ...json(conversationCountsResponseSchema) } },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/v1/conversations/{id}/read',
+  tags: ['inbox'],
+  summary: 'Clear the unread count of a conversation (when it is opened)',
+  request: { headers: workspaceHeader, params: conversationParamsSchema },
+  responses: { 204: { description: 'Read' } },
 });

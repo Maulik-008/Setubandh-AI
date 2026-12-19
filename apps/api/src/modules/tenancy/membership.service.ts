@@ -22,4 +22,11 @@ export class MembershipService {
       availability: membership.availability,
     };
   }
+
+  /** Display names of members of this workspace, by membership id (the inbox list, M1-20). */
+  async names(tenantId: string, membershipIds: string[]): Promise<Map<string, string>> {
+    if (membershipIds.length === 0) return new Map();
+    const rows = await this.repo.memberNames(tenantId, membershipIds);
+    return new Map(rows.map((r) => [r.id, r.name]));
+  }
 }

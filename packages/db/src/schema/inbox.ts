@@ -59,7 +59,11 @@ export const contacts = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     ...timestamps,
   },
-  (t) => [index('contacts_tenant_phone_idx').on(t.tenantId, t.phoneE164)],
+  (t) => [
+    index('contacts_tenant_phone_idx').on(t.tenantId, t.phoneE164),
+    // Inbox search by name (M1-20; requirements §11.5).
+    index('contacts_name_trgm_idx').using('gin', t.name.op('gin_trgm_ops')),
+  ],
 );
 
 /** How a contact is known on one channel: the WhatsApp `wa_id`, a PSID or an IGSID. */
@@ -125,6 +129,12 @@ export const conversations = pgTable(
       t.lastActivityAt.desc(),
     ),
     index('conversations_tenant_contact_idx').on(t.tenantId, t.contactId),
+    // Mine / Unassigned views and their counts (M1-20; requirements §11.5).
+    index('conversations_tenant_assignee_status_idx').on(
+      t.tenantId,
+      t.assigneeMembershipId,
+      t.status,
+    ),
     index('conversations_channel_idx').on(t.channelId),
     // At most one unresolved conversation per contact and channel (M1-18 spec).
     uniqueIndex('conversations_one_unresolved_unique')

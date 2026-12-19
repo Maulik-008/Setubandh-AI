@@ -1,4 +1,5 @@
-import type { MessageStatus } from './enums';
+import { CHANNEL_TYPES } from './channels';
+import { CONVERSATION_STATUSES, type MessageStatus } from './enums';
 import type { NormalisedContent } from './normalised';
 import { z } from './zod';
 
@@ -98,3 +99,63 @@ export const attachmentUrlResponseSchema = z.object({
   sizeBytes: z.number().int().nonnegative(),
 });
 export type AttachmentUrlResponse = z.infer<typeof attachmentUrlResponseSchema>;
+
+// --- Inbox list (M1-20; requirements FR-INBOX-01..05, plan §4.4) --------------------------------
+
+/** MVP 1 views. All = every open conversation the viewer may see. */
+export const CONVERSATION_VIEWS = ['all', 'mine', 'unassigned', 'resolved'] as const;
+export type ConversationView = (typeof CONVERSATION_VIEWS)[number];
+
+export const CONVERSATION_SEARCH_MAX = 100;
+export const CONVERSATION_PAGE_MAX = 100;
+
+/** `GET /v1/conversations`; the same fields live in the web app's URL. */
+export const conversationListQuerySchema = z
+  .object({
+    view: z.enum(CONVERSATION_VIEWS).default('all'),
+    channelId: z.uuid().optional(),
+    q: z
+      .string()
+      .trim()
+      .max(CONVERSATION_SEARCH_MAX)
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+    limit: z.coerce.number().int().min(1).max(CONVERSATION_PAGE_MAX).default(50),
+    cursor: z.string().max(200).optional(),
+  })
+  .strict();
+export type ConversationListQuery = z.infer<typeof conversationListQuerySchema>;
+
+/** `GET /v1/conversations/counts`: the view counts take the channel filter, not the search. */
+export const conversationCountsQuerySchema = conversationListQuerySchema
+  .pick({ channelId: true })
+  .strict();
+export type ConversationCountsQuery = z.infer<typeof conversationCountsQuerySchema>;
+
+export const conversationListItemSchema = z.object({
+  id: z.uuid(),
+  status: z.enum(CONVERSATION_STATUSES),
+  channel: z.object({ id: z.uuid(), type: z.enum(CHANNEL_TYPES), name: z.string() }),
+  contact: z.object({ id: z.uuid(), name: z.string(), phone: z.string().nullable() }),
+  assignee: z.object({ membershipId: z.uuid(), name: z.string() }).nullable(),
+  lastMessagePreview: z.string().nullable(),
+  lastActivityAt: z.iso.datetime(),
+  unreadCount: z.number().int().min(0),
+});
+export type ConversationListItem = z.infer<typeof conversationListItemSchema>;
+
+export const conversationListResponseSchema = z.object({
+  data: z.array(conversationListItemSchema),
+  nextCursor: z.string().nullable(),
+});
+export type ConversationListResponse = z.infer<typeof conversationListResponseSchema>;
+
+export const conversationCountsResponseSchema = z.object({
+  all: z.number().int(),
+  mine: z.number().int(),
+  unassigned: z.number().int(),
+  resolved: z.number().int(),
+});
+export type ConversationCountsResponse = z.infer<typeof conversationCountsResponseSchema>;
+
+export const conversationParamsSchema = z.object({ id: z.uuid() }).strict();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MESSAGE_PREVIEW_MAX,
+  conversationListQuerySchema,
   countsAsUnread,
   isMediaContent,
   messagePreview,
@@ -75,5 +76,32 @@ describe('nextMessageStatus (M1-18)', () => {
     expect(nextMessageStatus('read', 'failed')).toBeNull();
     for (const incoming of [...order, 'failed'] as const)
       expect(nextMessageStatus('failed', incoming)).toBeNull();
+  });
+});
+
+describe('conversationListQuerySchema (M1-20)', () => {
+  it('defaults to the All view, 50 rows, no search', () => {
+    expect(conversationListQuerySchema.parse({})).toEqual({ view: 'all', limit: 50 });
+  });
+
+  it('trims the search and drops an empty one; coerces the limit from the query string', () => {
+    expect(conversationListQuerySchema.parse({ q: '  kurta ', limit: '20' })).toMatchObject({
+      q: 'kurta',
+      limit: 20,
+    });
+    expect(conversationListQuerySchema.parse({ q: '   ' }).q).toBeUndefined();
+  });
+
+  it('rejects unknown views, oversized pages and searches, and unknown fields', () => {
+    for (const input of [
+      { view: 'snoozed' },
+      { limit: '101' },
+      { q: 'x'.repeat(101) },
+      { channelId: 'nope' },
+      { sort: 'oldest' },
+    ])
+      expect(conversationListQuerySchema.safeParse(input).success, JSON.stringify(input)).toBe(
+        false,
+      );
   });
 });

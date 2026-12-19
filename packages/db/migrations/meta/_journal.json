@@ -127,6 +127,13 @@
       "when": 1797691049592,
       "tag": "0017_stale_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797692397622,
+      "tag": "0018_inbox_list",
+      "breakpoints": true
     }
   ]
 }

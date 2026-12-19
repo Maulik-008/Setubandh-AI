@@ -68,5 +68,13 @@ export const appEventSchema = z.discriminatedUnion('type', [
       messageId: z.uuid(),
     })
     .strict(),
+  // A conversation changed without a new message, e.g. it was read (M1-20).
+  z
+    .object({
+      type: z.literal('conversation.changed'),
+      tenantId: z.uuid(),
+      conversationId: z.uuid(),
+    })
+    .strict(),
 ]);
 export type AppEvent = z.infer<typeof appEventSchema>;

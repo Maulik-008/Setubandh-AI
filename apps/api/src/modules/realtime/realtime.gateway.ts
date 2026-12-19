@@ -202,7 +202,7 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       return;
     }
     try {
-      if (event.type === 'message.received') await this.messageReceived(event);
+      await this.relay(event);
     } catch (error) {
       this.logger.warn(
         { type: event.type, tenantId: event.tenantId, err: (error as Error).message },
@@ -211,7 +211,8 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
     }
   }
 
-  private async messageReceived(event: Extract<AppEvent, { type: 'message.received' }>) {
+  /** Sends the event to every socket that may see its conversation, once each. */
+  private async relay(event: AppEvent) {
     const nsp = this.nsp;
     if (!nsp) return;
     const conversation = await this.inbox.conversation(event.tenantId, event.conversationId);
@@ -222,11 +223,13 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       conversation.assigneeMembershipId,
     );
     const target = nsp.local.to(audience);
-    target.emit('message.created', {
-      workspaceId: event.tenantId,
-      conversationId: event.conversationId,
-      messageId: event.messageId,
-    });
+    if (event.type === 'message.received') {
+      target.emit('message.created', {
+        workspaceId: event.tenantId,
+        conversationId: event.conversationId,
+        messageId: event.messageId,
+      });
+    }
     target.emit('conversation.updated', {
       workspaceId: event.tenantId,
       conversationId: event.conversationId,

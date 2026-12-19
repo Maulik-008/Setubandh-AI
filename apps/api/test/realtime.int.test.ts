@@ -216,6 +216,26 @@ describe('realtime gateway (M1-19)', () => {
     expect(await open(unassigned.conversationId)).toEqual({ ok: true });
   });
 
+  it('relays conversation.changed (e.g. read) as conversation.updated only', async () => {
+    const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
+    const owner = await connect(ownerToken);
+    await joinWorkspace(owner);
+    const seen = record(owner);
+    await publisher.publish(
+      APP_EVENTS_CHANNEL,
+      JSON.stringify({
+        type: 'conversation.changed',
+        tenantId: workspaceId,
+        conversationId: seeded.conversationId,
+      }),
+    );
+    await waitFor(() => seen.length >= 1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(seen).toEqual([
+      { event: 'conversation.updated', conversationId: seeded.conversationId },
+    ]);
+  });
+
   it('ignores malformed events and keeps delivering', async () => {
     const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
     const owner = await connect(ownerToken);

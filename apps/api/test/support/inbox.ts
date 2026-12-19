@@ -71,3 +71,79 @@ export async function seedAttachment(
   );
   return { channelId, conversationId, messageId, attachmentId, storageKey };
 }
+
+export interface SeedConversationOptions {
+  channelId?: string;
+  contactName?: string;
+  phone?: string | null;
+  /** Text of the messages, oldest first; the last one becomes the preview. */
+  texts?: string[];
+  assigneeMembershipId?: string | null;
+  status?: 'open' | 'resolved';
+  lastActivityAt?: Date;
+  unreadCount?: number;
+}
+
+/** A WhatsApp channel for a workspace, inserted as admin (M1-16 creates them in production). */
+export async function seedChannel(adminUrl: string, tenantId: string, name = 'Shop') {
+  const channelId = uuidv7();
+  await adminQuery(
+    adminUrl,
+    `INSERT INTO channels (id, tenant_id, type, name, external_id, external_meta, credentials_enc)
+     VALUES ($1, $2, 'whatsapp', $3, $4, '{"wabaId":"1"}', 'v1.sealed')`,
+    [channelId, tenantId, name, String(Date.now()) + String(Math.floor(Math.random() * 1e6))],
+  );
+  return channelId;
+}
+
+/** A contact, a conversation and its text messages, as the worker stores them (M1-18). */
+export async function seedConversation(
+  adminUrl: string,
+  tenantId: string,
+  options: SeedConversationOptions = {},
+): Promise<{ channelId: string; contactId: string; conversationId: string }> {
+  const channelId = options.channelId ?? (await seedChannel(adminUrl, tenantId));
+  const contactId = uuidv7();
+  const conversationId = uuidv7();
+  const texts = options.texts ?? ['Hello'];
+  const at = options.lastActivityAt ?? new Date();
+  await adminQuery(
+    adminUrl,
+    `INSERT INTO contacts (id, tenant_id, name, phone_e164) VALUES ($1, $2, $3, $4)`,
+    [contactId, tenantId, options.contactName ?? 'Riya', options.phone ?? null],
+  );
+  await adminQuery(
+    adminUrl,
+    `INSERT INTO conversations (id, tenant_id, channel_id, contact_id, assignee_membership_id, status,
+       last_activity_at, last_inbound_at, last_message_preview, unread_count, resolved_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, CASE WHEN $6 = 'resolved' THEN $7::timestamptz END)`,
+    [
+      conversationId,
+      tenantId,
+      channelId,
+      contactId,
+      options.assigneeMembershipId ?? null,
+      options.status ?? 'open',
+      at,
+      texts.at(-1) ?? null,
+      options.unreadCount ?? texts.length,
+    ],
+  );
+  for (const [i, text] of texts.entries()) {
+    const sentAt = new Date(at.getTime() - (texts.length - 1 - i) * 1000);
+    await adminQuery(
+      adminUrl,
+      `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, sent_at, created_at)
+       VALUES ($1, $2, $3, $4, 'in', 'contact', 'text', $5, $6, $6)`,
+      [
+        uuidv7(),
+        tenantId,
+        conversationId,
+        channelId,
+        JSON.stringify({ type: 'text', text }),
+        sentAt,
+      ],
+    );
+  }
+  return { channelId, contactId, conversationId };
+}

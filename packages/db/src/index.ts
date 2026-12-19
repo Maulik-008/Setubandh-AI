@@ -8,3 +8,4 @@ export * from './schema';
 export { seed, DEMO_TENANT_SLUG } from './seed';
 /** Query operators re-exported so apps never depend on drizzle-orm directly (rule 1). */
 export { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+export type { SQL } from 'drizzle-orm';

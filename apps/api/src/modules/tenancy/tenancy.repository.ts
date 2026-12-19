@@ -5,6 +5,7 @@ import {
   count,
   eq,
   gt,
+  inArray,
   invitations,
   isNull,
   memberships,
@@ -120,6 +121,14 @@ export class TenancyRepository {
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(and(eq(memberships.tenantId, tenantId), eq(memberships.status, 'active')))
       .orderBy(asc(memberships.createdAt));
+  }
+
+  memberNames(tenantId: string, membershipIds: string[]) {
+    return this.db.platform
+      .select({ id: memberships.id, name: users.name })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.tenantId, tenantId), inArray(memberships.id, membershipIds)));
   }
 
   findMember(tenantId: string, memberId: string) {
