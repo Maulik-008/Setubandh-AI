@@ -90,7 +90,7 @@ async function connect() {
   return { ...assets, accessToken };
 }
 
-async function until<T>(read: () => T | undefined, ms = 2000): Promise<T> {
+async function until<T>(read: () => T | undefined, ms = 5000): Promise<T> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const value = read();
@@ -189,12 +189,12 @@ describe('Meta sandbox: messages', () => {
     const { phoneNumberId, accessToken } = await connect();
     const sender = new WhatsAppSender(graph, { phoneNumberId, accessToken });
     const text = await sender.sendText('919876543210', 'Yes, size M is in stock.');
-    await sender.sendTemplate('919876543210', {
+    const template = await sender.sendTemplate('919876543210', {
       name: 'order_update',
       language: 'en',
       variables: { '1': 'Riya', '2': '#1042' },
     });
-    await sender.sendMedia('919876543210', {
+    const image = await sender.sendMedia('919876543210', {
       kind: 'image',
       bytes: new Uint8Array([1, 2, 3]),
       mime: 'image/png',
@@ -204,7 +204,9 @@ describe('Meta sandbox: messages', () => {
       received
         .flatMap((r) => parseWhatsAppWebhook(r.body))
         .find((e) => e.kind === 'status' && e.externalId === id && e.status === status);
-    await until(() => statusOf(text.externalId, 'delivered'));
+    // Wait for all three: the statuses are timers, and slow CI runners fire them late.
+    for (const sent of [text, template, image])
+      await until(() => statusOf(sent.externalId, 'delivered'));
     expect(statusOf(text.externalId, 'sent')).toBeDefined();
     expect(await sandbox.markReadByCustomer(phoneNumberId, '919876543210')).toBe(3);
     expect(statusOf(text.externalId, 'read')).toBeDefined();
