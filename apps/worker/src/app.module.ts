@@ -2,9 +2,12 @@ import { Module } from '@nestjs/common';
 import { DatabaseModule } from './core/database';
 import { EnvModule } from './core/env';
 import { LoggingModule } from './core/logging';
+import { EventsModule } from './core/events';
 import { QueueModule } from './core/queue';
+import { StorageModule } from './core/storage';
 import { EmailModule } from './modules/email';
 import { ExampleModule } from './modules/example';
+import { MediaModule } from './modules/media';
 import { PlatformModule } from './modules/platform';
 import { WebhooksModule } from './modules/webhooks';
 
@@ -15,9 +18,12 @@ import { WebhooksModule } from './modules/webhooks';
     LoggingModule,
     DatabaseModule,
     QueueModule,
+    StorageModule,
+    EventsModule,
     PlatformModule,
     EmailModule,
     WebhooksModule,
+    MediaModule,
     ExampleModule,
   ],
 })

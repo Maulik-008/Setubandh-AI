@@ -87,7 +87,7 @@ describe('meta.event processing (M1-15)', () => {
   it('marks a routed delivery processed without an error', async () => {
     const id = await insertEvent(tenant);
     const processor = app.get(MetaEventProcessor);
-    expect(await processor.process(job({ webhookEventId: id }))).toEqual({
+    expect(await processor.process(job({ webhookEventId: id }))).toMatchObject({
       status: 'processed',
       routed: true,
     });

@@ -1,0 +1,52 @@
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { ENV, type AppEnv } from './env';
+
+/** Every object of a workspace lives under this prefix (requirements §5.2). */
+export const tenantPrefix = (tenantId: string) => `tenants/${tenantId}/`;
+
+/**
+ * The worker's object storage (R2 in production, SeaweedFS locally; ADR 0011). It only writes,
+ * and refuses any key outside the workspace's prefix. Signing URLs stays in the API.
+ */
+@Injectable()
+export class ObjectStorage implements OnApplicationShutdown {
+  private client: S3Client | undefined;
+
+  constructor(@Inject(ENV) private readonly env: AppEnv) {}
+
+  private get s3(): S3Client {
+    this.client ??= new S3Client({
+      endpoint: this.env.S3_ENDPOINT,
+      region: 'auto',
+      forcePathStyle: true,
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
+      credentials: { accessKeyId: this.env.S3_ACCESS_KEY, secretAccessKey: this.env.S3_SECRET_KEY },
+    });
+    return this.client;
+  }
+
+  async put(tenantId: string, key: string, bytes: Buffer, mime: string): Promise<void> {
+    if (!key.startsWith(tenantPrefix(tenantId)) || key.includes('..')) {
+      throw new Error('Refusing a storage key outside the workspace prefix');
+    }
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.env.S3_BUCKET,
+        Key: key,
+        Body: bytes,
+        ContentType: mime,
+        ContentLength: bytes.byteLength,
+      }),
+    );
+  }
+
+  onApplicationShutdown(): void {
+    this.client?.destroy();
+  }
+}
+
+@Global()
+@Module({ providers: [ObjectStorage], exports: [ObjectStorage] })
+export class StorageModule {}

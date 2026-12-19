@@ -1,11 +1,16 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
-import { META_QUEUE } from '@setubandh/shared';
+import { MEDIA_QUEUE, META_QUEUE } from '@setubandh/shared';
+import { InboxModule } from '../inbox';
 import { MetaEventProcessor } from './meta-event.processor';
 
-/** Worker side of Meta webhooks (M1-15): processes `meta.event` jobs from the ingress. */
+/** Worker side of Meta webhooks (M1-15, M1-18): turns `meta.event` jobs into inbox rows. */
 @Module({
-  imports: [BullModule.registerQueue({ name: META_QUEUE })],
+  imports: [
+    BullModule.registerQueue({ name: META_QUEUE }),
+    BullModule.registerQueue({ name: MEDIA_QUEUE }),
+    InboxModule,
+  ],
   providers: [MetaEventProcessor],
 })
 export class WebhooksModule {}

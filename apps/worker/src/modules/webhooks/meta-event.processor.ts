@@ -1,27 +1,59 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
-import { and, eq, isNull, webhookEvents, type Database } from '@setubandh/db';
-import { META_EVENT_JOB, META_QUEUE, metaEventJobSchema } from '@setubandh/shared';
-import { UnrecoverableError, type Job } from 'bullmq';
+import { parseWhatsAppWebhook } from '@setubandh/channels';
+import { and, eq, isNull, sql, webhookEvents, type Database } from '@setubandh/db';
+import {
+  MEDIA_DOWNLOAD_JOB,
+  MEDIA_QUEUE,
+  META_EVENT_JOB,
+  META_QUEUE,
+  metaEventJobSchema,
+  type MediaDownloadJob,
+} from '@setubandh/shared';
+import { Queue, UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
+import { AppEvents } from '../../core/events';
+import { InboxRepository, type StoredMessage } from '../inbox';
 
 export type MetaEventOutcome =
-  | { status: 'processed'; routed: boolean }
+  | {
+      status: 'processed';
+      routed: boolean;
+      stored?: number;
+      duplicates?: number;
+      statuses?: number;
+      error?: 'status_target_missing';
+    }
   | { status: 'already_processed' }
   | { status: 'missing' };
 
+/** A status arrived before its message: BullMQ retries the whole event with backoff. */
+export class StatusTargetMissingError extends Error {
+  constructor() {
+    super('A status refers to a message that is not stored yet');
+    this.name = 'StatusTargetMissingError';
+  }
+}
+
+/** Thrown inside the transaction when another run already processed the event. */
+class AlreadyProcessed extends Error {}
+
 /**
- * Processes stored Meta deliveries (M1-15). For now it only marks each event processed, with
- * `error = 'unrouted'` when no workspace owns its assets; the inbound pipeline (M1-18) replaces
- * the body. Idempotent: an event that is already processed is skipped, and the update only
- * applies while `processed_at` is still null, so two concurrent runs mark it once.
- * Logs carry the event id and outcome only (rule 7).
+ * Processes stored Meta deliveries (M1-15 stub, M1-18 pipeline; requirements §10.4).
+ * One `withTenant` transaction per event applies every message and status and marks the event
+ * processed, so a crash or a concurrent run leaves either all of it or none of it. Events and
+ * media jobs go out after the commit. Logs carry ids and counts only (rule 7).
  */
 @Processor(META_QUEUE)
 export class MetaEventProcessor extends WorkerHost {
   private readonly logger = new Logger(MetaEventProcessor.name);
 
-  constructor(@Inject(DATABASE) private readonly db: Database) {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly inbox: InboxRepository,
+    private readonly events: AppEvents,
+    @InjectQueue(MEDIA_QUEUE) private readonly mediaQueue: Queue,
+  ) {
     super();
   }
 
@@ -32,7 +64,11 @@ export class MetaEventProcessor extends WorkerHost {
     const { webhookEventId } = parsed.data;
 
     const [event] = await this.db.platform
-      .select({ tenantId: webhookEvents.tenantId, processedAt: webhookEvents.processedAt })
+      .select({
+        tenantId: webhookEvents.tenantId,
+        processedAt: webhookEvents.processedAt,
+        payload: webhookEvents.payload,
+      })
       .from(webhookEvents)
       .where(eq(webhookEvents.id, webhookEventId))
       .limit(1);
@@ -42,14 +78,106 @@ export class MetaEventProcessor extends WorkerHost {
     }
     if (event.processedAt) return { status: 'already_processed' };
 
-    const routed = event.tenantId !== null;
-    const updated = await this.db.platform
-      .update(webhookEvents)
-      .set({ processedAt: new Date(), error: routed ? null : 'unrouted' })
-      .where(and(eq(webhookEvents.id, webhookEventId), isNull(webhookEvents.processedAt)))
-      .returning({ id: webhookEvents.id });
-    if (updated.length === 0) return { status: 'already_processed' };
-    this.logger.log({ jobId: job.id, webhookEventId, routed }, 'Meta event processed');
-    return { status: 'processed', routed };
+    if (event.tenantId === null) {
+      const updated = await this.db.platform
+        .update(webhookEvents)
+        .set({ processedAt: new Date(), error: 'unrouted' })
+        .where(and(eq(webhookEvents.id, webhookEventId), isNull(webhookEvents.processedAt)))
+        .returning({ id: webhookEvents.id });
+      if (updated.length === 0) return { status: 'already_processed' };
+      this.logger.log({ jobId: job.id, webhookEventId, routed: false }, 'Meta event processed');
+      return { status: 'processed', routed: false };
+    }
+
+    const tenantId = event.tenantId;
+    const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
+    const parsedEvents = parseWhatsAppWebhook(event.payload);
+    const stored: StoredMessage[] = [];
+    let duplicates = 0;
+    let statuses = 0;
+    let missing = 0;
+    let parseErrors = 0;
+
+    try {
+      await this.db.withTenant(tenantId, null, async (tx) => {
+        const channelIds = new Map<string | null, string | null>();
+        const channelFor = async (phoneNumberId: string | null) => {
+          if (!channelIds.has(phoneNumberId))
+            channelIds.set(phoneNumberId, await this.inbox.channelFor(tx, phoneNumberId));
+          return channelIds.get(phoneNumberId)!;
+        };
+
+        for (const e of parsedEvents) {
+          if (e.kind === 'message') {
+            const channelId = await channelFor(e.phoneNumberId);
+            if (!channelId) continue;
+            const outcome = await this.inbox.storeInbound(tx, tenantId, channelId, e);
+            if (outcome.result === 'stored') stored.push(outcome);
+            else if (outcome.result === 'duplicate') duplicates += 1;
+          } else if (e.kind === 'status') {
+            const channelId = await channelFor(e.phoneNumberId);
+            if (!channelId) continue;
+            const outcome = await this.inbox.applyStatus(tx, channelId, e);
+            if (outcome.result === 'missing') missing += 1;
+            else statuses += 1;
+          } else if (e.kind === 'parse_error') {
+            parseErrors += 1;
+          }
+          // Template, quality and account updates: M1-22 and M1-26.
+        }
+
+        if (missing > 0 && !lastAttempt) throw new StatusTargetMissingError();
+
+        const marked = await tx
+          .update(webhookEvents)
+          .set({ processedAt: sql`now()`, error: missing > 0 ? 'status_target_missing' : null })
+          .where(and(eq(webhookEvents.id, webhookEventId), isNull(webhookEvents.processedAt)))
+          .returning({ id: webhookEvents.id });
+        if (marked.length === 0) throw new AlreadyProcessed();
+      });
+    } catch (error) {
+      if (error instanceof AlreadyProcessed) return { status: 'already_processed' };
+      if (error instanceof StatusTargetMissingError) {
+        this.logger.log(
+          { jobId: job.id, webhookEventId, tenantId, attempt: job.attemptsMade + 1 },
+          'Status before its message; retrying later',
+        );
+      }
+      throw error;
+    }
+
+    await this.afterCommit(tenantId, stored);
+    const result: MetaEventOutcome = {
+      status: 'processed',
+      routed: true,
+      stored: stored.length,
+      duplicates,
+      statuses,
+      ...(missing > 0 ? { error: 'status_target_missing' as const } : {}),
+    };
+    this.logger.log(
+      { jobId: job.id, webhookEventId, tenantId, ...result, parseErrors },
+      'Meta event processed',
+    );
+    return result;
+  }
+
+  private async afterCommit(tenantId: string, stored: StoredMessage[]): Promise<void> {
+    for (const message of stored) {
+      if (message.attachmentId) {
+        const data: MediaDownloadJob = { tenantId, attachmentId: message.attachmentId };
+        await this.mediaQueue.add(MEDIA_DOWNLOAD_JOB, data, {
+          jobId: message.attachmentId,
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 2_000 },
+        });
+      }
+      await this.events.publish({
+        type: 'message.received',
+        tenantId,
+        conversationId: message.conversationId,
+        messageId: message.messageId,
+      });
+    }
   }
 }
