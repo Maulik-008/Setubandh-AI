@@ -32,6 +32,27 @@ const OWNER_PERMISSIONS = [
  * A signed-in session against a mocked API: two workspaces (Owner of A, Agent of B), members and
  * an invitation in A. Requests that are not mocked get a 404 in the API's error shape.
  */
+const INBOX_CHANNEL = {
+  id: '01900000-0000-7000-8000-0000000000e1',
+  type: 'whatsapp',
+  name: 'Kesari Threads',
+};
+const INBOX_ROWS = [
+  { name: 'Meera Iyer', preview: 'Is the silk dupatta in stock?', unread: 2, assignee: null },
+  { name: 'Arjun Shah', preview: 'Thanks, received it today', unread: 0, assignee: 'Ravi Kumar' },
+  { name: 'Fatima Khan', preview: null, unread: 0, assignee: null },
+].map((r, n) => ({
+  id: `01900000-0000-7000-8000-00000000c00${n}`,
+  status: 'open',
+  channel: INBOX_CHANNEL,
+  contact: { id: `01900000-0000-7000-8000-00000000d00${n}`, name: r.name, phone: '+919812345678' },
+  assignee: r.assignee
+    ? { membershipId: '01900000-0000-7000-8000-0000000000f1', name: r.assignee }
+    : null,
+  lastMessagePreview: r.preview,
+  unreadCount: r.unread,
+}));
+
 export async function mockSignedInApi(
   page: Page,
   options: { emailVerified?: boolean; channels?: object[] } = {},
@@ -58,6 +79,20 @@ export async function mockSignedInApi(
       }),
     ),
   );
+  // M1-19: no API server behind the preview, so the realtime socket is closed at once.
+  await page.routeWebSocket(/\/socket\.io\//, (ws) => ws.close());
+  // M1-20: a few conversations, so the inbox sweep checks real rows.
+  const conversations = INBOX_ROWS.map((row, n) => ({
+    ...row,
+    lastActivityAt: new Date(Date.now() - n * 3_600_000).toISOString(),
+  }));
+  await page.route('**/v1/conversations?*', (route) =>
+    route.fulfill(json({ data: conversations, nextCursor: null })),
+  );
+  await page.route('**/v1/conversations/counts*', (route) =>
+    route.fulfill(json({ all: 3, mine: 1, unassigned: 1, resolved: 12 })),
+  );
+  await page.route('**/v1/conversations/*/read', (route) => route.fulfill({ status: 204 }));
   await page.route('https://connect.facebook.net/**', (route) =>
     route.fulfill({
       contentType: 'application/javascript',

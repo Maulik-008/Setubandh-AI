@@ -583,9 +583,9 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-20 Inbox list
 **Build:** `GET /conversations` with views, channel filter, search, cursor pagination; list UI with virtualisation, counts, unread state, filters in URL.
 **Acceptance:**
-- [ ] 5,000 conversations scroll smoothly.
-- [ ] Search finds a conversation by a word from a message.
-- [ ] Opening a conversation clears its unread count for that user.
+- [x] 5,000 conversations scroll smoothly.
+- [x] Search finds a conversation by a word from a message.
+- [x] Opening a conversation clears its unread count for that user.
 
 ### Week 5: Thread, composer, ownership
 
