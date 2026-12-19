@@ -76,7 +76,11 @@ export const routes: RouteObject[] = [
             element: <AppLayout />,
             children: [
               { index: true, ...page(() => import('../pages/app/HomePage'), 'HomePage') },
-              { path: 'inbox', ...page(() => import('../pages/app/InboxPage'), 'InboxPage') },
+              {
+                // One route, so opening a conversation keeps the list (and its scroll) mounted.
+                path: 'inbox/:conversationId?',
+                ...page(() => import('../pages/app/InboxPage'), 'InboxPage'),
+              },
               {
                 path: 'settings',
                 ...page(() => import('../pages/settings/SettingsLayout'), 'SettingsLayout'),

@@ -1,28 +1,64 @@
-import { Button } from '@astryxdesign/core/Button';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
-import { Stack } from '@astryxdesign/core/Stack';
-import { LineIcon } from '@setubandh/ui';
-import { Inbox } from 'lucide-react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useParams } from 'react-router';
+import { useChannels } from '../../api/channels';
+import { useMarkRead } from '../../api/inbox';
 import { usePageTitle } from '../../components/usePageTitle';
+import { ConversationList } from './inbox/ConversationList';
+import { ConversationPane } from './inbox/ConversationPane';
+import { InboxToolbar } from './inbox/InboxToolbar';
+import { useInboxFilters } from './inbox/useInboxFilters';
 
-/** Inbox (plan §4.4). The three-pane inbox arrives with M1-20. */
+const PANE = 'min-h-0 rounded-[24px] border border-border bg-background';
+const LIST_FRAME = 'flex-col overflow-hidden h-[calc(100dvh-13rem)] min-h-96';
+// Below `lg` the list and the conversation are separate screens (plan §4.4).
+const LIST_PANE = [PANE, LIST_FRAME, 'flex'].join(' ');
+const LIST_PANE_BEHIND = [PANE, LIST_FRAME, 'hidden lg:flex'].join(' ');
+const THREAD_PANE = [PANE, 'flex p-6'].join(' ');
+const THREAD_PANE_IDLE = [PANE, 'hidden items-center justify-center p-6 lg:flex'].join(' ');
+
+/** Inbox (M1-20; plan §4.4, requirements FR-INBOX-01..05, 08). */
 export function InboxPage() {
   const { t } = useTranslation();
   usePageTitle(t('nav.inbox'));
+  const { conversationId } = useParams();
+  const { filters, update, search } = useInboxFilters();
+  const channels = useChannels();
+  const connected = (channels.data?.channels ?? []).filter((c) => c.status !== 'disconnected');
+
+  // Opening a conversation clears its unread count (M1-20 AC).
+  const { mutate: markRead } = useMarkRead();
+  useEffect(() => {
+    if (conversationId) markRead(conversationId);
+  }, [conversationId, markRead]);
+
   return (
-    <Stack gap={6}>
+    <span className="flex flex-col gap-4">
       <Heading level={1}>{t('nav.inbox')}</Heading>
-      <EmptyState
-        headingLevel={2}
-        icon={<LineIcon icon={Inbox} />}
-        title={t('inbox.empty.title')}
-        description={t('inbox.empty.description')}
-        actions={
-          <Button variant="primary" href="/settings/channels" label={t('inbox.empty.channels')} />
-        }
-      />
-    </Stack>
+      <span className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[432px_minmax(0,1fr)]">
+        <section
+          aria-label={t('inbox.listLabel')}
+          className={conversationId ? LIST_PANE_BEHIND : LIST_PANE}
+        >
+          <InboxToolbar filters={filters} update={update} channels={connected} />
+          <ConversationList
+            filters={filters}
+            selectedId={conversationId}
+            search={search}
+            hasChannels={channels.isPending || connected.length > 0}
+          />
+        </section>
+        <section
+          aria-label={t('inbox.pane.label')}
+          className={conversationId ? THREAD_PANE : THREAD_PANE_IDLE}
+        >
+          <ConversationPane
+            selectedId={conversationId}
+            backHref={`/inbox${search ? `?${search}` : ''}`}
+          />
+        </section>
+      </span>
+    </span>
   );
 }

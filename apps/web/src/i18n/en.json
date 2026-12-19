@@ -110,8 +110,54 @@
     "empty": {
       "title": "No conversations yet",
       "description": "Messages from your connected channels appear here, newest first.",
+      "noChannels": "Connect a channel in Settings and new customer messages land here.",
       "channels": "See channels"
-    }
+    },
+    "emptyView": {
+      "all": "No open conversations",
+      "mine": "Nothing assigned to you",
+      "unassigned": "Every conversation has an owner",
+      "resolved": "No resolved conversations yet"
+    },
+    "emptySearch": {
+      "title": "No conversations match",
+      "description": "Try a name, a phone number or a word from a message. Search looks in the current view."
+    },
+    "loading": "Loading conversations",
+    "loadingMore": "Loading more conversations",
+    "loadFailed": "Conversations did not load.",
+    "loadFailedLead": "Check your connection, then try again.",
+    "listLabel": "Conversations",
+    "search": "Search conversations",
+    "searchPlaceholder": "Search name, phone or message",
+    "views": {
+      "all": "All",
+      "mine": "Mine",
+      "unassigned": "Unassigned",
+      "resolved": "Resolved"
+    },
+    "channelFilter": "Channel",
+    "allChannels": "All channels",
+    "channels": {
+      "whatsapp": "WhatsApp",
+      "instagram": "Instagram",
+      "messenger": "Messenger"
+    },
+    "row": {
+      "unread_one": "{{count}} unread message.",
+      "unread_other": "{{count}} unread messages.",
+      "assignedTo": "Assigned to {{name}}.",
+      "noMessages": "No messages yet"
+    },
+    "pane": {
+      "label": "Conversation",
+      "conversation": "Conversation",
+      "pickTitle": "Pick a conversation",
+      "pickDescription": "Choose one from the list to see who it is with. Search and views keep their place.",
+      "back": "Back to conversations",
+      "threadSoon": "The message thread and the reply box come with the next update of the inbox."
+    },
+    "viewsLabel": "Views"
   },
   "notFound": {
     "title": "Page not found",
