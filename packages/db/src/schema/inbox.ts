@@ -1,0 +1,193 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import {
+  ATTACHMENT_STATUSES,
+  CHANNEL_TYPES,
+  CONVERSATION_MODES,
+  CONVERSATION_SOURCES,
+  CONVERSATION_STATUSES,
+  type AttachmentStatus,
+  type ChannelType,
+  type ConversationMode,
+  type ConversationSource,
+  type ConversationStatus,
+} from '@setubandh/shared';
+import { channels } from './channels';
+import { id, oneOf, timestamps } from './columns';
+import { tenants } from './platform';
+
+// Contacts, conversations, the message dedup table and attachments (M1-18; requirements §11.3).
+// All tenant scope: RLS through tenantIsolationSql (migration 0015). `messages` is partitioned
+// and lives in the hand-written migration 0014 (src/schema/messages.ts).
+
+const tenantId = () =>
+  uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id, { onDelete: 'cascade' });
+
+/** A customer. One contact can have identities on several channels (merging comes later). */
+export const contacts = pgTable(
+  'contacts',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    name: text('name').notNull(),
+    phoneE164: text('phone_e164'),
+    email: text('email'),
+    avatarUrl: text('avatar_url'),
+    customFields: jsonb('custom_fields').$type<Record<string, unknown>>().notNull().default({}),
+    tags: text('tags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** True once an agent edited the name: WhatsApp profile names no longer overwrite it. */
+    nameEdited: boolean('name_edited').notNull().default(false),
+    blocked: boolean('blocked').notNull().default(false),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('contacts_tenant_phone_idx').on(t.tenantId, t.phoneE164)],
+);
+
+/** How a contact is known on one channel: the WhatsApp `wa_id`, a PSID or an IGSID. */
+export const contactIdentities = pgTable(
+  'contact_identities',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    contactId: uuid('contact_id')
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    channelType: text('channel_type').$type<ChannelType>().notNull(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    externalId: text('external_id').notNull(),
+    /** What the channel says about the person, e.g. `{ name }` from WhatsApp. */
+    profile: jsonb('profile').$type<{ name?: string | null }>().notNull().default({}),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('contact_identities_channel_external_unique').on(
+      t.tenantId,
+      t.channelId,
+      t.externalId,
+    ),
+    index('contact_identities_tenant_contact_idx').on(t.tenantId, t.contactId),
+    check('contact_identities_channel_type_check', oneOf('channel_type', CHANNEL_TYPES)),
+  ],
+);
+
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    contactId: uuid('contact_id')
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    status: text('status').$type<ConversationStatus>().notNull().default('open'),
+    mode: text('mode').$type<ConversationMode>().notNull().default('human'),
+    /** memberships.id; the foreign key and its index come with assignment (M1-23). */
+    assigneeMembershipId: uuid('assignee_membership_id'),
+    source: text('source').$type<ConversationSource>().notNull().default('dm'),
+    lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }),
+    lastOutboundAt: timestamp('last_outbound_at', { withTimezone: true }),
+    lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
+    /** WhatsApp's 24-hour customer service window ends here; free-form replies need it open. */
+    windowExpiresAt: timestamp('window_expires_at', { withTimezone: true }),
+    lastMessagePreview: text('last_message_preview'),
+    unreadCount: integer('unread_count').notNull().default(0),
+    summary: text('summary'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index('conversations_tenant_status_activity_idx').on(
+      t.tenantId,
+      t.status,
+      t.lastActivityAt.desc(),
+    ),
+    index('conversations_tenant_contact_idx').on(t.tenantId, t.contactId),
+    index('conversations_channel_idx').on(t.channelId),
+    // At most one unresolved conversation per contact and channel (M1-18 spec).
+    uniqueIndex('conversations_one_unresolved_unique')
+      .on(t.tenantId, t.channelId, t.contactId)
+      .where(sql`status <> 'resolved'`),
+    check('conversations_status_check', oneOf('status', CONVERSATION_STATUSES)),
+    check('conversations_mode_check', oneOf('mode', CONVERSATION_MODES)),
+    check('conversations_source_check', oneOf('source', CONVERSATION_SOURCES)),
+    check('conversations_unread_check', sql`unread_count >= 0`),
+  ],
+);
+
+/**
+ * One row per channel message id (requirements §10.4): inserting it first makes a redelivered
+ * webhook a no-op, and status updates find their message (and its partition) through it.
+ */
+export const messageExternalIds = pgTable(
+  'message_external_ids',
+  {
+    tenantId: tenantId(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    externalId: text('external_id').notNull(),
+    messageId: uuid('message_id').notNull(),
+    messageCreatedAt: timestamp('message_created_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.channelId, t.externalId] }),
+    index('message_external_ids_channel_idx').on(t.channelId),
+  ],
+);
+
+/**
+ * Media of a message, copied from the channel into object storage by `media.download`.
+ * `message_id` has no foreign key: `messages` is partitioned (the key would need created_at).
+ */
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    messageId: uuid('message_id').notNull(),
+    messageCreatedAt: timestamp('message_created_at', { withTimezone: true }).notNull(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    /** The content type it belongs to: image, video, audio, document, sticker. */
+    kind: text('kind').notNull(),
+    mime: text('mime'),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }),
+    storageKey: text('storage_key'),
+    externalMediaId: text('external_media_id'),
+    sha256: text('sha256'),
+    filename: text('filename'),
+    status: text('status').$type<AttachmentStatus>().notNull().default('pending'),
+    error: text('error'),
+    ...timestamps,
+  },
+  (t) => [
+    index('attachments_tenant_message_idx').on(t.tenantId, t.messageId),
+    index('attachments_channel_idx').on(t.channelId),
+    check('attachments_status_check', oneOf('status', ATTACHMENT_STATUSES)),
+  ],
+);

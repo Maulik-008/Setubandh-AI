@@ -164,9 +164,9 @@ describe('tenant isolation with row-level security (requirements §5.2)', () => 
        FROM pg_inherits i
        JOIN pg_class c ON c.oid = i.inhrelid
        JOIN pg_class p ON p.oid = i.inhparent
-       WHERE p.relname IN ('audit_logs', 'platform_audit_logs', 'webhook_events')`,
+       WHERE p.relname IN ('audit_logs', 'platform_audit_logs', 'webhook_events', 'messages')`,
     );
-    expect(rows.length).toBeGreaterThanOrEqual(15); // default + current month + 3 ahead, 3 tables
+    expect(rows.length).toBeGreaterThanOrEqual(20); // default + current month + 3 ahead, 4 tables
     for (const row of rows)
       expect(row, row.partition).toMatchObject({ select: false, forced: true });
   });
@@ -213,7 +213,52 @@ const SEED_ROW: Record<string, (t: string) => string> = {
       INSERT INTO wa_templates (id, tenant_id, channel_id, name, language, status)
       VALUES ('${uuidv7()}', '${t}', '${channel}', 'order_update', 'en', 'APPROVED')`;
   },
+  contacts: (t) =>
+    `INSERT INTO contacts (id, tenant_id, name) VALUES ('${uuidv7()}', '${t}', 'Seed')`,
+  contact_identities: (t) => {
+    const channel = uuidv7();
+    const contact = uuidv7();
+    return `${seedChannelSql(t, channel)};
+      INSERT INTO contacts (id, tenant_id, name) VALUES ('${contact}', '${t}', 'Seed');
+      INSERT INTO contact_identities (id, tenant_id, contact_id, channel_type, channel_id, external_id)
+      VALUES ('${uuidv7()}', '${t}', '${contact}', 'whatsapp', '${channel}', '${uuidv7()}')`;
+  },
+  conversations: (t) => seedConversationSql(t, uuidv7(), uuidv7()).sql,
+  messages: (t) => {
+    const { sql: setup, channel, conversation } = seedConversationSql(t, uuidv7(), uuidv7());
+    return `${setup};
+      INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, sent_at)
+      VALUES ('${uuidv7()}', '${t}', '${conversation}', '${channel}', 'in', 'contact', 'text', '{"type":"text","text":"hi"}', now())`;
+  },
+  message_external_ids: (t) => {
+    const channel = uuidv7();
+    return `${seedChannelSql(t, channel)};
+      INSERT INTO message_external_ids (tenant_id, channel_id, external_id, message_id, message_created_at)
+      VALUES ('${t}', '${channel}', 'wamid.${uuidv7()}', '${uuidv7()}', now())`;
+  },
+  attachments: (t) => {
+    const channel = uuidv7();
+    return `${seedChannelSql(t, channel)};
+      INSERT INTO attachments (id, tenant_id, message_id, message_created_at, channel_id, kind)
+      VALUES ('${uuidv7()}', '${t}', '${uuidv7()}', now(), '${channel}', 'image')`;
+  },
 };
+
+function seedConversationSql(
+  t: string,
+  channel: string,
+  conversation: string,
+): { sql: string; channel: string; conversation: string } {
+  const contact = uuidv7();
+  return {
+    channel,
+    conversation,
+    sql: `${seedChannelSql(t, channel)};
+      INSERT INTO contacts (id, tenant_id, name) VALUES ('${contact}', '${t}', 'Seed');
+      INSERT INTO conversations (id, tenant_id, channel_id, contact_id)
+      VALUES ('${conversation}', '${t}', '${channel}', '${contact}')`,
+  };
+}
 
 function seedChannelSql(t: string, channel: string): string {
   return `INSERT INTO channels (id, tenant_id, type, name, external_id, external_meta, credentials_enc)
