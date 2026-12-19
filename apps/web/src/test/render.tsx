@@ -5,7 +5,9 @@ import { RouterProvider } from 'react-router/dom';
 import { AppProviders, createQueryClient } from '../app/AppProviders';
 import { routes } from '../app/router';
 import { session } from '../api/client';
+import { RealtimeConnectContext } from '../realtime/connect';
 import { worker } from './msw';
+import { FakeRealtimeSocket } from './realtime';
 
 export const USER = {
   id: '01900000-0000-7000-8000-000000000001',
@@ -39,17 +41,24 @@ export function mockSession(signedIn: boolean | ReturnType<typeof sessionBody>) 
   );
 }
 
-/** Render the real app routes at `path`, with fresh providers. */
+/**
+ * Render the real app routes at `path`, with fresh providers. The realtime socket is a fake
+ * (`realtime`), so no test opens a network connection.
+ */
 export function renderApp(path: string) {
   session.setAccessToken(null);
   session.setWorkspace(null);
   const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const realtime = new FakeRealtimeSocket();
+  const queryClient = createQueryClient();
   const view = render(
-    <AppProviders queryClient={createQueryClient()}>
-      <RouterProvider router={router} />
-    </AppProviders>,
+    <RealtimeConnectContext value={() => realtime.asSocket()}>
+      <AppProviders queryClient={queryClient}>
+        <RouterProvider router={router} />
+      </AppProviders>
+    </RealtimeConnectContext>,
   );
-  return { ...view, router };
+  return { ...view, router, realtime, queryClient };
 }
 
 /**

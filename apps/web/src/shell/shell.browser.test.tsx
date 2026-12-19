@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { worker } from '../test/msw';
 import {
@@ -41,6 +41,29 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     await waitFor(() => expect(log.lastWorkspacePuts).toEqual([{ workspaceId: WS_B }]));
     await waitFor(() => expect(log.workspaceHeaders.at(-1)).toBe(WS_B));
     expect(await findVisibleByRole('button', /Second Shop/)).toBeVisible();
+  });
+
+  it('realtime (M1-19): joins the active workspace, follows a switch, and refreshes the inbox on events', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    const { realtime, queryClient } = renderApp('/');
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    realtime.serverConnects();
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
+
+    realtime.push('message.created', { workspaceId: WS_A, conversationId: 'c1', messageId: 'm1' });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [WS_A, 'conversations'] });
+
+    (await findVisibleByRole('button', /Kesari Threads/)).focus();
+    await userEvent.keyboard('{Enter}');
+    (await findVisibleByRole('button', /Second Shop/)).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A, WS_B]));
+    // A late event for the previous workspace changes nothing.
+    invalidate.mockClear();
+    realtime.push('conversation.updated', { workspaceId: WS_A, conversationId: 'c1' });
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it('sets my availability from the profile menu', async () => {

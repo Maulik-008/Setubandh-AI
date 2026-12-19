@@ -1,0 +1,96 @@
+import type { ClientToServerEvents, RealtimeAck, ServerToClientEvents } from '@setubandh/shared';
+import type { QueryClient } from '@tanstack/react-query';
+import type { Socket } from 'socket.io-client';
+
+export type RealtimeSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+/** Query keys the realtime events refresh. Every inbox query starts with these. */
+export const inboxKeys = {
+  conversations: (workspaceId: string) => [workspaceId, 'conversations'] as const,
+};
+
+interface BindOptions {
+  queryClient: QueryClient;
+  /** The active workspace at the moment an event arrives. */
+  workspace: () => string | null;
+  /** Silent refresh through the cookie; resolves false when the session is over. */
+  refresh: () => Promise<boolean>;
+  /** Delay before retrying after a refused handshake; tests pass 0. */
+  retryDelayMs?: number;
+}
+
+/**
+ * Wires one socket to the query cache (M1-19):
+ * - on (re)connect, join the active workspace; after a reconnect, refetch what is on screen,
+ *   because events sent while offline are not replayed;
+ * - `message.created` / `conversation.updated` mark that workspace's inbox queries stale;
+ * - a refused handshake, or the server closing the socket when the token expires, refreshes the
+ *   session and reconnects with the new token.
+ * Returns `join`, to call when the active workspace changes, and `unbind`.
+ */
+export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
+  const { queryClient, workspace } = options;
+  const retryDelayMs = options.retryDelayMs ?? 1000;
+  let connectedBefore = false;
+  let stopped = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const join = (): Promise<RealtimeAck | null> => {
+    const id = workspace();
+    if (!id || !socket.connected) return Promise.resolve(null);
+    return socket
+      .timeout(10_000)
+      .emitWithAck('workspace:join', { workspaceId: id })
+      .catch(() => null);
+  };
+
+  const reauthenticate = () => {
+    if (stopped || retryTimer) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      void options.refresh().then((ok) => {
+        if (ok && !stopped) socket.connect();
+      });
+    }, retryDelayMs);
+  };
+
+  const onConnect = () => {
+    void join();
+    if (connectedBefore) {
+      const id = workspace();
+      if (id) void queryClient.invalidateQueries({ queryKey: [id] });
+    }
+    connectedBefore = true;
+  };
+  const onConnectError = (error: Error) => {
+    // Other errors (network) are retried by Socket.IO itself.
+    if (error.message === 'UNAUTHENTICATED') reauthenticate();
+  };
+  const onDisconnect = (reason: string) => {
+    // The server closes the socket when the access token expires; Socket.IO does not retry that.
+    if (reason === 'io server disconnect') reauthenticate();
+  };
+  const onInboxEvent = (event: { workspaceId: string }) => {
+    if (event.workspaceId !== workspace()) return;
+    void queryClient.invalidateQueries({ queryKey: inboxKeys.conversations(event.workspaceId) });
+  };
+
+  socket.on('connect', onConnect);
+  socket.on('connect_error', onConnectError);
+  socket.on('disconnect', onDisconnect);
+  socket.on('message.created', onInboxEvent);
+  socket.on('conversation.updated', onInboxEvent);
+
+  return {
+    join,
+    unbind: () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      socket.off('connect', onConnect);
+      socket.off('connect_error', onConnectError);
+      socket.off('disconnect', onDisconnect);
+      socket.off('message.created', onInboxEvent);
+      socket.off('conversation.updated', onInboxEvent);
+    },
+  };
+}

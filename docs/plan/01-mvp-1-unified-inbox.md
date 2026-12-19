@@ -577,8 +577,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-19 Realtime gateway
 **Build:** Socket.IO `/rt` with the Redis Streams adapter on Valkey; auth on connect; `workspace:join` with membership check; rooms `tenant:`, `user:`, `conversation:`; client event bus that patches TanStack Query caches; reconnect refetch.
 **Acceptance:**
-- [ ] A second browser sees a new message within 2 seconds.
-- [ ] An Agent without “see all” does not receive events for conversations assigned to others.
+- [x] A second browser sees a new message within 2 seconds.
+- [x] An Agent without “see all” does not receive events for conversations assigned to others.
 
 #### M1-20 Inbox list
 **Build:** `GET /conversations` with views, channel filter, search, cursor pagination; list UI with virtualisation, counts, unread state, filters in URL.

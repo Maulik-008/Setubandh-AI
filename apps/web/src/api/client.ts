@@ -38,6 +38,8 @@ export const session = {
     accessToken = token;
   },
   hasAccessToken: () => accessToken !== null,
+  /** For the realtime socket's handshake only; requests go through `api()`. */
+  accessToken: () => accessToken,
   setWorkspace: (id: string | null) => {
     workspaceId = id;
   },

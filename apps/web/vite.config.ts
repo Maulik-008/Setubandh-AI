@@ -6,15 +6,15 @@ import { defaultClientConditions, defineConfig, loadEnv } from 'vite';
 const resolve = { conditions: ['@setubandh/source', ...defaultClientConditions] };
 
 export default defineConfig(({ mode }) => {
-  // In development the API runs on API_URL; proxy /v1 and /health so the refresh cookie is
-  // first-party and no CORS is involved. Production builds call VITE_API_URL directly.
+  // In development the API runs on API_URL; proxy /v1, /health and the realtime socket so the
+  // refresh cookie is first-party and no CORS is involved. Production builds call VITE_API_URL directly.
   const env = loadEnv(mode, '../..', '');
   const api = env.API_URL || 'http://localhost:3000';
   return {
     plugins: [react(), tailwindcss()],
     resolve,
     server: {
-      proxy: { '/v1': api, '/health': api },
+      proxy: { '/v1': api, '/health': api, '/socket.io': { target: api, ws: true } },
       headers: { 'Referrer-Policy': 'no-referrer' },
     },
     preview: { headers: { 'Referrer-Policy': 'no-referrer' } },

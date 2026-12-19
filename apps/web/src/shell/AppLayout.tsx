@@ -11,6 +11,7 @@ import { useChannels } from '../api/channels';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation } from 'react-router';
 import { FullPageSpinner } from '../components/FullPageSpinner';
+import { RealtimeProvider } from '../realtime/RealtimeProvider';
 import { useWorkspace, WorkspaceProvider } from '../workspace/WorkspaceProvider';
 import { CreateFirstWorkspace } from './CreateFirstWorkspace';
 import { MobileNavPills } from './MobileNavPills';
@@ -55,7 +56,9 @@ function ChannelNavItems({ pathname }: { pathname: string }) {
 export function AppLayout() {
   return (
     <WorkspaceProvider>
-      <AppFrame />
+      <RealtimeProvider>
+        <AppFrame />
+      </RealtimeProvider>
     </WorkspaceProvider>
   );
 }
