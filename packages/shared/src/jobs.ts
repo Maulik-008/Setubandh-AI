@@ -36,3 +36,37 @@ export const META_EVENT_JOB = 'meta.event';
 
 export const metaEventJobSchema = z.object({ webhookEventId: z.uuid() }).strict();
 export type MetaEventJob = z.infer<typeof metaEventJobSchema>;
+
+/**
+ * Media download (M1-18): the worker copies a message's media out of the channel into object
+ * storage before the channel's link expires. The job id is the attachment id.
+ */
+export const MEDIA_QUEUE = 'media';
+export const MEDIA_DOWNLOAD_JOB = 'media.download';
+
+export const mediaDownloadJobSchema = z
+  .object({ tenantId: z.uuid(), attachmentId: z.uuid() })
+  .strict();
+export type MediaDownloadJob = z.infer<typeof mediaDownloadJobSchema>;
+
+/** Largest media file the worker copies (WhatsApp's own limit for documents is 100 MB). */
+export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Domain events (M1-18): published as JSON on this Valkey channel after the change commits.
+ * Realtime (M1-19) fans them out; nothing may rely on receiving every one (no delivery guarantee).
+ * They carry ids only, never message text (rule 7).
+ */
+export const APP_EVENTS_CHANNEL = 'app-events';
+
+export const appEventSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('message.received'),
+      tenantId: z.uuid(),
+      conversationId: z.uuid(),
+      messageId: z.uuid(),
+    })
+    .strict(),
+]);
+export type AppEvent = z.infer<typeof appEventSchema>;

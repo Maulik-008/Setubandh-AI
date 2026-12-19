@@ -18,4 +18,5 @@ export * from './files';
 export * from './meta';
 export * from './channels';
 export * from './normalised';
+export * from './inbox';
 export { logSafeError, type LogSafeError } from './log-safe-error';

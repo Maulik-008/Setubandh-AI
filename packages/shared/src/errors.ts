@@ -48,6 +48,10 @@ export const ERROR_CODES = {
     status: 502,
     message: 'Meta could not finish connecting the channel. Nothing was saved; try again.',
   },
+  MEDIA_NOT_READY: {
+    status: 409,
+    message: 'This file is still being downloaded from the channel, or the download failed.',
+  },
   INVITATION_INVALID: {
     status: 400,
     message: 'This invitation is invalid, used or expired. Ask for a new one.',

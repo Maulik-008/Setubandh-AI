@@ -23,3 +23,27 @@ export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
 
 export const AVAILABILITY_STATUSES = ['online', 'away', 'offline'] as const;
 export type AvailabilityStatus = (typeof AVAILABILITY_STATUSES)[number];
+
+/** Conversations (requirements §11.3; M1-18). */
+export const CONVERSATION_STATUSES = ['open', 'pending', 'snoozed', 'resolved'] as const;
+export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
+
+/** Who answers (MVP 2 shows the selector; MVP 1 is always `human`). */
+export const CONVERSATION_MODES = ['ai', 'assist', 'human'] as const;
+export type ConversationMode = (typeof CONVERSATION_MODES)[number];
+
+export const CONVERSATION_SOURCES = ['dm', 'comment', 'ad', 'broadcast_reply'] as const;
+export type ConversationSource = (typeof CONVERSATION_SOURCES)[number];
+
+export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;
+export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
+
+export const MESSAGE_SENDER_TYPES = ['contact', 'agent', 'system', 'ai', 'automation'] as const;
+export type MessageSenderType = (typeof MESSAGE_SENDER_TYPES)[number];
+
+/** Delivery state of a message; inbound messages have none. Moves only forward (M1-18). */
+export const MESSAGE_STATUSES = ['queued', 'sent', 'delivered', 'read', 'failed'] as const;
+export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+
+export const ATTACHMENT_STATUSES = ['pending', 'ready', 'failed'] as const;
+export type AttachmentStatus = (typeof ATTACHMENT_STATUSES)[number];
