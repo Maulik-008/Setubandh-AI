@@ -3,6 +3,7 @@ import { uuidv7 } from 'uuidv7';
 
 export interface SeededAttachment {
   channelId: string;
+  contactId: string;
   conversationId: string;
   messageId: string;
   attachmentId: string;
@@ -69,7 +70,7 @@ export async function seedAttachment(
       status,
     ],
   );
-  return { channelId, conversationId, messageId, attachmentId, storageKey };
+  return { channelId, contactId, conversationId, messageId, attachmentId, storageKey };
 }
 
 export interface SeedConversationOptions {

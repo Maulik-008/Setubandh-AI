@@ -124,6 +124,43 @@ export class ConversationsRepository {
     return row;
   }
 
+  /**
+   * A contact's conversations that the viewer may see, newest activity first (M1-27, the contact
+   * panel). The (tenant_id, contact_id) index serves it.
+   */
+  contactConversations(viewer: InboxViewer, contactId: string, limit: number) {
+    return this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
+      tx
+        .select({
+          id: conversations.id,
+          status: conversations.status,
+          lastActivityAt: conversations.lastActivityAt,
+          lastMessagePreview: conversations.lastMessagePreview,
+          channelId: channels.id,
+          channelType: channels.type,
+          channelName: channels.name,
+        })
+        .from(conversations)
+        .innerJoin(channels, eq(channels.id, conversations.channelId))
+        .where(and(eq(conversations.contactId, contactId), visibleTo(viewer)))
+        .orderBy(desc(conversations.lastActivityAt), desc(conversations.id))
+        .limit(limit),
+    );
+  }
+
+  /** Every conversation of a contact, newest first, whoever may see it: for realtime events. */
+  async contactConversationIds(tenantId: string, contactId: string, limit: number) {
+    const rows = await this.db.withTenant(tenantId, null, (tx) =>
+      tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.contactId, contactId))
+        .orderBy(desc(conversations.lastActivityAt))
+        .limit(limit),
+    );
+    return rows.map((r) => r.id);
+  }
+
   /** One page, newest activity first; `limit + 1` rows are read to know if there is more. */
   list(viewer: InboxViewer, filter: ListFilter) {
     const where = and(

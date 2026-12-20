@@ -25,3 +25,4 @@ export * from './saved-replies';
 export * from './window';
 export * from './templates';
 export { logSafeError, type LogSafeError } from './log-safe-error';
+export * from './contacts';

@@ -26,6 +26,7 @@ interface Tenant {
   messageId: string; // that inbound message (M1-21)
   savedReplyId: string; // a shared saved reply (M1-21)
   channelId: string; // the channel of that conversation (M1-26)
+  contactId: string; // the contact of that conversation (M1-27)
 }
 
 /**
@@ -75,6 +76,8 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
   'DELETE /v1/canned-responses/:id': (a) => ({ params: { id: a.savedReplyId } }),
   'GET /v1/channels/:id/health': (a) => ({ params: { id: a.channelId } }),
   'DELETE /v1/channels/:id': (a) => ({ params: { id: a.channelId } }),
+  'GET /v1/contacts/:id': (a) => ({ params: { id: a.contactId } }),
+  'PATCH /v1/contacts/:id': (a) => ({ params: { id: a.contactId }, body: { name: 'Taken over' } }),
   'POST /v1/conversations/:id/messages/:messageId/retry': (a) => ({
     params: { id: a.conversationId, messageId: a.messageId },
   }),
@@ -161,7 +164,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
         sizeBytes: 10,
       })
     ).json<{ fileId: string }>().fileId;
-    const { attachmentId, conversationId, messageId, channelId } = await seedAttachment(
+    const { attachmentId, conversationId, messageId, channelId, contactId } = await seedAttachment(
       t.db.adminUrl,
       workspaceId,
     );
@@ -174,6 +177,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
     ).json<{ id: string }>().id;
     return {
       channelId,
+      contactId,
       savedReplyId,
       owner,
       workspaceId,
@@ -238,6 +242,10 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       channels: { id: string; status: string }[];
     }>().channels;
     expect(channels.find((c) => c.id === a.channelId)?.status).toBe('connected');
+    const contact = (
+      await call('GET', `/v1/contacts/${a.contactId}`, a.owner, a.workspaceId)
+    ).json<{ name: string }>();
+    expect(contact.name).not.toBe('Taken over');
   });
 
   it("never returns A's identifiers from any readable endpoint called in B", async () => {
@@ -251,6 +259,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       a.messageId,
       a.savedReplyId,
       a.channelId,
+      a.contactId,
       a.owner.userId,
       a.owner.email,
     ];
