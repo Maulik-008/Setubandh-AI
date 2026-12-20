@@ -545,7 +545,7 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 **Acceptance:**
 - [x] Invalid signature returns 401 and stores nothing.
 - [x] p99 acknowledgement under 300 ms at 100 requests per second locally.
-- [ ] Unknown asset ids are stored with `tenant_id = null` and visible in Admin lite. (Stored and tested in M1-15; the Admin lite screen comes with M1-30.)
+- [x] Unknown asset ids are stored with `tenant_id = null` and visible in Admin lite. (Stored and tested in M1-15; the Webhooks screen in M1-30 lists them with an "Only unrouted events" filter.)
 
 #### M1-16 Connect WhatsApp (Embedded Signup)
 **Spec:** [docs/specs/m1-16-connect-whatsapp/spec.md](../specs/m1-16-connect-whatsapp/spec.md)
@@ -652,9 +652,9 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-30 Admin lite
 **Build:** admin auth realm with mandatory TOTP; screens in Section 4.6; every action audited with reason.
 **Acceptance:**
-- [ ] Admin token is rejected by the tenant API and vice versa.
-- [ ] Suspending a tenant blocks sending within 60 seconds; inbound keeps storing.
-- [ ] Replaying an event processes idempotently.
+- [x] Admin token is rejected by the tenant API and vice versa.
+- [x] Suspending a tenant blocks sending within 60 seconds; inbound keeps storing.
+- [x] Replaying an event processes idempotently.
 
 #### M1-31 Beta limits and signup mode
 **Build:** `beta` plan row with limits from Section 4.2; entitlement service with 60-second cache; overrides per tenant; signup mode and invite codes.

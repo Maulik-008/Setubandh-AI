@@ -5,11 +5,14 @@
 | Piece | URL |
 |---|---|
 | Web app | http://localhost:5273 |
+| Admin lite (M1-30) | http://localhost:5274 |
 | API (+ OpenAPI at `/v1/docs`) | http://localhost:3100 |
 | **Customer simulator** (fake Meta) | http://localhost:4100 |
 | Emails (Mailpit) | http://localhost:58025 |
 
 It signs up a verified demo Owner through the real API: **owner@sandbox.test / Sandbox-Owner-2026!**
+
+It also creates a platform admin for Admin lite: **admin@sandbox.test / Sandbox-Admin-2026!** Admin sign-in always needs a 6-digit code. `pnpm sandbox:admin-code` prints the current one, or add the fixed TOTP secret `KRSXG5CTMVRXEZLUKNSXG5CTMVRXEZLU` to an authenticator app. A code works once, so wait for the next one before signing in again. The seed refuses outside the sandbox (production, or a non-loopback Graph URL). For a real admin, use `pnpm admin:create`.
 
 Needs Docker and Node 26. It never reads or writes your `.env`: `scripts/sandbox.mjs` passes its own sandbox-only values. Postgres, Valkey, S3 and Mailpit run as the compose project `setubandh-sandbox`, with their own volumes. App processes log to the terminal; Ctrl+C stops them.
 
@@ -17,6 +20,7 @@ Needs Docker and Node 26. It never reads or writes your `.env`: `scripts/sandbox
 |---|---|
 | `pnpm sandbox` | Start services, migrate, start fake Meta + api + worker + web, create the demo Owner |
 | `pnpm sandbox:down` | Stop the sandbox services (data kept) |
+| `pnpm sandbox:admin-code` | Print the sandbox admin's current 6-digit code |
 | `pnpm sandbox:reset` | Delete all sandbox data (database, queues, files, fake Meta state in `.sandbox/`) |
 
 ## What the fake Meta does (`packages/meta-sandbox`)
@@ -50,6 +54,7 @@ With the sandbox running, drive it with Playwright (`playwright-cli` skill, or a
 - (M1-27) Open a conversation: at 1536 px and wider the **contact panel** sits on the right; on a narrower screen the panel button next to the assignee opens it as a drawer. Rename the contact or add a tag, and every open tab updates the header, the list row and the panel.
 - (M1-28) **Home** shows today's numbers, refreshed by the worker every 5 minutes, and the customers waiting longest for a reply, with amber and coral wait pills. It also shows each channel's health. A new workspace sees the setup checklist and the first-channel state.
 - (M1-29) The **bell** shows the unread count. Assign a conversation to a teammate, or send a customer message into an unassigned conversation, and the teammate's bell updates live (with a short chime for new conversations and messages in their conversations). Settings › Profile › Notifications switches each event per channel. Browser push works on `localhost`: the sandbox keeps its VAPID pair in `.sandbox/vapid.json`, made on first start (restart a sandbox started before M1-29 to get one). Turn it on, close the tab, and an assignment shows a system notification; the browser delivers it through its own push service (FCM for Chrome), so the machine needs internet access.
+- (M1-30) Sign in to **Admin lite**. Tenants lists *Demo Boutique* with its members, channels and messages from the last 7 days. **Suspend** it with a reason: the web app's composer gives way to a notice, a send answers 403, and simulator messages still arrive. **Unsuspend** restores the previous status. Webhooks lists every stored Meta event with its payload, and **Replay** runs them again without duplicating messages. Channel health lists flagged channels across tenants, and the Audit log shows each action with its reason.
 
 The inbox screens arrive with M1-20 and M1-21. Until then, check the results in the database: `docker exec setubandh-sandbox-postgres-1 psql -U orbit_admin -d setubandh` (sandbox-only credentials).
 

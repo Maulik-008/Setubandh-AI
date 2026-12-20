@@ -105,7 +105,7 @@ describe('admin realm (M1-30, FR-ADM-17)', () => {
   });
 
   describe('sign-in always needs TOTP', () => {
-    it('refuses a missing code (400), a wrong code (401) and a reused code', async () => {
+    it('refuses a missing code (422), a wrong code (401) and a reused code', async () => {
       t.clock.advance(31_000);
       const noCode = await call('POST', '/admin/auth/login', {
         payload: { email: admin.email, password: ADMIN_PASSWORD },

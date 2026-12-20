@@ -1,6 +1,6 @@
 # M1-30 Admin lite
 
-Status: in progress
+Status: done (deployment at `admin.<domain>` pending, see "Not verifiable here")
 
 References:
 - plan §4.6 "Admin lite", §6 (`apps/admin`, API module `platform-admin`, platform tables), §7 (`/admin/*` endpoints), §9 ticket M1-30
@@ -52,11 +52,11 @@ Admins are created with a script (below).
 - Permissions:
   - Every admin route declares `@AdminPermission(...)` from `ADMIN_PERMISSIONS` in `packages/shared` (§6.3): `tenants.view`, `tenants.suspend`, `tenants.note`, `webhooks.view`, `webhooks.replay`, `channels.view`, `audit.view`.
   - The route-access test fails on any `/admin` route without a declaration.
-- `pnpm admin:create` (`scripts/admin-create.mjs`):
+- `pnpm admin:create` (`apps/api/src/cli/admin-create.ts`, logic in `platform-admin/admin-create.ts`):
   - asks for an email, a name and a password (or takes them from flags), checked against the breached-password list
   - creates a super admin and prints the TOTP secret and `otpauth://` URL once
   - it refuses an email that already exists
-- The sandbox seeds `admin@sandbox.test` with a fixed TOTP secret printed by `pnpm sandbox`. It is sandbox-only and the seed refuses in production.
+- The sandbox seeds `admin@sandbox.test` with a fixed TOTP secret printed by `pnpm sandbox` (`apps/api/src/cli/sandbox-admin.ts`); `pnpm sandbox:admin-code` prints the current code. It is sandbox-only: the seed refuses when `NODE_ENV` is production or the Graph base URL is not loopback.
 
 ### Tenants (P9-03, FR-ADM-02..04 subsets)
 - `GET /admin/tenants?q=&status=&cursor=`: 50 per page, newest first. Each row has:
@@ -137,6 +137,18 @@ Each row has the tenant and the reason. The tenants are read from `channel_route
 | Replaying an event processes idempotently (plan M1-30) | Worker int: replaying a processed message event twice leaves one message; replaying an unrouted event after its route exists delivers it once. API int: replay by ids and by range queues jobs with `replay: true`; a range over 500 → 422; a support admin cannot replay (403). |
 | Every action writes a platform audit entry with reason (P9-03) | API int: suspend, unsuspend, note and replay each write one entry with before, after, reason and admin id; a missing reason → 422. |
 | Tenants, webhooks, channel health and audit screens (plan §4.6) | API int: list with counts per tenant (two tenants with different data), search, detail, unrouted filter, payload view, channel health across two tenants. Browser (admin app): login, tenants list and suspend dialog, webhook payload and replay, channel health, audit; empty and error states. e2e: axe on each admin screen in both modes. |
+
+## Decisions made while building
+- The admin app's copy is English only, without the i18n catalogue: it is an internal tool for the founders (plan §4.6), and the tenant app's catalogue stays tenant-facing.
+- Replay by date range is API only (`POST /admin/webhook-events/replay` with `from`/`to`). The Webhooks screen replays one event, or the events on screen (at most 100), so an admin always sees what they replay.
+- Admin validation errors answer 422 `VALIDATION_FAILED`, like the tenant API. Failed admin sign-ins are logged (no secrets), not written to the audit log; successful ones write `admin.login`.
+
+## Evidence
+- API int: `admin-auth.int.test.ts` (realm, TOTP, lockout, sessions, `admin:create`) and `admin-data.int.test.ts` (14 tests: lists, detail, suspend and unsuspend, note, audit, roles, webhooks, replay, the real BullMQ queue, channel health).
+- Worker int: `inbound-pipeline.int.test.ts` (suspended sends fail as `workspace_suspended`, inbound still stored, replay twice leaves one message, unrouted replay delivered once).
+- Browser: `apps/admin/src/admin.browser.test.tsx` (12 tests); `apps/web` `thread.browser.test.tsx` (suspended notice).
+- e2e: `apps/admin/e2e/admin.spec.ts`, axe on login and six screens in light and dark at 375 and 1280, no overflow.
+- Sandbox: signed in at `http://localhost:5274` with the seeded admin; a reused code was refused and the next one accepted; screenshots of every screen in light, dark and phone were reviewed.
 
 ## Not verifiable here
 - A real deployment at `admin.<domain>` with its own origin and cookies (staging).
