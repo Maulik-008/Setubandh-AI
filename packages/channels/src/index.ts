@@ -22,6 +22,16 @@ export {
   type PhoneNumberDetails,
 } from './whatsapp/onboarding';
 export { describeConnectError } from './whatsapp/connect-errors';
+export {
+  exchangeLongLivedUserToken,
+  FACEBOOK_CONNECT_STEPS,
+  listManagedPages,
+  PAGE_SUBSCRIBED_FIELDS,
+  subscribePage,
+  type FacebookConnectStep,
+  type ManagedPage,
+} from './meta/pages';
+export { describeFacebookConnectError } from './meta/page-connect-errors';
 export { parseWhatsAppWebhook } from './whatsapp/parse';
 export {
   ChannelSendError,
@@ -45,7 +55,11 @@ export {
 } from './whatsapp/media';
 export { createSecretBox, type SecretBox } from './crypto/secret-box';
 export {
+  openPageCredentials,
   openWhatsappCredentials,
+  pageCredentialsSchema,
+  sealPageCredentials,
+  type PageCredentials,
   sealWhatsappCredentials,
   whatsappCredentialsSchema,
   type WhatsappCredentials,

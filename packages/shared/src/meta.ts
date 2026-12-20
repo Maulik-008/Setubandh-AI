@@ -108,3 +108,23 @@ export const graphTemplatePageSchema = z.looseObject({
 
 /** `{ success: true }` answers (register, subscribed_apps, mark as read). */
 export const graphSuccessSchema = z.looseObject({ success: z.boolean() });
+
+/** `GET /me/accounts?fields=id,name,access_token,instagram_business_account{id,username}` (M1-24). */
+export const graphManagedPagesSchema = z.looseObject({
+  data: z.array(
+    z.looseObject({
+      id: z.string().min(1),
+      name: z.string().optional(),
+      access_token: z.string().optional(),
+      instagram_business_account: z
+        .looseObject({ id: z.string().min(1), username: z.string().optional() })
+        .optional(),
+    }),
+  ),
+  paging: z
+    .looseObject({
+      cursors: z.looseObject({ after: z.string().optional() }).optional(),
+      next: z.string().optional(),
+    })
+    .optional(),
+});

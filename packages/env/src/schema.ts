@@ -74,6 +74,8 @@ export const envSchema = z.object({
   /** Graph API host (M1-16); tests point it at a fake Graph server. */
   META_GRAPH_BASE_URL: httpUrlWithDefault(META_GRAPH_DEFAULT_URL),
   META_ES_CONFIG_ID: required,
+  /** Facebook Login for Business configuration for Pages and Instagram (M1-24). */
+  META_FBL_CONFIG_ID: required,
   /** Facebook JS SDK for Embedded Signup; the local sandbox points it at its fake SDK. */
   META_SDK_URL: httpUrlWithDefault(META_SDK_DEFAULT_URL),
   ANTHROPIC_API_KEY: required,

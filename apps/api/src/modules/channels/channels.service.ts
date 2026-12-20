@@ -18,6 +18,7 @@ import {
   type EmbeddedSignupRequest,
   type WhatsappConfigResponse,
 } from '@setubandh/shared';
+import type { InstagramChannelMeta, WhatsappChannelMeta } from '@setubandh/db';
 import { uuidv7 } from 'uuidv7';
 import { createSecretBox, type SecretBox } from '../../core/crypto';
 import { ENV, type AppEnv } from '../../core/env';
@@ -33,15 +34,18 @@ export const GRAPH_CLIENT = Symbol('GRAPH_CLIENT');
 
 /** The response allowlist (M1-16 spec): no credentials, no raw Meta data. */
 export function toChannelResponse(c: ChannelRow): ChannelResponse {
+  const wa = c.type === 'whatsapp' ? (c.externalMeta as WhatsappChannelMeta) : null;
+  const ig = c.type === 'instagram' ? (c.externalMeta as InstagramChannelMeta) : null;
   return {
     id: c.id,
     type: c.type,
     name: c.name,
     status: c.status,
-    displayNumber: c.externalMeta.displayNumber ?? null,
-    verifiedName: c.externalMeta.verifiedName ?? null,
-    quality: c.externalMeta.quality ?? null,
-    tier: c.externalMeta.tier ?? null,
+    displayNumber: wa?.displayNumber ?? null,
+    verifiedName: wa?.verifiedName ?? null,
+    quality: wa?.quality ?? null,
+    tier: wa?.tier ?? null,
+    username: ig?.username ?? null,
     connectedAt: c.createdAt.toISOString(),
   };
 }

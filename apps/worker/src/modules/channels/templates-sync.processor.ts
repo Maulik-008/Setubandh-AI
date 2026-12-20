@@ -6,7 +6,17 @@ import {
   openWhatsappCredentials,
   type SecretBox,
 } from '@setubandh/channels';
-import { and, channels, eq, inArray, ne, sql, waTemplates, type Database } from '@setubandh/db';
+import {
+  and,
+  channels,
+  eq,
+  inArray,
+  ne,
+  sql,
+  waTemplates,
+  type Database,
+  type WhatsappChannelMeta,
+} from '@setubandh/db';
 import {
   CHANNELS_QUEUE,
   TEMPLATES_SYNC_JOB,
@@ -62,7 +72,11 @@ export class TemplatesSyncProcessor extends WorkerHost {
     if (channel.status === 'disconnected') return { status: 'skipped', reason: 'disconnected' };
 
     const { accessToken } = openWhatsappCredentials(this.box, channel.credentials);
-    const templates = await listMessageTemplates(this.graph, accessToken, channel.meta.wabaId);
+    const templates = await listMessageTemplates(
+      this.graph,
+      accessToken,
+      (channel.meta as WhatsappChannelMeta).wabaId,
+    );
 
     const removed = await this.db.withTenant(data.tenantId, null, async (tx) => {
       for (const t of templates) {

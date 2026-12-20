@@ -1,6 +1,6 @@
 import { z } from './zod';
 
-// Channels (M1-16; requirements §10.2, §11, FR-CH-01). Facebook and Instagram join in M1-24.
+// Channels (M1-16; requirements §10.2, §11, FR-CH-01). Facebook and Instagram (M1-24; §10.3).
 
 export const CHANNEL_TYPES = ['whatsapp', 'messenger', 'instagram'] as const;
 export type ChannelType = (typeof CHANNEL_TYPES)[number];
@@ -51,6 +51,10 @@ const metaId = z
   .trim()
   .regex(/^\d{1,32}$/, { error: 'Must be a Meta id (digits only).' });
 
+/** `GET /v1/channels/facebook/config`: what the browser needs for Facebook Login for Business. */
+export const facebookConfigResponseSchema = whatsappConfigResponseSchema;
+export type FacebookConfigResponse = WhatsappConfigResponse;
+
 /** `POST /v1/channels/whatsapp/embedded-signup`: what the popup returned. */
 export const embeddedSignupRequestSchema = z
   .object({
@@ -74,9 +78,66 @@ export const channelResponseSchema = z.object({
   verifiedName: z.string().nullable(),
   quality: z.enum(WA_QUALITY_RATINGS).nullable(),
   tier: z.string().nullable(),
+  /** The Instagram handle (M1-24); null for other channels. */
+  username: z.string().nullable(),
   connectedAt: z.iso.datetime(),
 });
 export type ChannelResponse = z.infer<typeof channelResponseSchema>;
 
 export const channelListResponseSchema = z.object({ channels: z.array(channelResponseSchema) });
 export type ChannelListResponse = z.infer<typeof channelListResponseSchema>;
+
+// Facebook Pages and Instagram (M1-24). The Page token stays on the server: the picker gets ids,
+// names and states only.
+
+/** Whether an asset can be picked: free, already in this workspace, or in another workspace. */
+export const META_ASSET_STATES = ['available', 'connected_here', 'connected_elsewhere'] as const;
+export type MetaAssetState = (typeof META_ASSET_STATES)[number];
+
+/** `POST /v1/channels/facebook/pages`: the code Facebook Login returned. */
+export const facebookPagesRequestSchema = z
+  .object({ code: z.string().trim().min(1).max(2048) })
+  .strict();
+export type FacebookPagesRequest = z.infer<typeof facebookPagesRequestSchema>;
+
+export const facebookPageOptionSchema = z.object({
+  pageId: z.string(),
+  name: z.string(),
+  state: z.enum(META_ASSET_STATES),
+  /** The linked Instagram professional account; null when none (a personal account cannot link). */
+  instagram: z
+    .object({
+      accountId: z.string(),
+      username: z.string().nullable(),
+      state: z.enum(META_ASSET_STATES),
+    })
+    .nullable(),
+});
+export type FacebookPageOption = z.infer<typeof facebookPageOptionSchema>;
+
+export const facebookPagesResponseSchema = z.object({
+  /** Names the server-side sign-in for the connect step; expires after 15 minutes. */
+  sessionId: z.string(),
+  pages: z.array(facebookPageOptionSchema),
+});
+export type FacebookPagesResponse = z.infer<typeof facebookPagesResponseSchema>;
+
+/** `POST /v1/channels/facebook/connect`: the Pages and Instagram accounts picked. */
+export const facebookConnectRequestSchema = z
+  .object({
+    sessionId: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_-]{16,64}$/, { error: 'This sign-in has expired. Connect again.' }),
+    pageIds: z.array(metaId).max(10).default([]),
+    instagramAccountIds: z.array(metaId).max(10).default([]),
+  })
+  .strict()
+  .refine((v) => v.pageIds.length + v.instagramAccountIds.length > 0, {
+    error: 'Choose at least one Page or Instagram account.',
+    path: ['pageIds'],
+  });
+export type FacebookConnectRequest = z.infer<typeof facebookConnectRequestSchema>;
+
+export const facebookConnectResponseSchema = z.object({ channels: z.array(channelResponseSchema) });
+export type FacebookConnectResponse = z.infer<typeof facebookConnectResponseSchema>;

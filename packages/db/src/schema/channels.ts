@@ -30,6 +30,19 @@ export interface WhatsappChannelMeta {
   tier: string | null;
 }
 
+/** Messenger facts (M1-24): the Page this channel is. */
+export interface MessengerChannelMeta {
+  pageId: string;
+}
+
+/** Instagram facts (M1-24): messages go through the linked Page, so its id is kept here. */
+export interface InstagramChannelMeta {
+  pageId: string;
+  username: string | null;
+}
+
+export type ChannelMeta = WhatsappChannelMeta | MessengerChannelMeta | InstagramChannelMeta;
+
 /**
  * Tenant scope (M1-16; requirements §11): one connected channel. RLS through
  * tenantIsolationSql (migration 0012). `credentials_enc` is AES-256-GCM sealed JSON (token, PIN)
@@ -47,7 +60,7 @@ export const channels = pgTable(
     status: text('status').$type<ChannelStatus>().notNull().default('connected'),
     /** The Meta asset this channel is: WhatsApp phone number id, Page id or Instagram id. */
     externalId: text('external_id').notNull(),
-    externalMeta: jsonb('external_meta').$type<WhatsappChannelMeta>().notNull(),
+    externalMeta: jsonb('external_meta').$type<ChannelMeta>().notNull(),
     credentialsEnc: text('credentials_enc').notNull(),
     settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
     lastWebhookAt: timestamp('last_webhook_at', { withTimezone: true }),

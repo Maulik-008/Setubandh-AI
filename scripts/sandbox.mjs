@@ -53,6 +53,7 @@ const SANDBOX_ENV = {
   META_GRAPH_BASE_URL: `http://127.0.0.1:${SANDBOX_PORTS.meta}`,
   META_SDK_URL: `http://127.0.0.1:${SANDBOX_PORTS.meta}/sdk.js`,
   META_ES_CONFIG_ID: '200000000000002',
+  META_FBL_CONFIG_ID: '200000000000003',
   ANTHROPIC_API_KEY: 'sandbox-placeholder',
   AI_MODEL_DEFAULT: 'sandbox-placeholder',
   AI_MODEL_ESCALATION: 'sandbox-placeholder',

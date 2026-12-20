@@ -54,6 +54,7 @@ const defaults = {
   META_GRAPH_BASE_URL: 'https://graph.facebook.com',
   META_SDK_URL: 'https://connect.facebook.net/en_US/sdk.js',
   META_ES_CONFIG_ID: PLACEHOLDER,
+  META_FBL_CONFIG_ID: PLACEHOLDER,
   ANTHROPIC_API_KEY: PLACEHOLDER,
   AI_MODEL_DEFAULT: 'claude-haiku-5-5',
   AI_MODEL_ESCALATION: 'claude-sonnet-5-5',

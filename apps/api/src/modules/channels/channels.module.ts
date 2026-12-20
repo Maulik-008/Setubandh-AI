@@ -5,14 +5,16 @@ import { AuditModule } from '../audit';
 import { ChannelsController } from './channels.controller';
 import { ChannelsRepository } from './channels.repository';
 import { ChannelsService, GRAPH_CLIENT } from './channels.service';
+import { FacebookConnectService } from './facebook-connect.service';
 import './channels.openapi';
 
-/** Connected channels (M1-16; requirements §10.2, FR-CH-01). */
+/** Connected channels (M1-16, M1-24; requirements §10.2, §10.3, FR-CH-01 to FR-CH-03). */
 @Module({
   imports: [AuditModule],
   controllers: [ChannelsController],
   providers: [
     ChannelsService,
+    FacebookConnectService,
     ChannelsRepository,
     {
       provide: GRAPH_CLIENT,

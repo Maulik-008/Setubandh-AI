@@ -206,6 +206,7 @@ describe('connect WhatsApp through Embedded Signup (requirements §10.2, FR-CH-0
       verifiedName: 'Kesari Threads',
       quality: 'GREEN',
       tier: 'TIER_1K',
+      username: null,
       connectedAt: expect.any(String),
     });
 

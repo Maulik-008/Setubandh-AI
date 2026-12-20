@@ -23,6 +23,7 @@ export function testEnv(): Record<string, string> {
     META_GRAPH_BASE_URL: 'https://graph.facebook.com',
     META_SDK_URL: 'https://connect.facebook.net/en_US/sdk.js',
     META_ES_CONFIG_ID: 'local-placeholder',
+    META_FBL_CONFIG_ID: 'local-placeholder',
     ANTHROPIC_API_KEY: 'local-placeholder',
     AI_MODEL_DEFAULT: 'claude-haiku-5-5',
     AI_MODEL_ESCALATION: 'claude-sonnet-5-5',

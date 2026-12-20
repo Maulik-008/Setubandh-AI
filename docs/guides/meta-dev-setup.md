@@ -13,6 +13,7 @@ Checked against Meta's developer docs on 2026-11-26. Meta renames dashboard labe
 | Webhook verify token (a random string you choose) | `META_VERIFY_TOKEN` | **Yes** |
 | Graph API version (`v26.0` today) | `META_GRAPH_VERSION` | No |
 | Embedded Signup configuration ID | `META_ES_CONFIG_ID` | No |
+| Facebook Login for Business configuration ID (Pages and Instagram) | `META_FBL_CONFIG_ID` | No |
 | WhatsApp Business Account (WABA) ID, phone number ID and test display number | Test notes (see "What to send") | No |
 | System user access token (WhatsApp) | Test secret `META_TEST_WA_TOKEN` | **Yes** |
 | Facebook Page ID and Instagram professional account ID | Test notes | No |
@@ -123,6 +124,21 @@ The automated tests run the whole connect flow against a fake Graph API. This ch
 8. Send a WhatsApp message to the number. A row appears in `webhook_events` with your workspace's `tenant_id` (routed through the new `channel_routes`).
 9. **Reply (M1-21).** Open the conversation from step 8 in the inbox and send a reply. Expected: the reply shows Queued, then Sent, and arrives on the phone. It shows Delivered, then Read once you open it on the phone. A reply sent more than 24 hours after the customer's last message fails with Meta's reason (error 131047) and shows **Retry**.
 10. If the popup closes without connecting, check the browser console. Then check that the `extras` in `apps/web/src/channels/facebookSdk.ts` (`EMBEDDED_SIGNUP_EXTRAS`) still match Meta's current Embedded Signup v4 docs.
+
+### 6b. Facebook Login configuration for Pages and Instagram (needed for M1-24)
+
+Businesses connect their Facebook Page and its Instagram professional account through a second Facebook Login for Business configuration (requirements §10.3).
+
+1. **Facebook Login for Business → Configurations → Create configuration.**
+   - Login variation: **General**.
+   - Token type: **User access token**.
+   - Permissions (MVP 1 only; comments wait for M5): `pages_show_list`, `pages_manage_metadata`, `pages_messaging`, `instagram_basic`, `instagram_manage_messages`, `business_management`.
+2. Copy the **Configuration ID**. This is `META_FBL_CONFIG_ID`; it is not secret.
+3. Check it on your machine like 6a:
+   - Settings › Channels › **Connect Facebook and Instagram**, sign in, pick your test Page and its Instagram account.
+   - The Page's **Settings › Advanced messaging › Connected apps** (or Graph API Explorer `GET /{page-id}/subscribed_apps`) lists the app with the plan's fields.
+   - A message to the Page and to the Instagram account each produces a `webhook_events` row with your workspace's `tenant_id`. Turning it into a conversation is M1-25.
+4. A Page whose Instagram account is personal, or not linked, shows the fix-it steps in the picker. This is expected, not an error.
 
 ## 7. Graph API version
 

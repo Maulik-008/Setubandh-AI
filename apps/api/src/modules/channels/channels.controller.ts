@@ -1,6 +1,13 @@
 import { Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import {
   embeddedSignupRequestSchema,
+  facebookConnectRequestSchema,
+  facebookPagesRequestSchema,
+  type FacebookConfigResponse,
+  type FacebookConnectRequest,
+  type FacebookConnectResponse,
+  type FacebookPagesRequest,
+  type FacebookPagesResponse,
   type ChannelListResponse,
   type ChannelResponse,
   type EmbeddedSignupRequest,
@@ -12,11 +19,15 @@ import { ZodBody } from '../../core/validation';
 import { CurrentUser, RequireVerifiedEmail, type AuthUser } from '../auth';
 import { CurrentWorkspace, type WorkspaceContext } from '../tenancy';
 import { ChannelsService } from './channels.service';
+import { FacebookConnectService } from './facebook-connect.service';
 
-/** Channels of the current workspace (M1-16). Disconnect and health come with M1-26. */
+/** Channels of the current workspace (M1-16, M1-24). Disconnect and health come with M1-26. */
 @Controller('channels')
 export class ChannelsController {
-  constructor(private readonly channels: ChannelsService) {}
+  constructor(
+    private readonly channels: ChannelsService,
+    private readonly facebook: FacebookConnectService,
+  ) {}
 
   /** Any member: the sidebar and Settings › Channels list them. */
   @Get()
@@ -47,5 +58,39 @@ export class ChannelsController {
     @Req() request: FastifyRequest,
   ): Promise<ChannelResponse> {
     return this.channels.connectWhatsapp(ws.tenantId, user.id, body, request.ip);
+  }
+
+  /** Public Meta ids for Facebook Login for Business (Pages and Instagram). */
+  @Get('facebook/config')
+  @RequirePermission('channels.manage')
+  facebookConfig(): FacebookConfigResponse {
+    return this.facebook.config();
+  }
+
+  /** Step one: exchange the login code and list the Pages. Tokens never leave the server. */
+  @Post('facebook/pages')
+  @HttpCode(200)
+  @RequirePermission('channels.manage')
+  @RequireVerifiedEmail()
+  facebookPages(
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @ZodBody(facebookPagesRequestSchema) body: FacebookPagesRequest,
+  ): Promise<FacebookPagesResponse> {
+    return this.facebook.listPages(ws.tenantId, user.id, body.code);
+  }
+
+  /** Step two: subscribe the chosen Pages, then store their channels (all or nothing). */
+  @Post('facebook/connect')
+  @HttpCode(201)
+  @RequirePermission('channels.manage')
+  @RequireVerifiedEmail()
+  async facebookConnect(
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @ZodBody(facebookConnectRequestSchema) body: FacebookConnectRequest,
+    @Req() request: FastifyRequest,
+  ): Promise<FacebookConnectResponse> {
+    return { channels: await this.facebook.connect(ws.tenantId, user.id, body, request.ip) };
   }
 }
