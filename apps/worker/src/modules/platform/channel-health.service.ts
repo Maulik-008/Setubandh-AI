@@ -18,11 +18,8 @@ import {
   channelRoutes,
   channels,
   eq,
-  inArray,
-  memberships,
   notifications,
   tenants,
-  users,
   type Database,
   type WhatsappChannelMeta,
 } from '@setubandh/db';
@@ -39,6 +36,7 @@ import type { Queue } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { ENV, type AppEnv } from '../../core/env';
 import { AppEvents } from '../../core/events';
+import { WorkerNotificationsService } from './notifications.service';
 import { PLATFORM_QUEUE } from './queue';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
 
@@ -76,6 +74,7 @@ export class ChannelHealthService {
     @InjectQueue(PLATFORM_QUEUE) private readonly queue: Queue,
     @InjectQueue(EMAIL_QUEUE) private readonly emailQueue: Queue,
     private readonly events: AppEvents,
+    private readonly notifications: WorkerNotificationsService,
   ) {}
 
   /** The daily fan-out: one check per channel that still has routes (not disconnected). */
@@ -175,18 +174,12 @@ export class ChannelHealthService {
    * flagged or is not connected).
    */
   async flag(tenantId: string, channelId: string, reason: ChannelStatusReason): Promise<boolean> {
-    // Platform rows (ids, names and addresses only): who to tell, and the workspace name.
-    const recipients = await this.db.platform
-      .select({ membershipId: memberships.id, email: users.email })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(
-        and(
-          eq(memberships.tenantId, tenantId),
-          eq(memberships.status, 'active'),
-          inArray(memberships.role, ['owner', 'admin']),
-        ),
-      );
+    // Owners and Admins (whoever manages channels), each as their switches allow (M1-29).
+    const everyone = await this.notifications.recipients(tenantId);
+    const type = 'channel_needs_attention' as const;
+    const recipients = this.notifications.select(everyone, type, 'inApp');
+    const emailTo = this.notifications.select(everyone, type, 'email');
+    const pushTo = this.notifications.select(everyone, type, 'push');
     const [tenant] = await this.db.platform
       .select({ name: tenants.name })
       .from(tenants)
@@ -244,13 +237,19 @@ export class ChannelHealthService {
         notificationType: 'channel_needs_attention',
       });
     }
+    await this.notifications.queuePush(
+      tenantId,
+      pushTo.map((r) => r.membershipId),
+      type,
+      { channelId, channelName: result.channel.name, channelType: result.channel.type, reason },
+    );
     const email = channelNeedsAttention({
       workspaceName: tenant?.name ?? 'your workspace',
       channelName: result.channel.name,
       problem: PROBLEM_TEXT[reason],
       link: new URL('/settings/channels', this.env.APP_URL).toString(),
     });
-    for (const r of recipients) {
+    for (const r of emailTo) {
       const job: EmailJob = {
         template: email.template,
         to: r.email,

@@ -1,11 +1,14 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { createSecretBox, GraphClient } from '@setubandh/channels';
-import { EMAIL_QUEUE, MEDIA_QUEUE } from '@setubandh/shared';
+import { EMAIL_QUEUE, MEDIA_QUEUE, NOTIFICATIONS_QUEUE } from '@setubandh/shared';
 import { ENV, type AppEnv } from '../../core/env';
 import { MetricsModule } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
+import { NotificationsProcessor } from './notifications.processor';
+import { WorkerNotificationsService } from './notifications.service';
 import { PlatformProcessor } from './platform.processor';
+import { PushService } from './push.service';
 import { PLATFORM_QUEUE } from './queue';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
 
@@ -15,10 +18,14 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
     BullModule.registerQueue({ name: PLATFORM_QUEUE }),
     BullModule.registerQueue({ name: MEDIA_QUEUE }),
     BullModule.registerQueue({ name: EMAIL_QUEUE }),
+    BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE }),
   ],
   providers: [
     PlatformProcessor,
     ChannelHealthService,
+    NotificationsProcessor,
+    WorkerNotificationsService,
+    PushService,
     {
       provide: GRAPH_CLIENT,
       inject: [ENV],
@@ -32,6 +39,6 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
     },
   ],
   // Channel health (M1-26): the outbound worker flags a channel when a send fails for a token.
-  exports: [ChannelHealthService],
+  exports: [ChannelHealthService, WorkerNotificationsService],
 })
 export class PlatformModule {}
