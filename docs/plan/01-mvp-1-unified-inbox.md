@@ -621,8 +621,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-25 Messenger and Instagram adapters
 **Build:** parse and send per Section 4.4; echoes of messages sent from Meta’s own inbox stored as “Sent outside Orbit”; story replies with preview link; reactions.
 **Acceptance:**
-- [ ] Fixture tests for every listed type pass.
-- [ ] A reply typed in Meta Business Suite appears in Orbit labelled “Sent outside Orbit”.
+- [x] Fixture tests for every listed type pass.
+- [ ] A reply typed in Meta Business Suite appears in Orbit labelled “Sent outside Orbit”. *(Built and verified with the fake Meta's echo, shown as "Sent outside Setubandh AI"; the real Business Suite check waits for the Meta app, see `docs/specs/m1-25-messenger-instagram-adapters/spec.md`.)*
 
 #### M1-26 Channel health
 **Build:** daily `channels.health` job (token debug, number status, quality, limit); auth-error flip to `needs_attention`; notifications; Reconnect flow; Disconnect with webhook unsubscribe.

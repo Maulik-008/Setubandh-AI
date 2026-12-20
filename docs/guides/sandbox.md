@@ -6,7 +6,7 @@
 |---|---|
 | Web app | http://localhost:5273 |
 | API (+ OpenAPI at `/v1/docs`) | http://localhost:3100 |
-| **WhatsApp simulator** (fake Meta) | http://localhost:4100 |
+| **Customer simulator** (fake Meta) | http://localhost:4100 |
 | Emails (Mailpit) | http://localhost:58025 |
 
 It signs up a verified demo Owner through the real API: **owner@sandbox.test / Sandbox-Owner-2026!**
@@ -45,6 +45,7 @@ With the sandbox running, drive it with Playwright (`playwright-cli` skill, or a
 - (M1-22) Set a conversation's `window_expires_at` in the past: the thread shows "Window closed", the reply box gives way to the template picker, and a template with variables reaches the simulator. A customer message brings the reply box back.
 - (M1-23) Sign in as `owner@sandbox.test` and `asha.agent@sandbox.test` in two browsers and open the same conversation: each sees "… is viewing" and "… is typing…". Assign, resolve, then send a customer message from the simulator: the conversation reopens with its assignee and the thread shows each system event.
 - (M1-24) Settings › Channels › *Connect Facebook and Instagram* opens the fake Facebook Login. Allow access and the picker lists two Pages: *Sandbox Boutique* with Instagram `@sandbox.boutique`, and *Sandbox Café* with no Instagram account, which shows the fix-it steps. Connect both Boutique assets: two channel cards appear, and the fake Meta records the Page's subscribed fields (`GET /api/state`, `pages[].subscribedFields`).
+- (M1-25) Once a Page is connected, the simulator lists *Messenger · Sandbox Boutique* and *Instagram · @sandbox.boutique* under **Business accounts**. Send text, an image, a voice note or a file on Messenger, or a story reply, story mention or shared post on Instagram: the contact is named from the profile lookup and the thread shows each type. **Reply from Meta's inbox** sends an echo with no app id, so the app shows it as "Sent outside Setubandh AI". Replies from the app reach the simulator. Messenger reports Delivered, and **Customer reads replies** marks them Read on both. Instagram refuses files, and the simulator's fail list adds codes 10 and 551.
 
 The inbox screens arrive with M1-20 and M1-21. Until then, check the results in the database: `docker exec setubandh-sandbox-postgres-1 psql -U orbit_admin -d setubandh` (sandbox-only credentials).
 

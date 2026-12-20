@@ -1,7 +1,7 @@
 # M1-25: Messenger and Instagram adapters
 
 Ticket: M1-25
-Status: in progress
+Status: built (real-Meta check pending: needs the Meta app and test assets, M1-08)
 Plan: [docs/plan/01-mvp-1-unified-inbox.md §4.4 "Thread" (rendered inbound types), §9 week 6](../../plan/01-mvp-1-unified-inbox.md)
 Requirements:
 - P5-02 (Messenger adapter: parse, send, quick replies, echoes stored as "sent outside Orbit"; the generic template is not in the MVP 1 plan and stays out)
@@ -28,12 +28,14 @@ In:
 - Contact names: the webhook carries only the customer's page-scoped id. The first time a sender is seen, the worker asks Graph for the profile with the Page token: Messenger `name`, Instagram `name` and `username`. If the lookup fails, the contact is still created, named "Messenger customer" or "Instagram customer", and the next message tries again.
 - Sending:
   - `MetaMessagingSender` sends text, and image, video, audio or file through `POST /{page-id}/messages` with the Page token, `messaging_type: RESPONSE`.
-  - Media goes as a presigned object-storage URL (requirements §10.5), valid 15 minutes.
+  - Media is uploaded to `POST /{page-id}/message_attachments` (form field `filedata`; `platform=instagram` for Instagram) and sent by its `attachment_id`; a caption follows as a text. *Decision while building:* this replaces the presigned-URL plan (requirements §10.5), as for WhatsApp in M1-21: Meta never needs to reach our object storage, and a short-lived URL cannot expire before Meta fetches it.
   - Instagram accepts no files: the API refuses a document reply on Instagram with a plain message.
   - The send error table covers the common codes: outside the window, person unavailable, rate limits, token invalid. Its `needs_attention` entries are acted on in M1-26.
 - Inbound media is downloaded from the CDN URL in the webhook (no Graph lookup), with the same size limit, and stored like WhatsApp media.
 - Fixtures in `packages/testing/fixtures/meta/{messenger,instagram}` for every listed type, an echo, a delivery and a read.
 - Sandbox: the fake Meta can send a customer message to the connected Page or Instagram account, receives replies, and sends an echo.
+
+Naming: the product shows its brand name, so the UI label reads "Sent outside Setubandh AI" (`inbox.thread.outside` with `brand.name`); "Orbit" in this spec is the docs' working name (CLAUDE.md).
 
 Out:
 - The generic template, comments and private replies (M5).
@@ -102,3 +104,13 @@ Also:
 ## Not verifiable here
 
 Real Messenger and Instagram deliveries need the Meta app and test assets (M1-08). Meta's payload shapes are taken from its documentation; real recordings join the fixtures when the app exists (`docs/guides/meta-dev-setup.md` §6a).
+
+## Test evidence
+
+- channels unit 129/129 (42 Messenger and Instagram parse tests over 30 fixtures, sender, error table, CDN download); shared unit 65/65.
+- worker integration 47/47 (`messaging-pipeline.int.test.ts` 12: names from the profile lookup and the fallback, redelivery no-op, echoes outside/own/before-send, deliveries, watermark and Instagram reads, CDN media, text and image replies, error mapping).
+- API integration: `messages.int.test.ts` + `conversations.int.test.ts` 35/35 (Instagram document refused with 422 on `fileId`; search by Instagram handle).
+- browser: `thread.browser.test.tsx` 40/40 (story reply, story mention, shared post, channel-aware unsupported text, "Sent outside Setubandh AI").
+- meta-sandbox unit 15/15: the production parsers, `MetaMessagingSender` (text, media upload, profile), echoes with our app id, Messenger deliveries, reads, an echo from Meta's inbox with no app id, an unsubscribed Page and the per-channel kinds refused, and code 551 mapped by the production table.
+- Sandbox run (migration 0023 applied): from the customer simulator, Messenger text, image and file, and Instagram story reply, story mention, shared post and voice note. Arjun Mehta (Messenger) and Riya Sharma (`riya.sharma` on Instagram) were named from the profile lookup. Attachments turned `ready`. "Reply from Meta's inbox" was stored as `outside` and did not count as unread. Replies from the app went out as text and image, then Delivered and Read on Messenger. Our own echoes were not stored twice: the outbound rows were `outside`, then `agent` text, then `agent` image. Instagram refused a PDF with "Instagram does not accept files…", the reply text was kept, and the fake Meta also refuses an Instagram document from the customer. A search for `@riya.sharma` finds the conversation. Screenshots were checked in light, dark and at 375 px. No console errors.
+
