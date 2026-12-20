@@ -108,7 +108,7 @@ function SetupStep({
         alt={t('settings.twoFactor.qrAlt')}
         width={176}
         height={176}
-        className="rounded-[18px] border border-border bg-background p-2"
+        className="rounded-[18px] border border-border bg-body p-2"
       />
       <Stack gap={1}>
         <Text color="secondary" size="sm">

@@ -21,15 +21,15 @@ const CHANNEL_HUE: Record<ChannelType, CategoryHue> = {
 /** Static class lists per channel: never built by concatenating a hue (Tailwind must see them). */
 const CHANNEL_BADGE: Record<ChannelType, string> = {
   whatsapp: [
-    'grid size-[18px] place-items-center rounded-full bg-background text-[11px]',
+    'grid size-[18px] place-items-center rounded-full bg-body text-[11px]',
     CATEGORY_CLASSES.emerald.glyph,
   ].join(' '),
   instagram: [
-    'grid size-[18px] place-items-center rounded-full bg-background text-[11px]',
+    'grid size-[18px] place-items-center rounded-full bg-body text-[11px]',
     CATEGORY_CLASSES.coral.glyph,
   ].join(' '),
   messenger: [
-    'grid size-[18px] place-items-center rounded-full bg-background text-[11px]',
+    'grid size-[18px] place-items-center rounded-full bg-body text-[11px]',
     CATEGORY_CLASSES.blue.glyph,
   ].join(' '),
 };

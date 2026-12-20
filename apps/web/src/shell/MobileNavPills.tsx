@@ -17,7 +17,7 @@ export function MobileNavPills() {
   return (
     <nav
       aria-label={t('shell.mainNav')}
-      className="sticky top-0 z-10 -mx-4 mb-4 overflow-x-auto border-b border-border bg-background px-4 py-2 sm:-mx-6 sm:px-6 lg:hidden"
+      className="sticky top-0 z-10 -mx-4 mb-4 overflow-x-auto border-b border-border bg-body px-4 py-2 sm:-mx-6 sm:px-6 lg:hidden"
     >
       <ul className="flex gap-2">
         {NAV_ITEMS.map((item) => (

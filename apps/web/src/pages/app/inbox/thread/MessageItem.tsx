@@ -10,10 +10,9 @@ import { MessageContent } from './MessageContent';
 // end, tinted by who sent it, with a label naming them (FR-INBOX-10: never ambiguous).
 
 const BUBBLE = 'max-w-[min(34rem,86%)] px-4 py-2.5 text-sm leading-relaxed';
-const BUBBLE_IN = [
-  BUBBLE,
-  'rounded-[18px] rounded-ss-[6px] border border-border bg-background',
-].join(' ');
+const BUBBLE_IN = [BUBBLE, 'rounded-[18px] rounded-ss-[6px] border border-border bg-body'].join(
+  ' ',
+);
 const BUBBLE_AGENT = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-teal'].join(' ');
 const BUBBLE_AI = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-violet'].join(' ');
 const BUBBLE_AUTOMATION = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-blue'].join(' ');

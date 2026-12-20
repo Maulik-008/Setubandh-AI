@@ -12,7 +12,7 @@ import { Outlet } from 'react-router';
 export function AuthLayout() {
   const { t } = useTranslation();
   return (
-    <main className="flex min-h-dvh flex-col items-center bg-background px-4 py-6 sm:px-6">
+    <main className="flex min-h-dvh flex-col items-center bg-body px-4 py-6 sm:px-6">
       <header className="flex w-full max-w-5xl items-center justify-between">
         <Link href="/login" label={t('brand.home')}>
           <span className="font-mono text-sm font-semibold tracking-tight text-primary">

@@ -10,7 +10,7 @@ import { ConversationPane } from './inbox/ConversationPane';
 import { InboxToolbar } from './inbox/InboxToolbar';
 import { useInboxFilters } from './inbox/useInboxFilters';
 
-const PANE = 'min-h-0 rounded-[24px] border border-border bg-background';
+const PANE = 'min-h-0 rounded-[24px] border border-border bg-body';
 const LIST_FRAME = 'flex-col overflow-hidden h-[calc(100dvh-13rem)] min-h-96';
 // Below `lg` the list and the conversation are separate screens (plan §4.4).
 const LIST_PANE = [PANE, LIST_FRAME, 'flex'].join(' ');
