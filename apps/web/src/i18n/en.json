@@ -309,6 +309,28 @@
       "resolved": "{{actor}} resolved the conversation",
       "reopened": "{{actor}} reopened the conversation",
       "reopenedByCustomer": "Reopened by a new customer message"
+    },
+    "contact": {
+      "panel": "Contact details",
+      "open": "Open",
+      "loading": "Loading contact",
+      "loadFailed": "The contact details could not load.",
+      "missing": "These contact details are not available to you.",
+      "noHandle": "Not shared by the channel",
+      "firstSeen": "First seen",
+      "nameLabel": "Name",
+      "editName": "Edit name",
+      "saveName": "Save name",
+      "cancel": "Cancel",
+      "tags": "Tags",
+      "tagsHelp": "Type a tag and press Enter. Up to {{max}} tags.",
+      "addTag": "Add a tag",
+      "noTags": "No tags yet",
+      "conversations": "Conversation history",
+      "thisConversation": "This conversation",
+      "openConversation": "{{status}} conversation",
+      "show": "Contact details",
+      "close": "Close"
     }
   },
   "notFound": {

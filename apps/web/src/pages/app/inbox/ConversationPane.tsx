@@ -1,15 +1,18 @@
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
+import { Drawer } from '@astryxdesign/core/Drawer';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
-import { ArrowLeft, MessagesSquare, SearchX } from 'lucide-react';
+import { ArrowLeft, MessagesSquare, PanelRight, SearchX } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../api/client';
 import { useConversation } from '../../../api/inbox';
+import { ContactPanel } from './contact/ContactPanel';
 import { channelHue } from './ConversationRow';
 import { Can } from '../../../workspace/WorkspaceProvider';
 import { Composer } from './thread/Composer';
@@ -33,6 +36,7 @@ export function ConversationPane({
   const { t } = useTranslation();
   const query = useConversation(selectedId);
   const conversation = query.data;
+  const [isContactOpen, setContactOpen] = useState(false);
   const messagingWindow = useWindow(
     conversation
       ? { channelType: conversation.channel.type, windowExpiresAt: conversation.windowExpiresAt }
@@ -97,14 +101,43 @@ export function ConversationPane({
                 ) : null}
               </span>
             </span>
-            <span className="ms-auto">
+            <span className="ms-auto flex flex-wrap items-center gap-2">
               <OwnershipBar conversation={conversation} />
+              {/* M1-27: below 2xl the contact panel opens in a drawer; from 2xl it is a column. */}
+              <span className="2xl:hidden">
+                <Button
+                  icon={<LineIcon icon={PanelRight} />}
+                  label={t('inbox.contact.show')}
+                  isIconOnly
+                  onClick={() => setContactOpen(true)}
+                />
+              </span>
             </span>
           </span>
         ) : (
           <Heading level={2}>{t('inbox.pane.conversation')}</Heading>
         )}
       </span>
+      {conversation ? (
+        <Drawer
+          isOpen={isContactOpen}
+          onOpenChange={setContactOpen}
+          label={t('inbox.contact.panel')}
+          width={360}
+        >
+          <span className="flex flex-col gap-4">
+            <span className="flex items-center justify-between gap-2">
+              <Heading level={2}>{t('inbox.contact.panel')}</Heading>
+              <Button
+                size="sm"
+                label={t('inbox.contact.close')}
+                onClick={() => setContactOpen(false)}
+              />
+            </span>
+            <ContactPanel contactId={conversation.contact.id} conversationId={selectedId} />
+          </span>
+        </Drawer>
+      ) : null}
       <PresenceLine conversationId={selectedId} />
       <Thread
         key={selectedId}

@@ -800,7 +800,8 @@ const mockReplies = (data: SavedReply[] = REPLIES) =>
 
 describe('saved replies in the composer (M1-21)', () => {
   beforeEach(async () => {
-    await page.viewport(1280, 900);
+    // Chips need a composer at least 36rem wide; at 1440 the thread pane is about 640px.
+    await page.viewport(1440, 900);
     mockSession(true);
     mockWorkspaces();
   });
@@ -862,7 +863,7 @@ describe('saved replies in the composer (M1-21)', () => {
     expect(screen.queryByRole('group', { name: 'Saved replies' })).toBeNull();
   });
 
-  it('on a phone the chips stay hidden (they would cover the placeholder); "/" still works', async () => {
+  it('in a narrow composer (a phone) the chips stay hidden (they would cover the placeholder); "/" still works', async () => {
     await page.viewport(375, 800);
     mockThread(everyType());
     mockSending();

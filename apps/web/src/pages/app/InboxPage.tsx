@@ -3,9 +3,10 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import { useChannels } from '../../api/channels';
-import { useMarkRead } from '../../api/inbox';
+import { useConversation, useMarkRead } from '../../api/inbox';
 import { usePageTitle } from '../../components/usePageTitle';
 import { ConversationList } from './inbox/ConversationList';
+import { ContactPanel } from './inbox/contact/ContactPanel';
 import { ConversationPane } from './inbox/ConversationPane';
 import { InboxToolbar } from './inbox/InboxToolbar';
 import { useInboxFilters } from './inbox/useInboxFilters';
@@ -17,6 +18,10 @@ const LIST_PANE = [PANE, LIST_FRAME, 'flex'].join(' ');
 const LIST_PANE_BEHIND = [PANE, LIST_FRAME, 'hidden lg:flex'].join(' ');
 const THREAD_PANE = [PANE, LIST_FRAME, 'flex'].join(' ');
 const THREAD_PANE_IDLE = [PANE, 'hidden items-center justify-center p-6 lg:flex'].join(' ');
+// M1-27: from 2xl the contact panel is a third, 300 px column (plan §4.4); below it is a drawer.
+const CONTACT_RAIL = [PANE, LIST_FRAME, 'hidden overflow-y-auto p-4 2xl:flex'].join(' ');
+const GRID = 'grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[432px_minmax(0,1fr)]';
+const GRID_WITH_CONTACT = [GRID, '2xl:grid-cols-[340px_minmax(0,1fr)_300px]'].join(' ');
 
 /** Inbox (M1-20; plan §4.4, requirements FR-INBOX-01..05, 08). */
 export function InboxPage() {
@@ -28,6 +33,7 @@ export function InboxPage() {
   const connected = (channels.data?.channels ?? []).filter((c) => c.status !== 'disconnected');
 
   // Opening a conversation clears its unread count (M1-20 AC).
+  const conversation = useConversation(conversationId).data;
   const { mutate: markRead } = useMarkRead();
   useEffect(() => {
     if (conversationId) markRead(conversationId);
@@ -36,7 +42,7 @@ export function InboxPage() {
   return (
     <span className="flex flex-col gap-4">
       <Heading level={1}>{t('nav.inbox')}</Heading>
-      <span className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[432px_minmax(0,1fr)]">
+      <span className={conversationId ? GRID_WITH_CONTACT : GRID}>
         <section
           aria-label={t('inbox.listLabel')}
           className={conversationId ? LIST_PANE_BEHIND : LIST_PANE}
@@ -58,6 +64,13 @@ export function InboxPage() {
             backHref={`/inbox${search ? `?${search}` : ''}`}
           />
         </section>
+        {conversationId ? (
+          <aside aria-label={t('inbox.contact.panel')} className={CONTACT_RAIL}>
+            {conversation ? (
+              <ContactPanel contactId={conversation.contact.id} conversationId={conversationId} />
+            ) : null}
+          </aside>
+        ) : null}
       </span>
     </span>
   );

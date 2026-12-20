@@ -238,6 +238,43 @@ export async function mockSignedInApi(
     route.fulfill(json({ data: INBOX_NOTES })),
   );
   await page.route('**/v1/conversations/*/read', (route) => route.fulfill({ status: 204 }));
+  // M1-27: the contact panel of the first conversation.
+  await page.route('**/v1/contacts/*', (route) =>
+    route.fulfill(
+      json({
+        id: conversations[0]!.contact.id,
+        name: conversations[0]!.contact.name,
+        phone: '+919812345678',
+        tags: ['VIP', 'Bridal'],
+        firstSeenAt: at(60 * 24 * 40),
+        identities: [
+          { channelType: 'whatsapp', channelName: 'Kesari Threads', value: '+919812345678' },
+          { channelType: 'instagram', channelName: '@kesari.threads', value: '@meera.styles' },
+          { channelType: 'messenger', channelName: 'Kesari Page', value: null },
+        ],
+        conversations: [
+          {
+            id: conversations[0]!.id,
+            status: 'open',
+            channel: { id: conversations[0]!.channel.id, type: 'whatsapp', name: 'Kesari Threads' },
+            lastActivityAt: at(26),
+            lastMessagePreview: 'Is the silk dupatta in stock?',
+          },
+          {
+            id: '01900000-0000-7000-8000-00000000c0ff',
+            status: 'resolved',
+            channel: {
+              id: '01900000-0000-7000-8000-00000000e0ff',
+              type: 'instagram',
+              name: '@kesari.threads',
+            },
+            lastActivityAt: at(60 * 24 * 40),
+            lastMessagePreview: 'Loved the lehenga',
+          },
+        ],
+      }),
+    ),
+  );
   await page.route('https://connect.facebook.net/**', (route) =>
     route.fulfill({
       contentType: 'application/javascript',

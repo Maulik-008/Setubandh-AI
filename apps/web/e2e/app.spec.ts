@@ -145,6 +145,26 @@ for (const colorScheme of COLOR_SCHEMES) {
       await expectAccessible();
     });
 
+    test('AC: the contact panel is axe clean as the 2xl rail and as the drawer (M1-27)', async ({
+      page,
+      expectAccessible,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
+      await mockSignedInApi(page);
+      await page.setViewportSize({ width: 1600, height: 1000 });
+      await page.goto('/inbox/01900000-0000-7000-8000-00000000c000');
+      const rail = page.getByRole('complementary', { name: 'Contact details' });
+      await expect(rail.getByText('@meera.styles')).toBeVisible();
+      await rail.getByRole('button', { name: 'Edit name' }).click();
+      await expect(rail.getByRole('textbox', { name: 'Name' })).toBeFocused();
+      await expectAccessible();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.getByRole('button', { name: 'Contact details' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Contact details' });
+      await expect(drawer.getByText('Loved the lehenga')).toBeVisible();
+      await expectAccessible();
+    });
+
     test('key screens match their baselines', async ({ page }) => {
       await mockSignedInApi(page);
       await page.goto('/');

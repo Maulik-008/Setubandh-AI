@@ -40,8 +40,9 @@ type Mode = 'reply' | 'note';
 
 /** Notes sit on amber, like the note cards in the thread, so the mode is never in doubt. */
 const FRAME: Record<Mode, string> = {
-  reply: 'block border-t border-border px-4 py-3 sm:px-6',
-  note: 'block border-t border-border bg-tint-amber px-4 py-3 sm:px-6',
+  // A size container: the saved-reply chips show only when the box is wide enough (see below).
+  reply: '@container block border-t border-border px-4 py-3 sm:px-6',
+  note: '@container block border-t border-border bg-tint-amber px-4 py-3 sm:px-6',
 };
 /** The reply frame when the window is closed: a column for the switch and the template picker. */
 const CLOSED_FRAME = 'flex flex-col gap-3 border-t border-border px-4 py-3 sm:px-6';
@@ -461,8 +462,9 @@ export function Composer({
             <span
               role="group"
               aria-label={t('inbox.savedReplies.chips')}
-              // From sm up: on a phone the row would cover the placeholder; "/" works everywhere.
-              className="hidden min-w-0 flex-wrap items-center gap-1 sm:flex"
+              // Only in a box 36rem or wider: in a narrower one (a phone, a laptop, beside the contact rail) the row
+              // would cover the wrapped placeholder. "/" works everywhere.
+              className="hidden min-w-0 flex-wrap items-center gap-1 @xl:flex"
             >
               {chips.map((reply) => (
                 <Button
