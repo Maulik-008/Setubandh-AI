@@ -1161,7 +1161,9 @@ describe('assignment, status and presence (M1-23)', () => {
     const log = mockOwnership();
     renderApp(`/inbox/${CONVERSATION_ID}`);
     await userEvent.click(await assigneeButton('Unassigned'));
-    expect(await screen.findByRole('menuitem', { name: /Assign to me/ })).toBeVisible();
+    // The menu fades in: wait until it is visible, not only present.
+    const assignMe = await screen.findByRole('menuitem', { name: /Assign to me/ });
+    await waitFor(() => expect(assignMe).toBeVisible());
     const ravi = await screen.findByRole('menuitem', { name: /Ravi Kumar/ });
     expect(within(ravi).getAllByText('Away').length).toBeGreaterThan(0);
     await userEvent.click(ravi);
