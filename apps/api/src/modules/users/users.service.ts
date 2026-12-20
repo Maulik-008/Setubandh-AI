@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, users, type Database } from '@setubandh/db';
-import { AppError, type MeResponse, type UpdateMeRequest } from '@setubandh/shared';
+import { and, eq, pushSubscriptions, sql, users, type Database } from '@setubandh/db';
+import {
+  AppError,
+  type MeResponse,
+  type PushSubscriptionInput,
+  type UpdateMeRequest,
+} from '@setubandh/shared';
+import { uuidv7 } from 'uuidv7';
 import { DATABASE } from '../../core/database';
 
 type UserRow = typeof users.$inferSelect;
@@ -33,5 +39,37 @@ export class UsersService {
       .returning();
     if (!user) throw new AppError('UNAUTHENTICATED');
     return toMe(user);
+  }
+
+  /**
+   * Saves this browser's push subscription (M1-29). An endpoint seen before moves to this user:
+   * the browser is now signed in as them. Never logged: the endpoint and keys are the device's.
+   */
+  async savePushSubscription(
+    userId: string,
+    subscription: PushSubscriptionInput,
+    userAgent: string | undefined,
+  ): Promise<void> {
+    const values = {
+      userId,
+      p256dh: subscription.keys.p256dh,
+      auth: subscription.keys.auth,
+      userAgent: userAgent?.slice(0, 300) ?? null,
+      failureCount: 0,
+    };
+    await this.db.platform
+      .insert(pushSubscriptions)
+      .values({ id: uuidv7(), endpoint: subscription.endpoint, ...values })
+      .onConflictDoUpdate({
+        target: pushSubscriptions.endpoint,
+        set: { ...values, updatedAt: sql`now()` },
+      });
+  }
+
+  /** Removes this user's subscription for one endpoint; someone else's is left alone. */
+  async deletePushSubscription(userId: string, endpoint: string): Promise<void> {
+    await this.db.platform
+      .delete(pushSubscriptions)
+      .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
   }
 }

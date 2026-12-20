@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppError, type ConversationListItem } from '@setubandh/shared';
 import { AppEventsPublisher } from '../../core/valkey';
+import { NotificationsService } from '../notifications';
 import { MembershipService } from '../tenancy';
 import { ConversationsRepository, type InboxViewer } from './conversations.repository';
 import { ConversationsService } from './conversations.service';
@@ -31,6 +32,7 @@ export class OwnershipService {
     private readonly conversations: ConversationsService,
     private readonly memberships: MembershipService,
     private readonly events: AppEventsPublisher,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async assign(
@@ -46,6 +48,8 @@ export class OwnershipService {
       throw new AppError('FORBIDDEN', { details: { permission: 'inbox.assign_any' } });
     }
     let assigneeName: string | null = null;
+    // Assigning someone else notifies them, as their switches allow (M1-29).
+    let delivery = { inApp: [] as string[], push: [] as string[] };
     if (target !== null) {
       const [member] = await this.memberships.activeMembers(viewer.tenantId, [target]);
       if (!member || !member.permissions.includes('inbox.reply')) {
@@ -54,6 +58,8 @@ export class OwnershipService {
         });
       }
       assigneeName = member.name;
+      if (target !== viewer.membershipId)
+        delivery = this.notifications.deliveries([member], 'assigned');
     }
     const names = await this.memberships.names(viewer.tenantId, [
       viewer.membershipId,
@@ -84,21 +90,28 @@ export class OwnershipService {
       return {
         assigneeMembershipId: target,
         event: { type: 'system', event: 'assigned', actorName, assigneeName },
-        notify:
-          target === viewer.membershipId
-            ? undefined
-            : {
-                membershipId: target,
-                data: {
-                  conversationId,
-                  actorMembershipId: viewer.membershipId,
-                  actorName,
-                  contactName: current.contactName,
-                },
+        notify: !delivery.inApp.includes(target)
+          ? undefined
+          : {
+              membershipId: target,
+              data: {
+                conversationId,
+                actorMembershipId: viewer.membershipId,
+                actorName,
+                contactName: current.contactName,
               },
+            },
       };
     });
     await this.announce(viewer, conversationId, result, target);
+    if (result.found && result.changed && target !== null) {
+      await this.notifications.queuePush(viewer.tenantId, delivery.push, 'assigned', {
+        conversationId,
+        actorName,
+        contactName: current.contactName ?? undefined,
+        channelType: current.channelType,
+      });
+    }
     return this.conversations.get(viewer, conversationId);
   }
 

@@ -1,6 +1,13 @@
 import { UserScoped } from '../../core/access';
-import { Controller, Get, Patch } from '@nestjs/common';
-import { updateMeRequestSchema, type MeResponse, type UpdateMeRequest } from '@setubandh/shared';
+import { Controller, Delete, Get, Headers, HttpCode, Patch, Post } from '@nestjs/common';
+import {
+  deletePushSubscriptionSchema,
+  pushSubscriptionSchema,
+  updateMeRequestSchema,
+  type MeResponse,
+  type PushSubscriptionInput,
+  type UpdateMeRequest,
+} from '@setubandh/shared';
 import { ZodBody } from '../../core/validation';
 import { CurrentUser, type AuthUser } from '../auth';
 import { UsersService } from './users.service';
@@ -22,5 +29,25 @@ export class UsersController {
     @ZodBody(updateMeRequestSchema) body: UpdateMeRequest,
   ): Promise<MeResponse> {
     return this.users.updateMe(user.id, body);
+  }
+
+  /** This browser's push subscription (M1-29). One per device, for every workspace. */
+  @Post('push-subscriptions')
+  @HttpCode(204)
+  async subscribe(
+    @CurrentUser() user: AuthUser,
+    @ZodBody(pushSubscriptionSchema) body: PushSubscriptionInput,
+    @Headers('user-agent') userAgent: string | undefined,
+  ): Promise<void> {
+    await this.users.savePushSubscription(user.id, body, userAgent);
+  }
+
+  @Delete('push-subscriptions')
+  @HttpCode(204)
+  async unsubscribe(
+    @CurrentUser() user: AuthUser,
+    @ZodBody(deletePushSubscriptionSchema) body: { endpoint: string },
+  ): Promise<void> {
+    await this.users.deletePushSubscription(user.id, body.endpoint);
   }
 }

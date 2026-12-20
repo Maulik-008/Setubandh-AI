@@ -9,6 +9,7 @@ import {
   invitations,
   isNull,
   memberships,
+  sql,
   tenants,
   users,
   type Database,
@@ -158,6 +159,7 @@ export class TenancyRepository {
         name: users.name,
         role: memberships.role,
         agentsSeeAllConversations: tenants.agentsSeeAllConversations,
+        notificationPreferences: memberships.notificationPreferences,
       })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
@@ -169,6 +171,48 @@ export class TenancyRepository {
           eq(memberships.status, 'active'),
         ),
       );
+  }
+
+  /** Every active member of a workspace, with what shapes their notifications (M1-29). */
+  activeMembersOfTenant(tenantId: string) {
+    return this.db.platform
+      .select({
+        id: memberships.id,
+        role: memberships.role,
+        agentsSeeAllConversations: tenants.agentsSeeAllConversations,
+        notificationPreferences: memberships.notificationPreferences,
+      })
+      .from(memberships)
+      .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
+      .where(and(eq(memberships.tenantId, tenantId), eq(memberships.status, 'active')));
+  }
+
+  async notificationPreferences(tenantId: string, membershipId: string) {
+    const [row] = await this.db.platform
+      .select({ value: memberships.notificationPreferences })
+      .from(memberships)
+      .where(and(eq(memberships.tenantId, tenantId), eq(memberships.id, membershipId)))
+      .limit(1);
+    return row?.value ?? {};
+  }
+
+  /** One switch, in one statement, so two tabs changing different switches both win. */
+  async setNotificationPreference(
+    tenantId: string,
+    membershipId: string,
+    event: string,
+    channel: string,
+    enabled: boolean,
+  ) {
+    const [row] = await this.db.platform
+      .update(memberships)
+      .set({
+        notificationPreferences: sql`${memberships.notificationPreferences} || jsonb_build_object(${event}::text, coalesce(${memberships.notificationPreferences} -> ${event}::text, '{}'::jsonb) || jsonb_build_object(${channel}::text, ${enabled}::boolean))`,
+        updatedAt: sql`now()`,
+      })
+      .where(and(eq(memberships.tenantId, tenantId), eq(memberships.id, membershipId)))
+      .returning({ value: memberships.notificationPreferences });
+    return row?.value ?? {};
   }
 
   findMember(tenantId: string, memberId: string) {

@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { permissionsFor, type Permission } from '@setubandh/shared';
+import {
+  parseNotificationOverrides,
+  permissionsFor,
+  type MembershipRole,
+  type NotificationPreferenceOverrides,
+  type Permission,
+  type UpdateNotificationPreference,
+} from '@setubandh/shared';
 import { TenancyRepository } from './tenancy.repository';
 import type { WorkspaceContext } from './tenant.guard';
 
@@ -7,6 +14,14 @@ import type { WorkspaceContext } from './tenant.guard';
  * A member's context in a workspace, read from the database each time (no cache): the same check
  * TenantGuard makes for HTTP requests, for callers outside HTTP (the realtime gateway, M1-19).
  */
+export interface ActiveMember {
+  membershipId: string;
+  name: string;
+  role: MembershipRole;
+  permissions: Permission[];
+  notificationOverrides: NotificationPreferenceOverrides;
+}
+
 @Injectable()
 export class MembershipService {
   constructor(private readonly repo: TenancyRepository) {}
@@ -37,16 +52,52 @@ export class MembershipService {
   }
 
   /** Active members with their names and permissions; ids that are not active members are left out. */
-  async activeMembers(
-    tenantId: string,
-    membershipIds: string[],
-  ): Promise<{ membershipId: string; name: string; permissions: Permission[] }[]> {
+  async activeMembers(tenantId: string, membershipIds: string[]): Promise<ActiveMember[]> {
     if (membershipIds.length === 0) return [];
     const rows = await this.repo.activeMembers(tenantId, membershipIds);
     return rows.map((r) => ({
       membershipId: r.id,
       name: r.name,
+      role: r.role,
       permissions: [...permissionsFor(r.role, r)],
+      notificationOverrides: parseNotificationOverrides(r.notificationPreferences),
     }));
+  }
+
+  /** Every active member's role, permissions and notification switches (M1-29). */
+  async notificationAudience(tenantId: string): Promise<Omit<ActiveMember, 'name'>[]> {
+    const rows = await this.repo.activeMembersOfTenant(tenantId);
+    return rows.map((r) => ({
+      membershipId: r.id,
+      role: r.role,
+      permissions: [...permissionsFor(r.role, r)],
+      notificationOverrides: parseNotificationOverrides(r.notificationPreferences),
+    }));
+  }
+
+  /** What this member changed from the notification defaults (M1-29). */
+  async notificationOverrides(
+    tenantId: string,
+    membershipId: string,
+  ): Promise<NotificationPreferenceOverrides> {
+    return parseNotificationOverrides(
+      await this.repo.notificationPreferences(tenantId, membershipId),
+    );
+  }
+
+  async setNotificationPreference(
+    tenantId: string,
+    membershipId: string,
+    change: UpdateNotificationPreference,
+  ): Promise<NotificationPreferenceOverrides> {
+    return parseNotificationOverrides(
+      await this.repo.setNotificationPreference(
+        tenantId,
+        membershipId,
+        change.event,
+        change.channel,
+        change.enabled,
+      ),
+    );
   }
 }

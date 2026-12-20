@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppError, type CreateNoteRequest, type Note } from '@setubandh/shared';
 import { AppEventsPublisher } from '../../core/valkey';
+import { NotificationsService } from '../notifications';
 import { MembershipService } from '../tenancy';
 import { ConversationsRepository, type InboxViewer } from './conversations.repository';
 import { NotesRepository, type NoteRow } from './notes.repository';
@@ -23,6 +24,7 @@ export class NotesService {
     private readonly conversations: ConversationsRepository,
     private readonly memberships: MembershipService,
     private readonly events: AppEventsPublisher,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(viewer: InboxViewer, conversationId: string): Promise<Note[]> {
@@ -63,8 +65,12 @@ export class NotesService {
         });
       }
     }
-    // Mentioning yourself is allowed in the text, but notifies no one.
-    const notify = input.mentions.filter((id) => id !== viewer.membershipId);
+    // Mentioning yourself is allowed in the text, but notifies no one. Each member's switches
+    // decide whether the mention reaches them in the app, by browser push, or both (M1-29).
+    const delivery = this.notifications.deliveries(
+      mentioned.filter((m) => m.membershipId !== viewer.membershipId),
+      'mention',
+    );
     const names = await this.memberships.names(viewer.tenantId, [viewer.membershipId]);
     const authorName = names.get(viewer.membershipId) ?? FORMER_MEMBER;
 
@@ -72,7 +78,7 @@ export class NotesService {
       conversationId,
       body: input.body,
       mentions: input.mentions,
-      notify,
+      notify: delivery.inApp,
       notification: (noteId) => ({
         conversationId,
         noteId,
@@ -101,6 +107,12 @@ export class NotesService {
         notificationType: 'mention',
       });
     }
+    await this.notifications.queuePush(viewer.tenantId, delivery.push, 'mention', {
+      conversationId,
+      authorName,
+      contactName: conversation.contactName ?? undefined,
+      channelType: conversation.channelType,
+    });
     const allNames = new Map([
       ...names,
       ...mentioned.map((m) => [m.membershipId, m.name] as const),

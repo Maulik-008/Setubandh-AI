@@ -19,6 +19,7 @@ import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
 import { HomeModule } from './modules/home';
 import { InboxModule } from './modules/inbox';
+import { NotificationsModule } from './modules/notifications';
 import { RealtimeModule } from './modules/realtime';
 import { SavedRepliesModule } from './modules/saved-replies';
 
@@ -37,6 +38,7 @@ import { SavedRepliesModule } from './modules/saved-replies';
     UsersModule,
     FilesModule,
     ChannelsModule,
+    NotificationsModule,
     InboxModule,
     ContactsModule,
     HomeModule,
