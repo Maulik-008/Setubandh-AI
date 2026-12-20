@@ -17,6 +17,8 @@ export const inboxKeys = {
   /** A contact for the panel (M1-27): under `conversations`, so inbox events refresh it. */
   contact: (workspaceId: string, contactId: string) =>
     [workspaceId, 'conversations', 'contact', contactId] as const,
+  /** Home's summary (M1-28): under `conversations`, so inbox events refresh the waiting list. */
+  home: (workspaceId: string) => [workspaceId, 'conversations', 'home'] as const,
   /** The workspace's channels (M1-26): Settings › Channels and the sidebar. */
   channels: (workspaceId: string) => [workspaceId, 'channels'] as const,
 };

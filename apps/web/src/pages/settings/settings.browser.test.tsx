@@ -282,19 +282,19 @@ describe('settings and Home: load failures and permissions', () => {
     );
   });
 
-  it('Home offers Invite teammates only to members who may invite (<Can>)', async () => {
+  it('Home offers Connect WhatsApp only to members who may connect (<Can>)', async () => {
     mockWorkspaces({ roleInA: 'agent' });
     renderApp('/');
     expect(await findVisibleText(/Your Owner or an Admin connects the channels/)).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'Invite teammates' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Connect WhatsApp' })).toBeNull();
   });
 
-  it('Home shows Invite teammates to the Owner', async () => {
+  it('Home shows Connect WhatsApp to the Owner', async () => {
     mockWorkspaces();
     renderApp('/');
-    expect(await findVisibleByRole('link', 'Invite teammates')).toHaveAttribute(
+    expect(await findVisibleByRole('link', 'Connect WhatsApp')).toHaveAttribute(
       'href',
-      '/settings/members',
+      '/settings/channels',
     );
   });
 });

@@ -165,6 +165,72 @@ for (const colorScheme of COLOR_SCHEMES) {
       await expectAccessible();
     });
 
+    test('AC: Home with its checklist, numbers, waiting list and channel health is axe clean (M1-28)', async ({
+      page,
+      expectAccessible,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      await mockSignedInApi(page, {
+        channels: [
+          {
+            id: '01900000-0000-7000-8000-0000000000e1',
+            type: 'whatsapp',
+            name: 'Kesari Threads',
+            status: 'connected',
+            displayNumber: '+91 98123 45678',
+            verifiedName: 'Kesari Threads',
+            quality: 'GREEN',
+            tier: 'TIER_1K',
+            username: null,
+            connectedAt: '2026-12-15T09:00:00.000Z',
+            statusReason: null,
+            lastWebhookAt: null,
+            tokenExpiresAt: null,
+            checkedAt: null,
+          },
+        ],
+        home: {
+          metrics: {
+            openCount: 12,
+            unassignedCount: 4,
+            newToday: 3,
+            medianFirstReplySeconds: 4800,
+            firstReplySample: 9,
+            computedAt: '2026-12-20T08:35:00.000Z',
+          },
+          waiting: {
+            total: 3,
+            items: [
+              ['c1', 'Meera Iyer', 'whatsapp', 75],
+              ['c2', 'Arjun Mehta', 'instagram', 20],
+              ['c3', 'Riya Shah', 'messenger', 5],
+            ].map(([n, name, type, minutes]) => ({
+              conversationId: `01900000-0000-7000-8000-000000000${n}0`,
+              contactName: name,
+              channelType: type,
+              preview: 'Is the silk dupatta in stock?',
+              waitingSince: ago(minutes as number),
+            })),
+          },
+          checklist: {
+            emailVerified: false,
+            whatsappConnected: true,
+            metaConnected: false,
+            teammateInvited: false,
+            firstReplySent: true,
+          },
+        },
+      });
+      for (const width of [375, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto('/');
+        await expect(page.getByText('1 h 20 min')).toBeVisible();
+        await expect(page.getByRole('heading', { level: 3, name: 'Kesari Threads' })).toBeVisible();
+        await expectAccessible();
+      }
+    });
+
     test('key screens match their baselines', async ({ page }) => {
       await mockSignedInApi(page);
       await page.goto('/');

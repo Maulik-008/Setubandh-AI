@@ -19,7 +19,7 @@ const CHANNEL_HUE: Record<ChannelType, CategoryHue> = {
   messenger: 'blue',
 };
 /** Static class lists per channel: never built by concatenating a hue (Tailwind must see them). */
-const CHANNEL_BADGE: Record<ChannelType, string> = {
+export const CHANNEL_BADGE: Record<ChannelType, string> = {
   whatsapp: [
     'grid size-[18px] place-items-center rounded-full bg-body text-[11px]',
     CATEGORY_CLASSES.emerald.glyph,

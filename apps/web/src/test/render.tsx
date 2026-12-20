@@ -142,6 +142,10 @@ export function mockWorkspaces(
     ),
     // No channels yet (the sidebar asks on every screen); channel tests override this.
     http.get('/v1/channels', () => HttpResponse.json({ channels: [] })),
+    // Home (M1-28) before any rollup; Home tests override this.
+    http.get('/v1/home/summary', () =>
+      HttpResponse.json({ metrics: null, waiting: { total: 0, items: [] }, checklist: null }),
+    ),
     http.put('/v1/me/last-workspace', async ({ request }) => {
       log.lastWorkspacePuts.push(await request.json());
       return new HttpResponse(null, { status: 204 });

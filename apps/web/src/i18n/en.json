@@ -100,11 +100,64 @@
     "settings": "Settings"
   },
   "home": {
+    "openInbox": "Open inbox",
+    "loadFailed": "Home did not load.",
     "empty": {
-      "title": "Your inbox starts with a channel",
-      "description": "Connect your WhatsApp number in Settings, then invite the people who will answer customers. Instagram and Messenger arrive in a later release.",
-      "descriptionMember": "Your Owner or an Admin connects the channels and invites the team. Conversations will show up in the Inbox.",
-      "invite": "Invite teammates"
+      "title": "Connect your first channel",
+      "description": "Connect your WhatsApp number, Facebook Page or Instagram account, and customer messages land in the Inbox.",
+      "descriptionMember": "Your Owner or an Admin connects the channels. Conversations will show up in the Inbox.",
+      "connectWhatsapp": "Connect WhatsApp",
+      "connectMeta": "Connect Facebook or Instagram"
+    },
+    "setup": {
+      "title": "Finish setting up",
+      "progress": "{{done}} of {{total}} done",
+      "done": "Done",
+      "resend": "Send the link again",
+      "linkSent": "Sent to {{email}}. Open the link in it.",
+      "items": {
+        "emailVerified": "Verify your email",
+        "whatsappConnected": "Connect WhatsApp",
+        "metaConnected": "Connect Facebook or Instagram",
+        "teammateInvited": "Invite a teammate",
+        "firstReplySent": "Send your first reply from Setubandh AI"
+      }
+    },
+    "today": {
+      "title": "Today",
+      "updated": "Updated {{time}}",
+      "pending": "Numbers appear within 5 minutes.",
+      "open": "Open conversations",
+      "unassigned": "Unassigned",
+      "newToday": "New chats today",
+      "median": "Median first reply",
+      "medianNote_one": "Last 7 days, {{count}} conversation",
+      "medianNote_other": "Last 7 days, {{count}} conversations",
+      "noReplies": "No replies yet",
+      "openNote": "Status open now",
+      "unassignedNote": "Open, nobody owns it",
+      "newTodayNote": "First message today",
+      "medianEmptyNote": "Last 7 days"
+    },
+    "waiting": {
+      "title": "Waiting for a reply",
+      "count_one": "{{count}} customer",
+      "count_other": "{{count}} customers",
+      "empty": "Nobody is waiting. Every customer has an answer.",
+      "waitingFor": "Waiting {{wait}}",
+      "showAll": "See all {{count}} in the Inbox"
+    },
+    "channels": {
+      "title": "Channels",
+      "fix": "Fix in Settings"
+    },
+    "duration": {
+      "underMinute": "under 1 min",
+      "minutes": "{{count}} min",
+      "hours": "{{count}} h",
+      "hoursMinutes": "{{h}} h {{m}} min",
+      "days": "{{count}} d",
+      "daysHours": "{{d}} d {{h}} h"
     }
   },
   "inbox": {

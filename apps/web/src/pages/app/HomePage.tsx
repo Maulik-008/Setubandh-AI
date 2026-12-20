@@ -1,33 +1,138 @@
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
+import { Link } from '@astryxdesign/core/Link';
+import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Stack } from '@astryxdesign/core/Stack';
+import { HOME_CHECKLIST_ITEMS, type ChannelResponse } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
 import { MessagesSquare } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useChannels } from '../../api/channels';
+import { useHomeSummary } from '../../api/home';
 import { usePageTitle } from '../../components/usePageTitle';
 import { useCan } from '../../workspace/WorkspaceProvider';
+import { ChannelCard } from '../settings/ChannelCard';
+import { HomeNumbers } from './home/HomeNumbers';
+import { SetupChecklist } from './home/SetupChecklist';
+import { WaitingList } from './home/WaitingList';
 
-/** Home (plan §4.3). Its checklist and numbers arrive with M1-28; until then a first-run state. */
+/**
+ * Home (M1-28, plan §4.3): the setup checklist until it is done, today's numbers, who is waiting
+ * for a reply and each channel's health. With no active channel, a first-run state instead.
+ */
 export function HomePage() {
   const { t } = useTranslation();
   usePageTitle(t('nav.home'));
-  // The server refuses invitations without members.manage; the button follows it (rule 3).
-  const canInvite = useCan('members.manage');
+  const summary = useHomeSummary();
+  const channels = useChannels();
+  const active = (channels.data?.channels ?? []).filter((c) => c.status !== 'disconnected');
+  const hasChannels = active.length > 0;
+  const checklist = summary.data?.checklist ?? null;
+  const showChecklist = !!checklist && HOME_CHECKLIST_ITEMS.some((item) => !checklist[item]);
+
+  const loading = summary.isPending || channels.isPending;
+  const failed = summary.isError || channels.isError;
+
   return (
     <Stack gap={6}>
-      <Heading level={1}>{t('nav.home')}</Heading>
-      <EmptyState
-        headingLevel={2}
-        icon={<LineIcon icon={MessagesSquare} />}
-        title={t('home.empty.title')}
-        description={t(canInvite ? 'home.empty.description' : 'home.empty.descriptionMember')}
-        actions={
-          canInvite ? (
-            <Button variant="primary" href="/settings/members" label={t('home.empty.invite')} />
-          ) : undefined
-        }
-      />
+      <Stack direction="horizontal" justify="between" align="center" gap={3} wrap="wrap">
+        <Heading level={1}>{t('nav.home')}</Heading>
+        {hasChannels ? (
+          <Button variant="primary" href="/inbox" label={t('home.openInbox')} />
+        ) : null}
+      </Stack>
+      {failed ? (
+        <Banner
+          status="error"
+          container="section"
+          title={t('home.loadFailed')}
+          collapsible={false}
+          endContent={
+            <Button
+              size="sm"
+              label={t('common.retry')}
+              onClick={() => {
+                if (summary.isError) void summary.refetch();
+                if (channels.isError) void channels.refetch();
+              }}
+            />
+          }
+        />
+      ) : loading ? (
+        <Stack gap={4}>
+          <span className="sr-only" role="status">
+            {t('common.loading')}
+          </span>
+          <Skeleton height={120} />
+          <Skeleton height={240} />
+        </Stack>
+      ) : (
+        <>
+          {showChecklist && checklist ? <SetupChecklist checklist={checklist} /> : null}
+          {hasChannels && summary.data ? (
+            <>
+              <HomeNumbers metrics={summary.data.metrics} />
+              <WaitingList waiting={summary.data.waiting} />
+              <ChannelHealth channels={active} />
+            </>
+          ) : (
+            <FirstChannel />
+          )}
+        </>
+      )}
     </Stack>
+  );
+}
+
+/** Each active channel's health, as Settings shows it without the actions (M1-26). */
+function ChannelHealth({ channels }: { channels: ChannelResponse[] }) {
+  const { t } = useTranslation();
+  const needsAttention = channels.some((c) => c.status === 'needs_attention');
+  return (
+    <section aria-labelledby="home-channels">
+      <Stack gap={3}>
+        <Stack direction="horizontal" gap={3} align="center" wrap="wrap">
+          <Heading level={2} id="home-channels">
+            {t('home.channels.title')}
+          </Heading>
+          {needsAttention ? <Link href="/settings/channels">{t('home.channels.fix')}</Link> : null}
+        </Stack>
+        <ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {channels.map((channel) => (
+            <li key={channel.id}>
+              <ChannelCard channel={channel} />
+            </li>
+          ))}
+        </ul>
+      </Stack>
+    </section>
+  );
+}
+
+/** No active channel yet (plan §4.3 empty state). The connect flows live in Settings › Channels. */
+function FirstChannel() {
+  const { t } = useTranslation();
+  const canConnect = useCan('channels.manage');
+  return (
+    <EmptyState
+      headingLevel={2}
+      icon={<LineIcon icon={MessagesSquare} />}
+      title={t('home.empty.title')}
+      description={t(canConnect ? 'home.empty.description' : 'home.empty.descriptionMember')}
+      actions={
+        canConnect ? (
+          <>
+            <Button
+              variant="primary"
+              href="/settings/channels"
+              label={t('home.empty.connectWhatsapp')}
+            />
+            <Button href="/settings/channels" label={t('home.empty.connectMeta')} />
+          </>
+        ) : undefined
+      }
+    />
   );
 }

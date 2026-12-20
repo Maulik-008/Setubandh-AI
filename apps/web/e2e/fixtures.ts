@@ -173,7 +173,7 @@ const SAVED_REPLIES = [
 
 export async function mockSignedInApi(
   page: Page,
-  options: { emailVerified?: boolean; channels?: object[] } = {},
+  options: { emailVerified?: boolean; channels?: object[]; home?: object } = {},
 ) {
   const user = { ...ME, emailVerified: options.emailVerified ?? true };
   const json = (body: unknown, status = 200) => ({ status, json: body });
@@ -238,6 +238,12 @@ export async function mockSignedInApi(
     route.fulfill(json({ data: INBOX_NOTES })),
   );
   await page.route('**/v1/conversations/*/read', (route) => route.fulfill({ status: 204 }));
+  // M1-28: Home before any rollup, unless a test passes a summary.
+  await page.route('**/v1/home/summary', (route) =>
+    route.fulfill(
+      json(options.home ?? { metrics: null, waiting: { total: 0, items: [] }, checklist: null }),
+    ),
+  );
   // M1-27: the contact panel of the first conversation.
   await page.route('**/v1/contacts/*', (route) =>
     route.fulfill(
