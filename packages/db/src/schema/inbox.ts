@@ -82,7 +82,11 @@ export const contactIdentities = pgTable(
       .references(() => channels.id, { onDelete: 'cascade' }),
     externalId: text('external_id').notNull(),
     /** What the channel says about the person, e.g. `{ name }` from WhatsApp. */
-    profile: jsonb('profile').$type<{ name?: string | null }>().notNull().default({}),
+    /** What the channel told us: name; Instagram also gives a username (M1-25). */
+    profile: jsonb('profile')
+      .$type<{ name?: string | null; username?: string | null }>()
+      .notNull()
+      .default({}),
     ...timestamps,
   },
   (t) => [

@@ -10,6 +10,7 @@ import {
   eq,
   messageExternalIds,
   messages,
+  inArray,
   ne,
   sql,
   type TenantTx,
@@ -19,13 +20,44 @@ import {
   isMediaContent,
   messagePreview,
   nextMessageStatus,
+  type ChannelType,
   type MessageStatus,
+  type MessagingEvent,
+  type NormalisedContent,
   type NormalisedEvent,
 } from '@setubandh/shared';
 import { uuidv7 } from 'uuidv7';
 
-type MessageEvent = Extract<NormalisedEvent, { kind: 'message' }>;
 type StatusEvent = Extract<NormalisedEvent, { kind: 'status' }>;
+type EchoEvent = Extract<MessagingEvent, { kind: 'echo' }>;
+
+/** A customer message from any channel (WhatsApp, Messenger, Instagram). */
+export interface InboundMessage {
+  externalId: string;
+  /** The customer's id on the channel: wa_id, PSID or IGSID. */
+  from: string;
+  timestamp: string;
+  replyToExternalId: string | null;
+  content: NormalisedContent;
+}
+
+/** What the channel says about the customer (WhatsApp: in the webhook; M1-25: a Graph lookup). */
+export interface SenderProfile {
+  name: string | null;
+  /** Instagram only. */
+  username: string | null;
+}
+
+export interface ChannelRef {
+  id: string;
+  type: ChannelType;
+}
+
+/** A contact's name when the channel told us none (M1-25: the profile lookup failed). */
+const FALLBACK_NAME: Record<Exclude<ChannelType, 'whatsapp'>, string> = {
+  messenger: 'Messenger customer',
+  instagram: 'Instagram customer',
+};
 
 export interface StoredMessage {
   messageId: string;
@@ -35,6 +67,12 @@ export interface StoredMessage {
 
 export type MessageOutcome =
   ({ result: 'stored' } & StoredMessage) | { result: 'duplicate' } | { result: 'no_channel' };
+
+export type EchoOutcome =
+  | ({ result: 'stored' } & StoredMessage)
+  | { result: 'duplicate' }
+  /** No conversation with that customer yet: an echo never starts one. */
+  | { result: 'no_conversation' };
 
 export type StatusOutcome =
   | { result: 'applied'; messageId: string; conversationId: string; status: MessageStatus }
@@ -51,21 +89,52 @@ const WINDOW_MS = 24 * 3600 * 1000;
 export class InboxRepository {
   /** The WhatsApp channel of this workspace that owns the phone number id. */
   async channelFor(tx: TenantTx, phoneNumberId: string | null): Promise<string | null> {
-    if (!phoneNumberId) return null;
+    return this.channelByAsset(tx, 'whatsapp', phoneNumberId);
+  }
+
+  /** The channel of this type whose `external_id` is the asset id (number, Page, Instagram account). */
+  async channelByAsset(
+    tx: TenantTx,
+    type: ChannelType,
+    assetId: string | null,
+  ): Promise<string | null> {
+    if (!assetId) return null;
     const [row] = await tx
       .select({ id: channels.id })
       .from(channels)
-      .where(and(eq(channels.type, 'whatsapp'), eq(channels.externalId, phoneNumberId)))
+      .where(and(eq(channels.type, type), eq(channels.externalId, assetId)))
       .limit(1);
     return row?.id ?? null;
+  }
+
+  /**
+   * The customers we know nothing about yet on this channel: no identity, or one stored without a
+   * name or username (the lookup failed last time). M1-25 looks their profiles up.
+   */
+  async sendersWithoutProfile(tx: TenantTx, channelId: string, ids: string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const known = await tx
+      .select({ externalId: contactIdentities.externalId })
+      .from(contactIdentities)
+      .where(
+        and(
+          eq(contactIdentities.channelId, channelId),
+          inArray(contactIdentities.externalId, ids),
+          sql`(${contactIdentities.profile}->>'name' IS NOT NULL OR ${contactIdentities.profile}->>'username' IS NOT NULL)`,
+        ),
+      );
+    const named = new Set(known.map((k) => k.externalId));
+    return [...new Set(ids)].filter((id) => !named.has(id));
   }
 
   async storeInbound(
     tx: TenantTx,
     tenantId: string,
-    channelId: string,
-    event: MessageEvent,
+    channel: ChannelRef,
+    event: InboundMessage,
+    profile: SenderProfile | null,
   ): Promise<MessageOutcome> {
+    const channelId = channel.id;
     // One customer at a time per channel: concurrent deliveries for the same wa_id wait here, so
     // they never create two contacts or two open conversations (M1-18 spec, Concurrency).
     await tx.execute(
@@ -87,7 +156,7 @@ export class InboxRepository {
       .returning({ messageId: messageExternalIds.messageId });
     if (claimed.length === 0) return { result: 'duplicate' };
 
-    const contactId = await this.findOrCreateContact(tx, tenantId, channelId, event);
+    const contactId = await this.findOrCreateContact(tx, tenantId, channel, event.from, profile);
     const sentAt = new Date(event.timestamp);
     const { id: conversationId, threadAt } = await this.findOrCreateConversation(
       tx,
@@ -113,23 +182,14 @@ export class InboxRepository {
       createdAt,
     });
 
-    let attachmentId: string | null = null;
-    if (isMediaContent(event.content)) {
-      attachmentId = uuidv7();
-      const { media } = event.content;
-      await tx.insert(attachments).values({
-        id: attachmentId,
-        tenantId,
-        messageId,
-        messageCreatedAt: createdAt,
-        channelId,
-        kind: event.content.type,
-        mime: media.mime,
-        externalMediaId: media.id,
-        sha256: media.sha256,
-        filename: event.content.type === 'document' ? event.content.filename : null,
-      });
-    }
+    const attachmentId = await this.insertAttachment(
+      tx,
+      tenantId,
+      channelId,
+      messageId,
+      createdAt,
+      event.content,
+    );
 
     // Out-of-order deliveries never move the conversation back in time (requirements §10.4).
     const windowEnd = new Date(sentAt.getTime() + WINDOW_MS);
@@ -149,7 +209,11 @@ export class InboxRepository {
     return { result: 'stored', messageId, conversationId, attachmentId };
   }
 
-  async applyStatus(tx: TenantTx, channelId: string, event: StatusEvent): Promise<StatusOutcome> {
+  async applyStatus(
+    tx: TenantTx,
+    channelId: string,
+    event: Pick<StatusEvent, 'externalId' | 'status' | 'error'>,
+  ): Promise<StatusOutcome> {
     const [ref] = await tx
       .select({
         messageId: messageExternalIds.messageId,
@@ -195,56 +259,228 @@ export class InboxRepository {
     };
   }
 
-  private async findOrCreateContact(
+  /**
+   * A message the Page sent outside this app (M1-25): stored outbound with sender `outside` in the
+   * customer's latest conversation on the channel, as `sent`. It never opens or reopens a
+   * conversation and never counts as unread. Idempotent through `message_external_ids`.
+   */
+  async storeEcho(
     tx: TenantTx,
     tenantId: string,
     channelId: string,
-    event: MessageEvent,
+    event: EchoEvent,
+  ): Promise<EchoOutcome> {
+    const [conversation] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .innerJoin(
+        contactIdentities,
+        and(
+          eq(contactIdentities.contactId, conversations.contactId),
+          eq(contactIdentities.channelId, conversations.channelId),
+        ),
+      )
+      .where(
+        and(eq(conversations.channelId, channelId), eq(contactIdentities.externalId, event.to)),
+      )
+      .orderBy(desc(conversations.lastActivityAt), desc(conversations.id))
+      .limit(1);
+    if (!conversation) return { result: 'no_conversation' };
+
+    const messageId = uuidv7();
+    const createdAt = new Date();
+    const claimed = await tx
+      .insert(messageExternalIds)
+      .values({
+        tenantId,
+        channelId,
+        externalId: event.externalId,
+        messageId,
+        messageCreatedAt: createdAt,
+      })
+      .onConflictDoNothing()
+      .returning({ messageId: messageExternalIds.messageId });
+    if (claimed.length === 0) return { result: 'duplicate' };
+
+    const sentAt = new Date(event.timestamp);
+    await tx.insert(messages).values({
+      id: messageId,
+      tenantId,
+      conversationId: conversation.id,
+      channelId,
+      direction: 'out',
+      senderType: 'outside',
+      type: event.content.type,
+      content: event.content,
+      status: 'sent',
+      externalId: event.externalId,
+      replyToExternalId: event.replyToExternalId,
+      sentAt,
+      createdAt,
+    });
+    const attachmentId = await this.insertAttachment(
+      tx,
+      tenantId,
+      channelId,
+      messageId,
+      createdAt,
+      event.content,
+    );
+    await tx
+      .update(conversations)
+      .set({
+        lastActivityAt: sql`GREATEST(${conversations.lastActivityAt}, ${sentAt})`,
+        lastMessagePreview: sql`CASE WHEN ${sentAt} >= ${conversations.lastActivityAt}
+          THEN ${messagePreview(event.content)} ELSE ${conversations.lastMessagePreview} END`,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(conversations.id, conversation.id));
+    return { result: 'stored', messageId, conversationId: conversation.id, attachmentId };
+  }
+
+  /**
+   * Whether a reply to this customer is still being sent. An echo of it can arrive before the send
+   * records Meta's id, and must not be stored as "Sent outside Orbit" (M1-25).
+   */
+  async hasSendInFlight(tx: TenantTx, channelId: string, customer: string): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .innerJoin(
+        contactIdentities,
+        and(
+          eq(contactIdentities.contactId, conversations.contactId),
+          eq(contactIdentities.channelId, conversations.channelId),
+        ),
+      )
+      .where(
+        and(
+          eq(conversations.channelId, channelId),
+          eq(contactIdentities.externalId, customer),
+          eq(messages.direction, 'out'),
+          eq(messages.status, 'queued'),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /**
+   * Messenger reports reads as a watermark: every message sent to this customer up to that time
+   * has been read (M1-25). Returns the messages that moved, for the live ticks.
+   */
+  async applyReadWatermark(
+    tx: TenantTx,
+    channelId: string,
+    customer: string,
+    watermark: Date,
+  ): Promise<Extract<StatusOutcome, { result: 'applied' }>[]> {
+    const rows = await tx.execute<{ id: string; conversation_id: string }>(sql`
+      UPDATE ${messages} m SET status = 'read', updated_at = now()
+      FROM ${conversations} c
+      JOIN ${contactIdentities} i ON i.contact_id = c.contact_id AND i.channel_id = c.channel_id
+      WHERE m.conversation_id = c.id
+        AND c.channel_id = ${channelId}
+        AND i.external_id = ${customer}
+        AND m.direction = 'out'
+        AND m.status IN ('sent', 'delivered')
+        AND m.sent_at <= ${watermark}
+      RETURNING m.id, m.conversation_id`);
+    return rows.rows.map((r) => ({
+      result: 'applied' as const,
+      messageId: r.id,
+      conversationId: r.conversation_id,
+      status: 'read' as const,
+    }));
+  }
+
+  private async findOrCreateContact(
+    tx: TenantTx,
+    tenantId: string,
+    channel: ChannelRef,
+    from: string,
+    profile: SenderProfile | null,
   ): Promise<string> {
+    // Instagram customers may have no name, only a username.
+    const displayName = profile?.name ?? (profile?.username ? `@${profile.username}` : null);
     const [identity] = await tx
       .select({
         id: contactIdentities.id,
         contactId: contactIdentities.contactId,
         profileName: sql<string | null>`${contactIdentities.profile}->>'name'`,
+        username: sql<string | null>`${contactIdentities.profile}->>'username'`,
       })
       .from(contactIdentities)
       .where(
-        and(
-          eq(contactIdentities.channelId, channelId),
-          eq(contactIdentities.externalId, event.from),
-        ),
+        and(eq(contactIdentities.channelId, channel.id), eq(contactIdentities.externalId, from)),
       )
       .limit(1);
 
     if (identity) {
-      if (event.profileName && event.profileName !== identity.profileName) {
+      const changed =
+        (profile?.name != null && profile.name !== identity.profileName) ||
+        (profile?.username != null && profile.username !== identity.username);
+      if (profile && displayName && changed) {
         await tx
           .update(contactIdentities)
-          .set({ profile: { name: event.profileName }, updatedAt: sql`now()` })
+          .set({
+            profile: { name: profile.name, username: profile.username },
+            updatedAt: sql`now()`,
+          })
           .where(eq(contactIdentities.id, identity.id));
         // A name an agent edited is kept (M1-18 spec).
         await tx
           .update(contacts)
-          .set({ name: event.profileName, updatedAt: sql`now()` })
+          .set({ name: displayName, updatedAt: sql`now()` })
           .where(and(eq(contacts.id, identity.contactId), eq(contacts.nameEdited, false)));
       }
       return identity.contactId;
     }
 
     const contactId = uuidv7();
-    const phone = `+${event.from}`;
-    await tx
-      .insert(contacts)
-      .values({ id: contactId, tenantId, name: event.profileName ?? phone, phoneE164: phone });
+    const phone = channel.type === 'whatsapp' ? `+${from}` : null;
+    await tx.insert(contacts).values({
+      id: contactId,
+      tenantId,
+      name: displayName ?? phone ?? FALLBACK_NAME[channel.type as Exclude<ChannelType, 'whatsapp'>],
+      phoneE164: phone,
+    });
     await tx.insert(contactIdentities).values({
       tenantId,
       contactId,
-      channelType: 'whatsapp',
-      channelId,
-      externalId: event.from,
-      profile: { name: event.profileName },
+      channelType: channel.type,
+      channelId: channel.id,
+      externalId: from,
+      profile: { name: profile?.name ?? null, username: profile?.username ?? null },
     });
     return contactId;
+  }
+
+  /** Media becomes a pending attachment; the media job downloads it after the commit. */
+  private async insertAttachment(
+    tx: TenantTx,
+    tenantId: string,
+    channelId: string,
+    messageId: string,
+    createdAt: Date,
+    content: NormalisedContent,
+  ): Promise<string | null> {
+    if (!isMediaContent(content)) return null;
+    const attachmentId = uuidv7();
+    await tx.insert(attachments).values({
+      id: attachmentId,
+      tenantId,
+      messageId,
+      messageCreatedAt: createdAt,
+      channelId,
+      kind: content.type,
+      mime: content.media.mime,
+      externalMediaId: content.media.id,
+      sha256: content.media.sha256,
+      filename: content.type === 'document' ? content.filename : null,
+    });
+    return attachmentId;
   }
 
   /**

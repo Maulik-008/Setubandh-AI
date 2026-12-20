@@ -1,6 +1,10 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
-import { parseWhatsAppWebhook } from '@setubandh/channels';
+import {
+  parseInstagramWebhook,
+  parseMessengerWebhook,
+  parseWhatsAppWebhook,
+} from '@setubandh/channels';
 import {
   and,
   channels,
@@ -23,11 +27,14 @@ import {
   META_QUEUE,
   metaEventJobSchema,
   type MediaDownloadJob,
+  type MessagingChannel,
 } from '@setubandh/shared';
 import { Queue, UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
+import { ENV, type AppEnv } from '../../core/env';
 import { AppEvents } from '../../core/events';
 import { InboxRepository, type StatusOutcome, type StoredMessage } from '../inbox';
+import { MessagingProfiles, profileKey } from './messaging-profiles';
 
 export type MetaEventOutcome =
   | {
@@ -46,6 +53,17 @@ export class StatusTargetMissingError extends Error {
   constructor() {
     super('A status refers to a message that is not stored yet');
     this.name = 'StatusTargetMissingError';
+  }
+}
+
+/**
+ * An echo arrived while a reply to that customer was still being sent (M1-25): retry, so it is
+ * recognised as our own message instead of being stored as "Sent outside Orbit".
+ */
+export class EchoBeforeSendError extends Error {
+  constructor() {
+    super('An echo arrived before its send was recorded');
+    this.name = 'EchoBeforeSendError';
   }
 }
 
@@ -78,6 +96,8 @@ export class MetaEventProcessor extends WorkerHost {
     private readonly events: AppEvents,
     @InjectQueue(MEDIA_QUEUE) private readonly mediaQueue: Queue,
     @InjectQueue(CHANNELS_QUEUE) private readonly channelsQueue: Queue,
+    private readonly profiles: MessagingProfiles,
+    @Inject(ENV) private readonly env: AppEnv,
   ) {
     super();
   }
@@ -116,6 +136,10 @@ export class MetaEventProcessor extends WorkerHost {
 
     const tenantId = event.tenantId;
     const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
+    const object = (event.payload as { object?: unknown } | null)?.object;
+    if (object === 'page' || object === 'instagram') {
+      return this.processMessaging(job, webhookEventId, tenantId, event.payload, object);
+    }
     const parsedEvents = parseWhatsAppWebhook(event.payload);
     const stored: StoredMessage[] = [];
     const moved: Extract<StatusOutcome, { result: 'applied' }>[] = [];
@@ -138,7 +162,13 @@ export class MetaEventProcessor extends WorkerHost {
           if (e.kind === 'message') {
             const channelId = await channelFor(e.phoneNumberId);
             if (!channelId) continue;
-            const outcome = await this.inbox.storeInbound(tx, tenantId, channelId, e);
+            const outcome = await this.inbox.storeInbound(
+              tx,
+              tenantId,
+              { id: channelId, type: 'whatsapp' },
+              e,
+              { name: e.profileName, username: null },
+            );
             if (outcome.result === 'stored') stored.push(outcome);
             else if (outcome.result === 'duplicate') duplicates += 1;
           } else if (e.kind === 'status') {
@@ -185,12 +215,7 @@ export class MetaEventProcessor extends WorkerHost {
 
         if (missing > 0 && !lastAttempt) throw new StatusTargetMissingError();
 
-        const marked = await tx
-          .update(webhookEvents)
-          .set({ processedAt: sql`now()`, error: missing > 0 ? 'status_target_missing' : null })
-          .where(and(eq(webhookEvents.id, webhookEventId), isNull(webhookEvents.processedAt)))
-          .returning({ id: webhookEvents.id });
-        if (marked.length === 0) throw new AlreadyProcessed();
+        await this.markProcessed(tx, webhookEventId, missing > 0 ? 'status_target_missing' : null);
       });
     } catch (error) {
       if (error instanceof AlreadyProcessed) return { status: 'already_processed' };
@@ -228,6 +253,155 @@ export class MetaEventProcessor extends WorkerHost {
       'Meta event processed',
     );
     return result;
+  }
+
+  /**
+   * Messenger and Instagram deliveries (M1-25). Profiles of new customers are looked up first
+   * (network, outside the transaction); then one `withTenant` transaction stores messages and
+   * echoes, applies deliveries and reads, and marks the event processed.
+   */
+  private async processMessaging(
+    job: Job,
+    webhookEventId: string,
+    tenantId: string,
+    payload: unknown,
+    object: 'page' | 'instagram',
+  ): Promise<MetaEventOutcome> {
+    const type: MessagingChannel = object === 'page' ? 'messenger' : 'instagram';
+    const parsed =
+      type === 'messenger' ? parseMessengerWebhook(payload) : parseInstagramWebhook(payload);
+    const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
+
+    // Channels and the customers we cannot name yet (read only).
+    const { channelIds, needs } = await this.db.withTenant(tenantId, null, async (tx) => {
+      const ids = new Map<string, string | null>();
+      const senders = new Map<string, string[]>();
+      for (const e of parsed) {
+        if (e.kind === 'parse_error' || !e.assetId) continue;
+        if (!ids.has(e.assetId))
+          ids.set(e.assetId, await this.inbox.channelByAsset(tx, type, e.assetId));
+        const channelId = ids.get(e.assetId);
+        if (channelId && e.kind === 'message') {
+          senders.set(channelId, [...(senders.get(channelId) ?? []), e.from]);
+        }
+      }
+      const unnamed = new Map<string, string[]>();
+      for (const [channelId, from] of senders) {
+        unnamed.set(channelId, await this.inbox.sendersWithoutProfile(tx, channelId, from));
+      }
+      return { channelIds: ids, needs: unnamed };
+    });
+    const profiles = await this.profiles.lookup(tenantId, type, needs);
+
+    const stored: StoredMessage[] = [];
+    const moved: Extract<StatusOutcome, { result: 'applied' }>[] = [];
+    let duplicates = 0;
+    let statuses = 0;
+    let parseErrors = 0;
+    let ownEchoes = 0;
+    try {
+      await this.db.withTenant(tenantId, null, async (tx) => {
+        for (const e of parsed) {
+          if (e.kind === 'parse_error') {
+            parseErrors += 1;
+            continue;
+          }
+          const channelId = e.assetId ? channelIds.get(e.assetId) : null;
+          if (!channelId) continue;
+          if (e.kind === 'message') {
+            const outcome = await this.inbox.storeInbound(
+              tx,
+              tenantId,
+              { id: channelId, type },
+              e,
+              profiles.get(profileKey(channelId, e.from)) ?? null,
+            );
+            if (outcome.result === 'stored') stored.push(outcome);
+            else if (outcome.result === 'duplicate') duplicates += 1;
+          } else if (e.kind === 'echo') {
+            // Our own sends come back as echoes too: they are already in the thread.
+            if (e.appId !== null && e.appId === this.env.META_APP_ID) {
+              ownEchoes += 1;
+              continue;
+            }
+            if (!lastAttempt && (await this.inbox.hasSendInFlight(tx, channelId, e.to))) {
+              throw new EchoBeforeSendError();
+            }
+            const outcome = await this.inbox.storeEcho(tx, tenantId, channelId, e);
+            if (outcome.result === 'stored') stored.push(outcome);
+            else if (outcome.result === 'duplicate') duplicates += 1;
+          } else if (e.kind === 'delivery') {
+            for (const externalId of e.externalIds) {
+              const outcome = await this.inbox.applyStatus(tx, channelId, {
+                externalId,
+                status: 'delivered',
+                error: null,
+              });
+              if (outcome.result === 'applied') moved.push(outcome);
+              if (outcome.result !== 'missing') statuses += 1;
+            }
+          } else {
+            if (e.externalId) {
+              const outcome = await this.inbox.applyStatus(tx, channelId, {
+                externalId: e.externalId,
+                status: 'read',
+                error: null,
+              });
+              if (outcome.result === 'applied') moved.push(outcome);
+              if (outcome.result !== 'missing') statuses += 1;
+            }
+            if (e.watermark) {
+              const read = await this.inbox.applyReadWatermark(
+                tx,
+                channelId,
+                e.customer,
+                new Date(e.watermark),
+              );
+              moved.push(...read);
+              statuses += read.length;
+            }
+          }
+        }
+        await this.markProcessed(tx, webhookEventId, null);
+      });
+    } catch (error) {
+      if (error instanceof AlreadyProcessed) return { status: 'already_processed' };
+      if (error instanceof EchoBeforeSendError) {
+        this.logger.log(
+          { jobId: job.id, webhookEventId, tenantId, attempt: job.attemptsMade + 1 },
+          'Echo before its send was recorded; retrying later',
+        );
+      }
+      throw error;
+    }
+
+    await this.afterCommit(tenantId, stored, moved);
+    const result: MetaEventOutcome = {
+      status: 'processed',
+      routed: true,
+      stored: stored.length,
+      duplicates,
+      statuses,
+    };
+    this.logger.log(
+      { jobId: job.id, webhookEventId, tenantId, channel: type, ...result, parseErrors, ownEchoes },
+      'Meta event processed',
+    );
+    return result;
+  }
+
+  /** Marks the event processed inside the transaction; another run got there first → rollback. */
+  private async markProcessed(
+    tx: Parameters<Parameters<Database['withTenant']>[2]>[0],
+    webhookEventId: string,
+    error: string | null,
+  ): Promise<void> {
+    const marked = await tx
+      .update(webhookEvents)
+      .set({ processedAt: sql`now()`, error })
+      .where(and(eq(webhookEvents.id, webhookEventId), isNull(webhookEvents.processedAt)))
+      .returning({ id: webhookEvents.id });
+    if (marked.length === 0) throw new AlreadyProcessed();
   }
 
   private async afterCommit(

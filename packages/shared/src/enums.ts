@@ -38,7 +38,15 @@ export type ConversationSource = (typeof CONVERSATION_SOURCES)[number];
 export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;
 export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
 
-export const MESSAGE_SENDER_TYPES = ['contact', 'agent', 'system', 'ai', 'automation'] as const;
+/** `outside`: sent by the Page from Meta's own inbox, shown as "Sent outside Orbit" (M1-25). */
+export const MESSAGE_SENDER_TYPES = [
+  'contact',
+  'agent',
+  'system',
+  'ai',
+  'automation',
+  'outside',
+] as const;
 export type MessageSenderType = (typeof MESSAGE_SENDER_TYPES)[number];
 
 /** Delivery state of a message; inbound messages have none. Moves only forward (M1-18). */

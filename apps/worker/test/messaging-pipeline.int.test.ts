@@ -1,0 +1,375 @@
+import type { INestApplicationContext } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { createSecretBox, sealPageCredentials } from '@setubandh/channels';
+import { migrate } from '@setubandh/db';
+import { META_EVENT_JOB } from '@setubandh/shared';
+import {
+  adminQuery,
+  createTestDatabase,
+  graphError,
+  startFakeGraph,
+  testEnv,
+  type FakeGraph,
+  type TestDatabase,
+} from '@setubandh/testing';
+import type { Job } from 'bullmq';
+import { uuidv7 } from 'uuidv7';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { AppModule } from '../src/app.module';
+import { ENV } from '../src/core/env';
+import { EchoBeforeSendError, MetaEventProcessor } from '../src/modules/webhooks';
+
+// M1-25: Messenger and Instagram deliveries become contacts, conversations and messages; echoes,
+// deliveries and reads; replies go out through the Page. Real Postgres, Valkey and S3; a fake
+// Graph API answers profile lookups, sends and serves the CDN media.
+describe('Messenger and Instagram pipeline (M1-25)', () => {
+  let app: INestApplicationContext;
+  let processor: MetaEventProcessor;
+  let graph: FakeGraph;
+  let testDb: TestDatabase;
+  let env: Record<string, string>;
+  const tenant = uuidv7();
+  const messenger = uuidv7();
+  const instagram = uuidv7();
+  const PAGE = '106540352242901';
+  const IG = '17841400000000001';
+  const TOKEN = 'EAAG-page-token';
+  let seq = 0;
+  let clock = Date.parse('2026-12-20T10:00:00Z');
+  const nextAt = () => (clock += 60_000);
+  const newCustomer = () => `${6_781_234_500_000_000 + (seq += 1)}`;
+
+  type Item = Record<string, unknown>;
+  const delivery = (object: 'page' | 'instagram', items: Item[]) => ({
+    object,
+    entry: [{ id: object === 'page' ? PAGE : IG, time: clock, messaging: items }],
+  });
+  const fromCustomer = (customer: string, message: Item, at = nextAt()) => ({
+    sender: { id: customer },
+    recipient: { id: PAGE },
+    timestamp: at,
+    message: { mid: `m_${uuidv7()}`, ...message },
+  });
+  const echo = (customer: string, message: Item, at = nextAt()) => ({
+    sender: { id: PAGE },
+    recipient: { id: customer },
+    timestamp: at,
+    message: { mid: `m_${uuidv7()}`, is_echo: true, ...message },
+  });
+
+  const q = <T extends Record<string, unknown>>(text: string, params: unknown[] = []) =>
+    adminQuery<T>(testDb.adminUrl, text, params);
+  const job = (webhookEventId: string, attemptsMade = 0) =>
+    ({
+      id: webhookEventId,
+      name: META_EVENT_JOB,
+      data: { webhookEventId },
+      attemptsMade,
+      opts: { attempts: 5 },
+    }) as unknown as Job;
+  const store = async (payload: unknown) => {
+    const id = uuidv7();
+    await q(
+      `INSERT INTO webhook_events (id, source, tenant_id, external_ids, payload)
+       VALUES ($1, 'meta', $2, '{}', $3)`,
+      [id, tenant, JSON.stringify(payload)],
+    );
+    return id;
+  };
+  const run = async (payload: unknown, attemptsMade = 0) =>
+    processor.process(job(await store(payload), attemptsMade));
+
+  const conversationOf = async (customer: string) =>
+    (
+      await q<{
+        id: string;
+        channel_id: string;
+        status: string;
+        unread_count: number;
+        last_message_preview: string;
+        window_expires_at: Date | null;
+        contact_name: string;
+        phone_e164: string | null;
+        profile: { name: string | null; username: string | null };
+      }>(
+        `SELECT c.id, c.channel_id, c.status, c.unread_count, c.last_message_preview,
+                c.window_expires_at, ct.name AS contact_name, ct.phone_e164, i.profile
+         FROM conversations c
+         JOIN contacts ct ON ct.id = c.contact_id
+         JOIN contact_identities i ON i.contact_id = c.contact_id AND i.channel_id = c.channel_id
+         WHERE i.external_id = $1`,
+        [customer],
+      )
+    )[0];
+  const messagesOf = (conversationId: string) =>
+    q<{
+      id: string;
+      direction: string;
+      sender_type: string;
+      status: string | null;
+      type: string;
+      content: Record<string, unknown>;
+    }>(
+      `SELECT id, direction, sender_type, status, type, content FROM messages
+       WHERE conversation_id = $1 ORDER BY sent_at`,
+      [conversationId],
+    );
+  const profileCalls = () => graph.calls.filter((c) => c.method === 'GET');
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase(inject('postgresUrl'));
+    await migrate({ adminUrl: testDb.adminUrl, appUrl: testDb.appUrl });
+    graph = await startFakeGraph();
+    const s3 = inject('s3');
+    env = {
+      ...testEnv(),
+      NODE_ENV: 'test',
+      REDIS_URL: `${inject('valkeyUrl')}/9`,
+      DATABASE_URL: testDb.appUrl,
+      META_GRAPH_BASE_URL: graph.url,
+      META_APP_ID: '424242',
+      S3_ENDPOINT: s3.endpoint,
+      S3_BUCKET: s3.bucket,
+      S3_ACCESS_KEY: s3.accessKey,
+      S3_SECRET_KEY: s3.secretKey,
+    };
+    const sealed = sealPageCredentials(createSecretBox(env.ENCRYPTION_KEY!), {
+      pageAccessToken: TOKEN,
+    });
+    await q(
+      `INSERT INTO tenants (id, name, slug, status, country, currency, timezone)
+       VALUES ($1, 'Shop', $2, 'active', 'IN', 'INR', 'Asia/Kolkata')`,
+      [tenant, `shop-${tenant}`],
+    );
+    await q(
+      `INSERT INTO channels (id, tenant_id, type, name, external_id, external_meta, credentials_enc)
+       VALUES ($1, $2, 'messenger', 'Shop Page', $3, $4, $5),
+              ($6, $2, 'instagram', '@shop', $7, $8, $5)`,
+      [
+        messenger,
+        tenant,
+        PAGE,
+        JSON.stringify({ pageId: PAGE }),
+        sealed,
+        instagram,
+        IG,
+        JSON.stringify({ pageId: PAGE, username: 'shop' }),
+      ],
+    );
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ENV)
+      .useValue(env)
+      .compile();
+    app = await moduleRef.init();
+    processor = app.get(MetaEventProcessor);
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await graph?.close();
+    await testDb?.drop();
+  });
+
+  beforeEach(() => {
+    graph.reset();
+    graph.on('GET', /^\d+$/, (call) => ({
+      body: String(call.query.fields).includes('username')
+        ? { name: `IG ${call.path}`, username: `user${call.path.slice(-4)}` }
+        : { first_name: 'Riya', last_name: `S${call.path.slice(-4)}` },
+    }));
+  });
+
+  describe('inbound', () => {
+    it('AC: a Messenger message reaches the inbox, named from the profile, exactly once', async () => {
+      const customer = newCustomer();
+      const payload = delivery('page', [fromCustomer(customer, { text: 'Is the kurta in blue?' })]);
+      expect(await run(payload)).toMatchObject({ status: 'processed', stored: 1 });
+      expect(await run(payload)).toMatchObject({ status: 'processed', stored: 0, duplicates: 1 });
+
+      const conversation = await conversationOf(customer);
+      expect(conversation).toMatchObject({
+        channel_id: messenger,
+        status: 'open',
+        unread_count: 1,
+        last_message_preview: 'Is the kurta in blue?',
+        contact_name: `Riya S${customer.slice(-4)}`,
+        phone_e164: null,
+      });
+      expect(conversation!.window_expires_at).not.toBeNull();
+      // The lookup used the Page token and ran once (the redelivery knew the customer).
+      expect(profileCalls()).toHaveLength(1);
+      expect(profileCalls()[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
+      expect(profileCalls()[0]!.path).toBe(customer);
+    });
+
+    it('AC: an Instagram story reply keeps the story context, and the contact keeps the username', async () => {
+      const customer = newCustomer();
+      await run(
+        delivery('instagram', [
+          fromCustomer(customer, {
+            text: 'Is this in red?',
+            reply_to: { story: { url: 'https://cdn.test/story/1', id: '17920000000000001' } },
+          }),
+        ]),
+      );
+      const conversation = await conversationOf(customer);
+      expect(conversation).toMatchObject({
+        channel_id: instagram,
+        contact_name: `IG ${customer}`,
+        profile: { name: `IG ${customer}`, username: `user${customer.slice(-4)}` },
+        last_message_preview: 'Is this in red?',
+      });
+      const [message] = await messagesOf(conversation!.id);
+      expect(message).toMatchObject({
+        type: 'story_reply',
+        content: {
+          type: 'story_reply',
+          text: 'Is this in red?',
+          storyUrl: 'https://cdn.test/story/1',
+          storyId: '17920000000000001',
+        },
+      });
+    });
+
+    it('a failed profile lookup still stores the message; the next message names the contact', async () => {
+      const customer = newCustomer();
+      graph.reset();
+      graph.on('GET', customer, { status: 400, body: graphError(100, 'Unsupported get request') });
+      expect(await run(delivery('page', [fromCustomer(customer, { text: 'Hi' })]))).toMatchObject({
+        stored: 1,
+      });
+      expect((await conversationOf(customer))!.contact_name).toBe('Messenger customer');
+
+      graph.reset();
+      graph.on('GET', customer, { body: { name: 'Kabir Mehta' } });
+      await run(delivery('page', [fromCustomer(customer, { text: 'Hello again' })]));
+      expect((await conversationOf(customer))!.contact_name).toBe('Kabir Mehta');
+    });
+
+    it('a lookup that times out does not hold up the message', async () => {
+      const customer = newCustomer();
+      graph.reset();
+      graph.on('GET', customer, { delayMs: 6_000, body: { name: 'Too late' } });
+      const started = Date.now();
+      await run(delivery('page', [fromCustomer(customer, { text: 'Anyone there?' })]));
+      expect(Date.now() - started).toBeLessThan(5_900);
+      expect((await conversationOf(customer))!.contact_name).toBe('Messenger customer');
+    }, 15_000);
+  });
+
+  describe('echoes (AC: a reply typed in Meta Business Suite appears labelled)', () => {
+    it('stores an echo from Meta’s inbox as sent outside Orbit, and skips our own', async () => {
+      const customer = newCustomer();
+      await run(delivery('page', [fromCustomer(customer, { text: 'Do you deliver to Pune?' })]));
+      const conversation = await conversationOf(customer);
+
+      expect(
+        await run(delivery('page', [echo(customer, { text: 'Yes, in 2 days' })])),
+      ).toMatchObject({ stored: 1 });
+      expect(
+        await run(delivery('page', [echo(customer, { text: 'Sent by us', app_id: 424242 })])),
+      ).toMatchObject({ stored: 0 });
+
+      const messages = await messagesOf(conversation!.id);
+      expect(messages.map((m) => [m.direction, m.sender_type, m.status])).toEqual([
+        ['in', 'contact', null],
+        ['out', 'outside', 'sent'],
+      ]);
+      const after = await conversationOf(customer);
+      expect(after).toMatchObject({ last_message_preview: 'Yes, in 2 days', unread_count: 1 });
+    });
+
+    it('an echo to a customer with no conversation stores nothing', async () => {
+      expect(
+        await run(delivery('page', [echo(newCustomer(), { text: 'Hello from the Page' })])),
+      ).toMatchObject({ status: 'processed', stored: 0 });
+    });
+
+    it('waits while a reply to that customer is still sending, and stores it on the last attempt', async () => {
+      const customer = newCustomer();
+      await run(delivery('page', [fromCustomer(customer, { text: 'Hi' })]));
+      const conversation = await conversationOf(customer);
+      await q(
+        `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, status, sent_at, created_at)
+         VALUES ($1, $2, $3, $4, 'out', 'agent', 'text', '{"type":"text","text":"On it"}', 'queued', now(), now())`,
+        [uuidv7(), tenant, conversation!.id, messenger],
+      );
+      const id = await store(delivery('page', [echo(customer, { text: 'On it' })]));
+      await expect(processor.process(job(id, 0))).rejects.toBeInstanceOf(EchoBeforeSendError);
+      expect(await processor.process(job(id, 4))).toMatchObject({ stored: 1 });
+    });
+  });
+
+  describe('deliveries and reads', () => {
+    const sent = async (conversationId: string, channelId: string, at: Date) => {
+      const id = uuidv7();
+      const mid = `m_${uuidv7()}`;
+      await q(
+        `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, status, external_id, sent_at, created_at)
+         VALUES ($1, $2, $3, $4, 'out', 'agent', 'text', '{"type":"text","text":"ok"}', 'sent', $5, $6, $6)`,
+        [id, tenant, conversationId, channelId, mid, at],
+      );
+      await q(
+        `INSERT INTO message_external_ids (tenant_id, channel_id, external_id, message_id, message_created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [tenant, channelId, mid, id, at],
+      );
+      return { id, mid };
+    };
+    const statusOf = async (id: string) =>
+      (await q<{ status: string }>(`SELECT status FROM messages WHERE id = $1`, [id]))[0]!.status;
+
+    it('Messenger: a delivery moves the listed message, a read watermark everything before it', async () => {
+      const customer = newCustomer();
+      await run(delivery('page', [fromCustomer(customer, { text: 'Hi' })]));
+      const conversation = await conversationOf(customer);
+      const first = await sent(conversation!.id, messenger, new Date(nextAt()));
+      const second = await sent(conversation!.id, messenger, new Date(nextAt()));
+      const later = await sent(conversation!.id, messenger, new Date(clock + 3_600_000));
+
+      await run(
+        delivery('page', [
+          {
+            sender: { id: customer },
+            recipient: { id: PAGE },
+            timestamp: nextAt(),
+            delivery: { mids: [first.mid], watermark: clock },
+          },
+        ]),
+      );
+      expect(await statusOf(first.id)).toBe('delivered');
+      expect(await statusOf(second.id)).toBe('sent');
+
+      await run(
+        delivery('page', [
+          {
+            sender: { id: customer },
+            recipient: { id: PAGE },
+            timestamp: nextAt(),
+            read: { watermark: clock },
+          },
+        ]),
+      );
+      expect([await statusOf(first.id), await statusOf(second.id)]).toEqual(['read', 'read']);
+      expect(await statusOf(later.id)).toBe('sent');
+    });
+
+    it('Instagram: a read names its message', async () => {
+      const customer = newCustomer();
+      await run(delivery('instagram', [fromCustomer(customer, { text: 'Hi' })]));
+      const conversation = await conversationOf(customer);
+      const reply = await sent(conversation!.id, instagram, new Date(nextAt()));
+      await run(
+        delivery('instagram', [
+          {
+            sender: { id: customer },
+            recipient: { id: IG },
+            timestamp: nextAt(),
+            read: { mid: reply.mid },
+          },
+        ]),
+      );
+      expect(await statusOf(reply.id)).toBe('read');
+    });
+  });
+});
