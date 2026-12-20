@@ -1,0 +1,24 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "106540352242901",
+      "time": 1765800000500,
+      "messaging": [
+        {
+          "sender": {
+            "id": "6781234567890123"
+          },
+          "recipient": {
+            "id": "106540352242901"
+          },
+          "timestamp": 1765800000000,
+          "reaction": {
+            "mid": "m_earlier-page-message",
+            "action": "unreact"
+          }
+        }
+      ]
+    }
+  ]
+}

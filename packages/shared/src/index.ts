@@ -18,6 +18,7 @@ export * from './files';
 export * from './meta';
 export * from './channels';
 export * from './normalised';
+export * from './messaging';
 export * from './inbox';
 export * from './realtime';
 export * from './saved-replies';

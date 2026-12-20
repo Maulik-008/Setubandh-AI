@@ -104,7 +104,7 @@ function everyType(): ThreadMessage[] {
       description: null,
     }),
     message({ type: 'button', text: 'Track order', payload: null }),
-    message({ type: 'unsupported', originalType: 'poll' }),
+    message({ type: 'unsupported', originalType: 'poll', channel: 'whatsapp' }),
     message(
       { type: 'text', text: 'Yes, maroon is in stock.' },
       {

@@ -1,0 +1,25 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "106540352242901",
+      "time": 1765800000500,
+      "messaging": [
+        {
+          "sender": {
+            "id": "106540352242901"
+          },
+          "recipient": {
+            "id": "6781234567890123"
+          },
+          "timestamp": 1765800000000,
+          "message": {
+            "mid": "m_echo-outside-example",
+            "is_echo": true,
+            "text": "Typed in Business Suite"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -128,11 +128,17 @@ const EXPECTED: Record<string, Expectation> = {
     replyToExternalId: 'wamid.template-message',
     content: { type: 'button', text: 'Track my order', payload: 'TRACK_ORDER' },
   },
-  'message-order': { kind: 'message', content: { type: 'unsupported', originalType: 'order' } },
-  'message-system': { kind: 'message', content: { type: 'unsupported', originalType: 'system' } },
+  'message-order': {
+    kind: 'message',
+    content: { type: 'unsupported', originalType: 'order', channel: 'whatsapp' },
+  },
+  'message-system': {
+    kind: 'message',
+    content: { type: 'unsupported', originalType: 'system', channel: 'whatsapp' },
+  },
   'message-unsupported': {
     kind: 'message',
-    content: { type: 'unsupported', originalType: 'unsupported' },
+    content: { type: 'unsupported', originalType: 'unsupported', channel: 'whatsapp' },
   },
   'status-sent': {
     kind: 'status',

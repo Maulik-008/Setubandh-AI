@@ -33,6 +33,7 @@ export {
 } from './meta/pages';
 export { describeFacebookConnectError } from './meta/page-connect-errors';
 export { parseWhatsAppWebhook } from './whatsapp/parse';
+export { parseInstagramWebhook, parseMessengerWebhook } from './meta/messaging-parse';
 export {
   ChannelSendError,
   mapWhatsAppErrorCode,

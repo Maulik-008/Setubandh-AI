@@ -5,6 +5,7 @@ import {
   countsAsUnread,
   isMediaContent,
   messagePreview,
+  normalisedContentSchema,
   nextMessageStatus,
   type MessageStatus,
   type NormalisedContent,
@@ -35,7 +36,22 @@ describe('messagePreview (M1-18)', () => {
       'Yes',
     ],
     [{ type: 'button', text: 'Track order', payload: null }, 'Track order'],
-    [{ type: 'unsupported', originalType: 'order' }, 'Message type not supported, open WhatsApp'],
+    [
+      { type: 'unsupported', originalType: 'order', channel: 'whatsapp' },
+      'Message type not supported, open WhatsApp',
+    ],
+    [
+      { type: 'unsupported', originalType: 'location', channel: 'messenger' },
+      'Message type not supported, open Messenger',
+    ],
+    [
+      { type: 'story_reply', text: 'Is this in red?', storyUrl: null, storyId: null },
+      'Is this in red?',
+    ],
+    [{ type: 'story_reply', text: '', storyUrl: null, storyId: null }, 'Replied to your story'],
+    [{ type: 'story_mention', storyUrl: null }, 'Mentioned you in their story'],
+    [{ type: 'shared_post', url: null, title: 'Summer sale' }, 'Shared: Summer sale'],
+    [{ type: 'shared_post', url: null, title: null }, 'Shared a post'],
   ])('%j → %s', (content, expected) => {
     expect(messagePreview(content)).toBe(expected);
   });
@@ -103,5 +119,15 @@ describe('conversationListQuerySchema (M1-20)', () => {
       expect(conversationListQuerySchema.safeParse(input).success, JSON.stringify(input)).toBe(
         false,
       );
+  });
+});
+
+describe('unsupported content stored before M1-25', () => {
+  it('reads as WhatsApp when it has no channel', () => {
+    expect(normalisedContentSchema.parse({ type: 'unsupported', originalType: 'poll' })).toEqual({
+      type: 'unsupported',
+      originalType: 'poll',
+      channel: 'whatsapp',
+    });
   });
 });

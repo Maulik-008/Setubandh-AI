@@ -18,6 +18,16 @@ export const MESSAGE_PREVIEW_MAX = 120;
 /** Shown for message types the inbox cannot display (requirements Appendix A). */
 export const UNSUPPORTED_MESSAGE_TEXT = 'Message type not supported, open WhatsApp';
 
+const CHANNEL_APP = {
+  whatsapp: 'WhatsApp',
+  messenger: 'Messenger',
+  instagram: 'Instagram',
+} as const;
+
+/** "Message type not supported, open Messenger": names the app where the message can be seen. */
+export const unsupportedMessageText = (channel: keyof typeof CHANNEL_APP): string =>
+  `Message type not supported, open ${CHANNEL_APP[channel]}`;
+
 /**
  * The plain one-line text for the conversation list: the text or caption when there is one,
  * otherwise a short label. At most MESSAGE_PREVIEW_MAX characters, on one line.
@@ -54,8 +64,14 @@ function previewOf(c: NormalisedContent): string {
       return c.text;
     case 'system':
       return SYSTEM_EVENT_PREVIEW[c.event];
+    case 'story_reply':
+      return c.text || 'Replied to your story';
+    case 'story_mention':
+      return 'Mentioned you in their story';
+    case 'shared_post':
+      return c.title ? `Shared: ${c.title}` : 'Shared a post';
     case 'unsupported':
-      return UNSUPPORTED_MESSAGE_TEXT;
+      return unsupportedMessageText(c.channel);
   }
 }
 

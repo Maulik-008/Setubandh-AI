@@ -9,8 +9,8 @@ import {
   type NormalisedContent,
   type NormalisedEvent,
   type WaInboundMessage,
-  type z,
 } from '@setubandh/shared';
+import { zodReason } from '../meta/parse-reason';
 import { mapWhatsAppErrorCode } from './errors';
 
 // WhatsApp webhook → normalised events (M1-17; requirements §10.4, Appendix A). Pure: no
@@ -21,11 +21,7 @@ type EventOf<K extends NormalisedEvent['kind']> = Extract<NormalisedEvent, { kin
 
 const iso = (unixSeconds: string) => new Date(Number(unixSeconds) * 1000).toISOString();
 
-/** First line of a Zod failure, without the offending values (they may be customer data). */
-const reasonOf = (error: z.ZodError) => {
-  const issue = error.issues[0];
-  return issue ? `${issue.path.join('.') || '(root)'}: ${issue.code}` : 'invalid';
-};
+const reasonOf = zodReason;
 
 export function parseWhatsAppWebhook(payload: unknown): NormalisedEvent[] {
   const envelope = metaWebhookEnvelopeSchema.safeParse(payload);
@@ -182,6 +178,7 @@ function toMessageEvent(
 
 const unsupported = (originalType: string): NormalisedContent => ({
   type: 'unsupported',
+  channel: 'whatsapp',
   originalType,
 });
 

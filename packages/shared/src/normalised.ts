@@ -72,8 +72,33 @@ export const normalisedContentSchema = z.discriminatedUnion('type', [
     actorName: z.string().nullable(),
     assigneeName: z.string().nullable(),
   }),
-  /** Shown as "Message type not supported, open WhatsApp". */
-  z.object({ type: z.literal('unsupported'), originalType: z.string() }),
+  /**
+   * An Instagram reply to the business's story (M1-25). `storyUrl` is Meta's CDN link, which
+   * expires; it is shown as "View story" while it works.
+   */
+  z.object({
+    type: z.literal('story_reply'),
+    text: z.string(),
+    storyUrl: z.string().nullable(),
+    storyId: z.string().nullable(),
+  }),
+  /** The customer mentioned the business in their Instagram story (M1-25). */
+  z.object({ type: z.literal('story_mention'), storyUrl: z.string().nullable() }),
+  /** A post, reel or link the customer shared (Instagram share, Messenger fallback; M1-25). */
+  z.object({
+    type: z.literal('shared_post'),
+    url: z.string().nullable(),
+    title: z.string().nullable(),
+  }),
+  /**
+   * Shown as "Message type not supported, open WhatsApp" (or Messenger, Instagram). Rows stored
+   * before M1-25 have no channel: they are WhatsApp.
+   */
+  z.object({
+    type: z.literal('unsupported'),
+    originalType: z.string(),
+    channel: z.enum(['whatsapp', 'messenger', 'instagram']).default('whatsapp'),
+  }),
 ]);
 export type NormalisedContent = z.infer<typeof normalisedContentSchema>;
 export type NormalisedContentType = NormalisedContent['type'];
