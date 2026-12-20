@@ -1,8 +1,13 @@
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Item } from '@astryxdesign/core/Item';
-import type { ChannelType, ConversationListItem } from '@setubandh/shared';
-import { CATEGORY_CLASSES, LineIcon, type CategoryHue } from '@setubandh/ui';
+import { canSendFreeform, type ChannelType, type ConversationListItem } from '@setubandh/shared';
+import {
+  CATEGORY_BADGE_VARIANT,
+  CATEGORY_CLASSES,
+  LineIcon,
+  type CategoryHue,
+} from '@setubandh/ui';
 import { Camera, MessageCircle, MessagesSquare, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatActivity } from './format';
@@ -52,6 +57,10 @@ export function ConversationRow({ conversation: c, href, isSelected, now }: Prop
   const { t, i18n } = useTranslation();
   const unread = c.unreadCount > 0;
   const channelName = t(`inbox.channels.${c.channel.type}`);
+  // M1-22: only open conversations need the warning; a resolved one is not waiting for a reply.
+  const closed =
+    c.status !== 'resolved' &&
+    !canSendFreeform({ channelType: c.channel.type, windowExpiresAt: c.windowExpiresAt }, now);
   return (
     <Item
       href={href}
@@ -80,7 +89,8 @@ export function ConversationRow({ conversation: c, href, isSelected, now }: Prop
         <span className={unread ? 'font-medium text-primary' : 'text-secondary'}>
           <span className="sr-only">
             {channelName}, {c.channel.name}.{' '}
-            {unread ? t('inbox.row.unread', { count: c.unreadCount }) : ''}
+            {unread ? t('inbox.row.unread', { count: c.unreadCount }) : ''}{' '}
+            {closed ? t('inbox.row.windowClosedSr') : ''}
           </span>
           {c.lastMessagePreview ?? t('inbox.row.noMessages')}
           {c.assignee ? (
@@ -98,6 +108,9 @@ export function ConversationRow({ conversation: c, href, isSelected, now }: Prop
             {formatActivity(c.lastActivityAt, now, i18n.language)}
           </time>
           <span className="flex items-center gap-1.5" aria-hidden>
+            {closed ? (
+              <Badge variant={CATEGORY_BADGE_VARIANT.coral} label={t('inbox.row.windowClosed')} />
+            ) : null}
             {unread ? <Badge variant="info" label={String(c.unreadCount)} /> : null}
             {c.assignee ? <Avatar name={c.assignee.name} size="xsm" tooltip={false} /> : null}
           </span>

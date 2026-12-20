@@ -12,6 +12,8 @@ import { channelHue } from './ConversationRow';
 import { Can } from '../../../workspace/WorkspaceProvider';
 import { Composer } from './thread/Composer';
 import { Thread } from './thread/Thread';
+import { useWindow } from './thread/useWindow';
+import { WindowChip } from './thread/WindowChip';
 
 /**
  * The right-hand pane. Until a conversation is picked it says how to start; with one picked it
@@ -27,6 +29,11 @@ export function ConversationPane({
   const { t } = useTranslation();
   const query = useConversation(selectedId);
   const conversation = query.data;
+  const messagingWindow = useWindow(
+    conversation
+      ? { channelType: conversation.channel.type, windowExpiresAt: conversation.windowExpiresAt }
+      : null,
+  );
 
   if (!selectedId) {
     return (
@@ -78,6 +85,7 @@ export function ConversationPane({
                   variant={CATEGORY_BADGE_VARIANT[channelHue(conversation.channel.type)]}
                   label={t(`inbox.channels.${conversation.channel.type}`)}
                 />
+                {messagingWindow ? <WindowChip state={messagingWindow} /> : null}
                 {conversation.contact.phone ? (
                   <span className="font-mono text-xs text-secondary tabular-nums">
                     {conversation.contact.phone}
@@ -108,6 +116,8 @@ export function ConversationPane({
           conversationId={selectedId}
           contactName={conversation?.contact.name ?? t('inbox.pane.customer')}
           customerName={conversation?.contact.name ?? null}
+          channelType={conversation?.channel.type ?? null}
+          messagingWindow={messagingWindow}
         />
       </Can>
     </span>

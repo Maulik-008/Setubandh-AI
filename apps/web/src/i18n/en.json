@@ -6,7 +6,8 @@
   "common": {
     "loading": "Loading",
     "unexpectedError": "Something went wrong on our side. Please try again.",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "retry": "Try again"
   },
   "fields": {
     "email": "Email",
@@ -147,7 +148,9 @@
       "unread_one": "{{count}} unread message.",
       "unread_other": "{{count}} unread messages.",
       "assignedTo": "Assigned to {{name}}.",
-      "noMessages": "No messages yet"
+      "noMessages": "No messages yet",
+      "windowClosed": "Window closed",
+      "windowClosedSr": "The 24-hour reply window is closed."
     },
     "pane": {
       "label": "Conversation",
@@ -200,7 +203,8 @@
       },
       "tapped": "Tapped a quick reply",
       "retry": "Retry",
-      "retryFailed": "Could not send again: {{reason}}"
+      "retryFailed": "Could not send again: {{reason}}",
+      "template": "Template · {{name}}"
     },
     "composer": {
       "label": "Reply to {{name}}",
@@ -238,6 +242,35 @@
       "shared": "Shared",
       "personal": "Yours",
       "noMatch": "No saved reply matches. Add one in Settings, Saved replies."
+    },
+    "window": {
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours_one": "{{count}} h",
+      "hours_other": "{{count}} h",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "left": "{{amount}} left",
+      "closedAgo": "Window closed {{amount}} ago",
+      "notStarted": "Window not open",
+      "endsAt": "The 24-hour reply window ends {{at}}.",
+      "closedAt": "The 24-hour reply window closed {{at}}.",
+      "customerFirst": "The customer has to write first. Replies are allowed for 24 hours after their last message."
+    },
+    "templates": {
+      "closedFor": "Window closed {{amount}} ago. Send an approved template to restart the chat.",
+      "neverOpened": "The customer has not written yet. Send an approved template to start the chat.",
+      "choose": "Template",
+      "placeholder": "Choose an approved template",
+      "variable": "Value {{name}}",
+      "headerVariable": "Header value {{name}}",
+      "preview": "What the customer will read",
+      "send": "Send template",
+      "failed": "The template was not sent: {{reason}}",
+      "loadFailed": "The templates could not be loaded.",
+      "emptyTitle": "No approved templates",
+      "emptyDescription": "Create a template in WhatsApp Manager. Once Meta approves it, it appears here.",
+      "chooseFirst": "Choose a template first."
     }
   },
   "notFound": {

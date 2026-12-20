@@ -7,6 +7,7 @@ import {
   Contact,
   FileText,
   ImageOff,
+  LayoutTemplate,
   ListChecks,
   MapPin,
   MousePointerClick,
@@ -177,6 +178,17 @@ export function MessageContent({ message }: { message: ThreadMessage }) {
             <span className="font-mono text-xs text-secondary">{t('inbox.thread.tapped')}</span>
             <span className="font-medium">{content.text}</span>
           </span>
+        </span>
+      );
+    case 'template':
+      // M1-22: what the customer read, labelled so the team knows it was a template.
+      return (
+        <span className="flex flex-col gap-1">
+          <span className="flex items-center gap-1.5 font-mono text-xs text-secondary">
+            <LineIcon icon={LayoutTemplate} />
+            {t('inbox.thread.template', { name: content.name })}
+          </span>
+          <span className="whitespace-pre-wrap break-words">{content.text}</span>
         </span>
       );
     case 'unsupported':

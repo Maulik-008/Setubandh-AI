@@ -9,6 +9,7 @@ import {
 } from '@astryxdesign/core/Chat';
 import { Popover } from '@astryxdesign/core/Popover';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { createStaticSource, TypeaheadItem } from '@astryxdesign/core/Typeahead';
 import {
@@ -16,8 +17,11 @@ import {
   MESSAGE_CAPTION_MAX,
   MESSAGE_TEXT_MAX,
   NOTE_BODY_MAX,
+  channelHasTemplates,
   fillSavedReply,
+  type ChannelType,
   type SavedReply,
+  type WindowState,
 } from '@setubandh/shared';
 import { CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
 import { FileText, NotebookPen, Paperclip, Reply, Smile } from 'lucide-react';
@@ -28,6 +32,8 @@ import { uploadAttachment, useCreateNote, useSendMessage } from '../../../../api
 import { useSavedReplies } from '../../../../api/savedReplies';
 import { useMembers } from '../../../../api/settings';
 import { useSession } from '../../../../auth/SessionProvider';
+import { TemplateComposer } from './TemplateComposer';
+import { windowSpan } from './useWindow';
 
 type Mode = 'reply' | 'note';
 
@@ -36,6 +42,8 @@ const FRAME: Record<Mode, string> = {
   reply: 'block border-t border-border px-4 py-3 sm:px-6',
   note: 'block border-t border-border bg-tint-amber px-4 py-3 sm:px-6',
 };
+/** The reply frame when the window is closed: a column for the switch and the template picker. */
+const CLOSED_FRAME = 'flex flex-col gap-3 border-t border-border px-4 py-3 sm:px-6';
 
 /** A short, common set: the full picker is the phone's own emoji keyboard. */
 const EMOJI = [
@@ -95,12 +103,18 @@ export function Composer({
   conversationId,
   contactName,
   customerName,
+  channelType,
+  messagingWindow,
 }: {
   conversationId: string;
   /** For the input's label: the customer's name, or a generic word when there is none. */
   contactName: string;
   /** The customer's real name, if known, for `{{contact.first_name}}`. */
   customerName: string | null;
+  /** Null until the conversation has loaded. */
+  channelType: ChannelType | null;
+  /** The 24-hour window (M1-22); null until the conversation has loaded. */
+  messagingWindow: WindowState | null;
 }) {
   const { t } = useTranslation();
   const send = useSendMessage(conversationId);
@@ -272,6 +286,50 @@ export function Composer({
       ? { type: 'warning' as const, message: t('inbox.composer.tooLong', { max }) }
       : undefined;
 
+  const modeSwitch = (
+    <SegmentedControl
+      size="sm"
+      label={t('inbox.composer.mode')}
+      value={mode}
+      onChange={(value) => {
+        setMode(value as Mode);
+        setError(null);
+        input.current?.focus();
+      }}
+    >
+      <SegmentedControlItem
+        value="reply"
+        label={t('inbox.composer.reply')}
+        icon={<LineIcon icon={Reply} />}
+      />
+      <SegmentedControlItem
+        value="note"
+        label={t('inbox.composer.note')}
+        icon={<LineIcon icon={NotebookPen} />}
+      />
+    </SegmentedControl>
+  );
+
+  // M1-22: outside the 24-hour window a reply can only be a WhatsApp template; notes still work.
+  if (!isNote && messagingWindow && !messagingWindow.open && channelType) {
+    const span = messagingWindow.msLeft === null ? null : windowSpan(messagingWindow.msLeft);
+    return (
+      <span className={CLOSED_FRAME}>
+        <span className="flex items-center gap-2">{modeSwitch}</span>
+        {channelHasTemplates(channelType) ? (
+          <TemplateComposer
+            conversationId={conversationId}
+            closedFor={span ? t(`inbox.window.${span.unit}`, { count: span.count }) : null}
+          />
+        ) : (
+          <span data-testid="window-closed-notice">
+            <Text type="supporting">{t('inbox.window.customerFirst')}</Text>
+          </span>
+        )}
+      </span>
+    );
+  }
+
   return (
     <span className={FRAME[mode]}>
       <input
@@ -319,27 +377,7 @@ export function Composer({
         }
         headerActions={
           <>
-            <SegmentedControl
-              size="sm"
-              label={t('inbox.composer.mode')}
-              value={mode}
-              onChange={(value) => {
-                setMode(value as Mode);
-                setError(null);
-                input.current?.focus();
-              }}
-            >
-              <SegmentedControlItem
-                value="reply"
-                label={t('inbox.composer.reply')}
-                icon={<LineIcon icon={Reply} />}
-              />
-              <SegmentedControlItem
-                value="note"
-                label={t('inbox.composer.note')}
-                icon={<LineIcon icon={NotebookPen} />}
-              />
-            </SegmentedControl>
+            {modeSwitch}
             {isNote ? null : (
               <Button
                 size="sm"

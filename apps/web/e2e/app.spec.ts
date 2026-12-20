@@ -85,6 +85,49 @@ for (const colorScheme of COLOR_SCHEMES) {
       await expectAccessible();
     });
 
+    test('AC: the closed-window template composer is axe clean (M1-22)', async ({
+      page,
+      expectAccessible,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
+      await mockSignedInApi(page);
+      const closedId = '01900000-0000-7000-8000-00000000c009';
+      await page.route(`**/v1/conversations/${closedId}`, (route) =>
+        route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            id: closedId,
+            status: 'open',
+            channel: {
+              id: '01900000-0000-7000-8000-0000000000e1',
+              type: 'whatsapp',
+              name: 'Kesari Threads',
+            },
+            contact: {
+              id: '01900000-0000-7000-8000-00000000d009',
+              name: 'Kavya Rao',
+              phone: '+919812300000',
+            },
+            assignee: null,
+            lastMessagePreview: 'I will order later',
+            lastActivityAt: new Date(Date.now() - 27 * 3_600_000).toISOString(),
+            unreadCount: 0,
+            windowExpiresAt: new Date(Date.now() - 3.2 * 3_600_000).toISOString(),
+          }),
+        }),
+      );
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`/inbox/${closedId}`);
+      await expect(page.getByText('Window closed 3 h ago').first()).toBeVisible();
+      await page.getByRole('combobox', { name: 'Template' }).click();
+      await page.getByRole('option', { name: /order_update/ }).click();
+      await page.getByRole('textbox', { name: /^Value 1/ }).fill('Kavya');
+      await expect(page.getByTestId('template-preview')).toHaveText(
+        'Hi Kavya, your order {{2}} is on its way.',
+      );
+      await expectAccessible();
+    });
+
     test('key screens match their baselines', async ({ page }) => {
       await mockSignedInApi(page);
       await page.goto('/');

@@ -26,6 +26,8 @@ const CONVERSATION: ConversationListItem = {
   lastMessagePreview: 'Thanks',
   lastActivityAt: '2026-12-19T09:00:00.000Z',
   unreadCount: 0,
+  // M1-22: the window is open unless a test closes it.
+  windowExpiresAt: new Date(Date.now() + 20 * 3_600_000).toISOString(),
 };
 // A 1×1 PNG, so <img> loads without a network.
 const PIXEL =
@@ -849,5 +851,237 @@ describe('saved replies in the composer (M1-21)', () => {
     await userEvent.click(box);
     await userEvent.keyboard('/than');
     expect(screen.queryByRole('option', { name: /\/thanks/ })).toBeNull();
+  });
+});
+
+// M1-22: the 24-hour window and templates. ------------------------------------------------------
+
+const TEMPLATE_ORDER = {
+  id: id(0x7a1),
+  name: 'order_update',
+  language: 'en',
+  category: 'UTILITY',
+  status: 'APPROVED' as const,
+  text: 'Hi {{1}}, your order {{2}} is on its way.',
+  placeholders: [
+    { part: 'body' as const, key: '1' },
+    { part: 'body' as const, key: '2' },
+  ],
+  components: [{ type: 'BODY', text: 'Hi {{1}}, your order {{2}} is on its way.' }],
+  unsendableReason: null,
+};
+const TEMPLATE_MEDIA = {
+  ...TEMPLATE_ORDER,
+  id: id(0x7a3),
+  name: 'new_arrivals',
+  text: 'New arrivals are in!',
+  placeholders: [],
+  components: [
+    { type: 'HEADER', format: 'IMAGE' },
+    { type: 'BODY', text: 'New arrivals are in!' },
+  ],
+  unsendableReason:
+    'This template needs a file, code or link for each send, so it cannot be sent from the inbox yet.',
+};
+const hoursFromNow = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+
+/** The conversation as the header reads it; `set` changes what the next fetch returns. */
+function mockWindow(
+  windowExpiresAt: string | null,
+  type: ConversationListItem['channel']['type'] = 'whatsapp',
+) {
+  let current: ConversationListItem = {
+    ...CONVERSATION,
+    channel: { ...CONVERSATION.channel, type },
+    windowExpiresAt,
+  };
+  worker.use(
+    http.get(`/v1/conversations/${CONVERSATION_ID}`, () => HttpResponse.json(current)),
+    http.get('/v1/conversations', () => HttpResponse.json({ data: [current], nextCursor: null })),
+  );
+  return {
+    set: (next: string | null) => {
+      current = { ...current, windowExpiresAt: next };
+    },
+  };
+}
+
+function mockTemplates(data: unknown[] = [TEMPLATE_ORDER, TEMPLATE_MEDIA]) {
+  const sends: Record<string, unknown>[] = [];
+  worker.use(
+    http.get(`/v1/conversations/${CONVERSATION_ID}/templates`, () => HttpResponse.json({ data })),
+    http.post(`/v1/conversations/${CONVERSATION_ID}/messages`, async ({ request }) => {
+      const body = (await request.json()) as {
+        template?: { id: string; variables: string[] };
+      };
+      sends.push(body);
+      const variables = body.template?.variables ?? [];
+      return HttpResponse.json(
+        message(
+          {
+            type: 'template',
+            name: 'order_update',
+            language: 'en',
+            text: `Hi ${variables[0]}, your order ${variables[1]} is on its way.`,
+            variables,
+          },
+          {
+            direction: 'out',
+            senderType: 'agent',
+            sender: { membershipId: id(0xf2), name: 'Owner' },
+            status: 'queued',
+            sentAt: new Date().toISOString(),
+          },
+        ),
+        { status: 201 },
+      );
+    }),
+  );
+  return sends;
+}
+
+const header = async () =>
+  (await screen.findByRole('heading', { level: 2, name: 'Meera Iyer' })).closest('span')!
+    .parentElement!;
+
+describe('the 24-hour window and templates (M1-22)', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+    mockSession(true);
+    mockWorkspaces();
+  });
+
+  it('shows the time left in the header, amber under two hours, coral once closed', async () => {
+    mockThread(everyType());
+    const conversation = mockWindow(hoursFromNow(20.5));
+    const first = renderApp(`/inbox/${CONVERSATION_ID}`);
+    const chip = await screen.findByTestId('window-chip');
+    expect(chip).toHaveTextContent('20 h left');
+    expect(chip.textContent).toContain('The 24-hour reply window ends');
+    first.unmount();
+
+    conversation.set(hoursFromNow(0.76));
+    const second = renderApp(`/inbox/${CONVERSATION_ID}`);
+    await waitFor(async () =>
+      expect(await screen.findByTestId('window-chip')).toHaveTextContent('45 min left'),
+    );
+    second.unmount();
+
+    conversation.set(hoursFromNow(-3.2));
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await waitFor(async () =>
+      expect(await screen.findByTestId('window-chip')).toHaveTextContent('Window closed 3 h ago'),
+    );
+    expect(await header()).toBeTruthy();
+  });
+
+  it('AC: outside the window there is no reply box; a template with variables sends and shows as "Template"', async () => {
+    mockThread(everyType());
+    mockWindow(hoursFromNow(-3.2));
+    const sends = mockTemplates();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    expect(
+      await screen.findByText(
+        'Window closed 3 h ago. Send an approved template to restart the chat.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Reply to Meera Iyer' })).toBeNull();
+
+    // Sending before choosing says what is missing (the button is never disabled).
+    await userEvent.click(await screen.findByRole('button', { name: 'Send template' }));
+    expect(await screen.findByText('Choose a template first.')).toBeVisible();
+    await userEvent.click(await findVisibleByRole('combobox', 'Template'));
+    const media = await screen.findByRole('option', { name: /new_arrivals/ });
+    expect(media).toHaveAttribute('aria-disabled', 'true');
+    expect(media.textContent).toContain('cannot be sent from the inbox yet');
+    await userEvent.click(screen.getByRole('option', { name: /order_update/ }));
+
+    const preview = await screen.findByTestId('template-preview');
+    expect(preview).toHaveTextContent('Hi {{1}}, your order {{2}} is on its way.');
+    // Empty values are refused before anything is sent.
+    await userEvent.click(screen.getByRole('button', { name: 'Send template' }));
+    await waitFor(() => {
+      for (const name of [/^Value 1/, /^Value 2/])
+        expect(screen.getByRole('textbox', { name })).toHaveAttribute('aria-invalid', 'true');
+    });
+    expect(screen.getAllByText('Fill in this value.').length).toBeGreaterThan(0);
+    expect(sends).toHaveLength(0);
+
+    await userEvent.fill(screen.getByRole('textbox', { name: /^Value 1/ }), 'Meera');
+    await userEvent.fill(screen.getByRole('textbox', { name: /^Value 2/ }), 'A-104');
+    await waitFor(() =>
+      expect(preview).toHaveTextContent('Hi Meera, your order A-104 is on its way.'),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send template' }));
+    await waitFor(() => expect(sends).toHaveLength(1));
+    expect(sends[0]).toEqual({
+      template: { id: TEMPLATE_ORDER.id, variables: ['Meera', 'A-104'] },
+    });
+
+    const view = within(await thread());
+    const sent = await view.findByText('Hi Meera, your order A-104 is on its way.');
+    expect(sent).toBeVisible();
+    expect((await items()).at(-1)).toHaveTextContent('Template · order_update');
+  });
+
+  it('still lets the team write a private note outside the window', async () => {
+    mockThread(everyType());
+    mockWindow(hoursFromNow(-30));
+    mockTemplates();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await screen.findByTestId('template-composer');
+    await noteMode();
+    expect(await noteBox()).toBeVisible();
+    expect(screen.queryByTestId('template-composer')).toBeNull();
+  });
+
+  it('explains that the customer has to write first on a closed Instagram conversation', async () => {
+    mockThread(everyType());
+    mockWindow(hoursFromNow(-5), 'instagram');
+    mockTemplates();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    expect(await screen.findByTestId('window-closed-notice')).toHaveTextContent(
+      'The customer has to write first. Replies are allowed for 24 hours after their last message.',
+    );
+    expect(screen.queryByTestId('template-composer')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Reply to Meera Iyer' })).toBeNull();
+  });
+
+  it('shows how to get templates when none is approved', async () => {
+    mockThread(everyType());
+    mockWindow(hoursFromNow(-5));
+    mockTemplates([]);
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    expect(await screen.findByText('No approved templates')).toBeVisible();
+    expect(screen.getAllByText(/Create a template in WhatsApp Manager/)[0]).toBeVisible();
+  });
+
+  it('AC (live): a customer reply reopens the window and the reply box comes back', async () => {
+    mockThread(everyType());
+    const conversation = mockWindow(hoursFromNow(-2));
+    mockTemplates();
+    const { realtime } = renderApp(`/inbox/${CONVERSATION_ID}`);
+    await screen.findByTestId('template-composer');
+    realtime.serverConnects();
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
+    conversation.set(hoursFromNow(24));
+    realtime.push('message.created', {
+      workspaceId: WS_A,
+      conversationId: CONVERSATION_ID,
+      messageId: id(0x9999),
+    });
+    expect(await replyBox()).toBeVisible();
+    expect(screen.queryByTestId('template-composer')).toBeNull();
+    expect(await screen.findByTestId('window-chip')).toHaveTextContent('24 h left');
+  });
+
+  it('switches to templates the moment the window ends, without a reload', async () => {
+    mockThread(everyType());
+    mockWindow(new Date(Date.now() + 1500).toISOString());
+    mockTemplates();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    expect(await replyBox()).toBeVisible();
+    expect(await screen.findByTestId('template-composer', {}, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Reply to Meera Iyer' })).toBeNull();
   });
 });

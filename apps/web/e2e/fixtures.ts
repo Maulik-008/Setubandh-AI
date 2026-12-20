@@ -53,6 +53,50 @@ const INBOX_ROWS = [
   unreadCount: r.unread,
 }));
 
+/** M1-22: the closed-window picker: one with variables, one plain, one it cannot send. */
+export const TEMPLATES = [
+  {
+    id: '01900000-0000-7000-8000-0000000007a1',
+    name: 'order_update',
+    language: 'en',
+    category: 'UTILITY',
+    status: 'APPROVED',
+    text: 'Hi {{1}}, your order {{2}} is on its way.',
+    placeholders: [
+      { part: 'body', key: '1' },
+      { part: 'body', key: '2' },
+    ],
+    components: [{ type: 'BODY', text: 'Hi {{1}}, your order {{2}} is on its way.' }],
+    unsendableReason: null,
+  },
+  {
+    id: '01900000-0000-7000-8000-0000000007a2',
+    name: 'hello_world',
+    language: 'en_US',
+    category: 'UTILITY',
+    status: 'APPROVED',
+    text: 'Hello! Thanks for reaching out. How can we help?',
+    placeholders: [],
+    components: [{ type: 'BODY', text: 'Hello! Thanks for reaching out. How can we help?' }],
+    unsendableReason: null,
+  },
+  {
+    id: '01900000-0000-7000-8000-0000000007a3',
+    name: 'new_arrivals',
+    language: 'en',
+    category: 'MARKETING',
+    status: 'APPROVED',
+    text: 'New arrivals are in!',
+    placeholders: [],
+    components: [
+      { type: 'HEADER', format: 'IMAGE' },
+      { type: 'BODY', text: 'New arrivals are in!' },
+    ],
+    unsendableReason:
+      'This template needs a file, code or link for each send, so it cannot be sent from the inbox yet.',
+  },
+];
+
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const INBOX_THREAD = [
   {
@@ -156,6 +200,8 @@ export async function mockSignedInApi(
   const conversations = INBOX_ROWS.map((row, n) => ({
     ...row,
     lastActivityAt: new Date(Date.now() - n * 3_600_000).toISOString(),
+    // M1-22: open, closing soon (amber), and closed ("Window closed" in the list).
+    windowExpiresAt: new Date(Date.now() + [20, 1, -3][n]! * 3_600_000).toISOString(),
   }));
   await page.route('**/v1/conversations?*', (route) =>
     route.fulfill(json({ data: conversations, nextCursor: null })),
@@ -167,6 +213,9 @@ export async function mockSignedInApi(
   await page.route('**/v1/conversations/*', (route) => route.fulfill(json(conversations[0])));
   await page.route('**/v1/conversations/*/messages*', (route) =>
     route.fulfill(json({ data: INBOX_THREAD.toReversed(), nextCursor: null })),
+  );
+  await page.route('**/v1/conversations/*/templates', (route) =>
+    route.fulfill(json({ data: TEMPLATES })),
   );
   await page.route('**/v1/canned-responses', (route) =>
     route.fulfill(json({ data: SAVED_REPLIES })),

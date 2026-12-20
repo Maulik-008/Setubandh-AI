@@ -49,6 +49,8 @@ function conversation(
     lastMessagePreview: `Message ${n}`,
     lastActivityAt: new Date(Date.UTC(2026, 11, 19, 9, 0) - n * 60_000).toISOString(),
     unreadCount: 0,
+    // M1-22: an open window, so rows carry no "Window closed" chip unless a test asks for one.
+    windowExpiresAt: new Date(Date.now() + 20 * 3_600_000).toISOString(),
     ...overrides,
   };
 }

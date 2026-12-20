@@ -599,9 +599,9 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-22 24-hour window and templates
 **Build:** shared `canSendFreeform(conversation)` in `packages/channels`; header countdown; WhatsApp closed-window template picker with variable inputs and preview; template sync on connect and on `message_template_status_update`; Instagram / Messenger closed-window state.
 **Acceptance:**
-- [ ] Free text is impossible outside the window (UI and API both enforce; API returns `CONVERSATION_WINDOW_CLOSED`).
-- [ ] A template with variables sends and appears in the thread labelled “Template”.
-- [ ] A customer reply reopens the window and the composer returns.
+- [x] Free text is impossible outside the window (UI and API both enforce; API returns `CONVERSATION_WINDOW_CLOSED`).
+- [x] A template with variables sends and appears in the thread labelled “Template”.
+- [x] A customer reply reopens the window and the composer returns.
 
 #### M1-23 Assignment, status, presence
 **Build:** assign / unassign, resolve / reopen, “assign to me when I reply”, system events, viewing / typing presence, availability (online / away).

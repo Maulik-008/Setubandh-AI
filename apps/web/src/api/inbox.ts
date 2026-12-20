@@ -5,6 +5,7 @@ import type {
   ConversationListResponse,
   ConversationView,
   CreateNoteRequest,
+  InboxTemplateListResponse,
   MessageListResponse,
   Note,
   NoteListResponse,
@@ -175,6 +176,8 @@ function upsertThreadMessage(
 export interface SendInput {
   text?: string;
   fileId?: string;
+  /** An approved WhatsApp template and its values, in the order the template lists them (M1-22). */
+  template?: { id: string; variables: string[] };
   /** One key per message the agent means to send; reused when the same send is tried again. */
   idempotencyKey: string;
 }
@@ -200,6 +203,26 @@ export function useSendMessage(conversationId: string) {
         queryKey: [...inboxKeys.conversations(workspaceId), 'list'],
       });
     },
+    onError: (error) => {
+      // The window closed before the page noticed: reload the header so the composer switches.
+      if (error instanceof ApiError && error.code === 'CONVERSATION_WINDOW_CLOSED') {
+        void queryClient.invalidateQueries({
+          queryKey: [...inboxKeys.conversations(workspaceId), 'one', conversationId],
+        });
+      }
+    },
+  });
+}
+
+/** Approved WhatsApp templates the closed-window composer offers (M1-22). */
+export function useTemplates(conversationId: string, enabled: boolean) {
+  const { active } = useWorkspace();
+  return useQuery({
+    queryKey: [active?.id ?? '', 'templates', conversationId],
+    queryFn: async () =>
+      (await api<InboxTemplateListResponse>(`/v1/conversations/${conversationId}/templates`)).data,
+    enabled: !!active && enabled,
+    staleTime: 60_000,
   });
 }
 

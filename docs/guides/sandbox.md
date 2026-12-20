@@ -27,6 +27,7 @@ The app talks to it through the same config it uses for Meta: `META_GRAPH_BASE_U
 - **Simulator** (http://localhost:4100). You play the customer. You can send text, an image, a voice note, a document, a location, a reaction (to the business's last reply, or else to the last message) or an unsupported type. Each one reaches `POST /webhooks/meta` as a webhook signed with the sandbox app secret.
 - **Business replies.** Sends from the app appear in the simulator. Sandbox reports `sent` and then `delivered`. **Customer reads replies** reports `read`.
 - **Failures.** You can make the next send fail with 131047 (window closed), 131026, 131048, 131056 or 190 (token expired). You can also change the number's quality (sends `phone_number_quality_update`), or **redeliver** the last message with the same id (to test duplicate webhooks).
+- **Template review** (M1-22). `POST http://localhost:4100/api/template-status` with `{"name":"festive_offer","status":"APPROVED"}` (or `REJECTED`, `PAUSED`) sends a `message_template_status_update` webhook for each connected WhatsApp account; the worker updates the template and then syncs the full list.
 - **Media.** Inbound media is served the way Meta serves it: `GET /{media-id}` returns a URL, and that URL needs the access token.
 
 ## Safety
@@ -41,6 +42,7 @@ With the sandbox running, drive it with Playwright (`playwright-cli` skill, or a
 - Sign in, open Settings › Channels, click Connect WhatsApp, then "Connect number" in the popup. The number card shows its name, quality and limit.
 - Send a message in the simulator. A `webhook_events` row appears with the workspace's `tenant_id`.
 - (M1-18) Send text, an image, a voice note and a document, then **Redeliver last message**. The worker stores one contact, one open conversation and one message each (the redelivery adds nothing). Each attachment turns `ready` within seconds, and `GET /v1/attachments/:id` returns a signed URL that plays or shows the file. A reaction updates the conversation preview ("Reacted 👍") without adding to the unread count.
+- (M1-22) Set a conversation's `window_expires_at` in the past: the thread shows "Window closed", the reply box gives way to the template picker, and a template with variables reaches the simulator. A customer message brings the reply box back.
 
 The inbox screens arrive with M1-20 and M1-21. Until then, check the results in the database: `docker exec setubandh-sandbox-postgres-1 psql -U orbit_admin -d setubandh` (sandbox-only credentials).
 
