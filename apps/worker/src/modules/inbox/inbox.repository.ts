@@ -89,7 +89,7 @@ export class InboxRepository {
 
     const contactId = await this.findOrCreateContact(tx, tenantId, channelId, event);
     const sentAt = new Date(event.timestamp);
-    const conversationId = await this.findOrCreateConversation(
+    const { id: conversationId, threadAt } = await this.findOrCreateConversation(
       tx,
       tenantId,
       channelId,
@@ -109,7 +109,7 @@ export class InboxRepository {
       content: event.content,
       externalId: event.externalId,
       replyToExternalId: event.replyToExternalId,
-      sentAt,
+      sentAt: threadAt,
       createdAt,
     });
 
@@ -137,9 +137,9 @@ export class InboxRepository {
       .update(conversations)
       .set({
         lastInboundAt: sql`GREATEST(COALESCE(${conversations.lastInboundAt}, ${sentAt}), ${sentAt})`,
-        lastActivityAt: sql`GREATEST(${conversations.lastActivityAt}, ${sentAt})`,
+        lastActivityAt: sql`GREATEST(${conversations.lastActivityAt}, ${threadAt})`,
         windowExpiresAt: sql`GREATEST(COALESCE(${conversations.windowExpiresAt}, ${windowEnd}), ${windowEnd})`,
-        lastMessagePreview: sql`CASE WHEN ${sentAt} >= ${conversations.lastActivityAt}
+        lastMessagePreview: sql`CASE WHEN ${threadAt} >= ${conversations.lastActivityAt}
           THEN ${messagePreview(event.content)} ELSE ${conversations.lastMessagePreview} END`,
         unreadCount: sql`${conversations.unreadCount} + ${countsAsUnread(event.content) ? 1 : 0}`,
         updatedAt: sql`now()`,
@@ -251,6 +251,11 @@ export class InboxRepository {
    * The contact's unresolved conversation on this channel; else the latest resolved one, reopened
    * (M1-23: a new customer message reopens it, with a system event, keeping its assignee); else a
    * new one. A reaction lands in the resolved conversation without reopening it.
+   *
+   * `threadAt` is where the message sits in the thread. Meta's timestamps are whole seconds, so a
+   * message that arrives just after a resolve can carry an earlier time; a reopening message is
+   * then placed just after the resolve so the thread reads "resolved, reopened, message". The
+   * 24-hour window still uses Meta's time.
    */
   private async findOrCreateConversation(
     tx: TenantTx,
@@ -259,7 +264,7 @@ export class InboxRepository {
     contactId: string,
     sentAt: Date,
     reopens: boolean,
-  ): Promise<string> {
+  ): Promise<{ id: string; threadAt: Date }> {
     const [open] = await tx
       .select({ id: conversations.id })
       .from(conversations)
@@ -271,10 +276,10 @@ export class InboxRepository {
         ),
       )
       .limit(1);
-    if (open) return open.id;
+    if (open) return { id: open.id, threadAt: sentAt };
 
     const [resolved] = await tx
-      .select({ id: conversations.id })
+      .select({ id: conversations.id, resolvedAt: conversations.resolvedAt })
       .from(conversations)
       .where(and(eq(conversations.channelId, channelId), eq(conversations.contactId, contactId)))
       .orderBy(desc(conversations.lastActivityAt), desc(conversations.id))
@@ -286,7 +291,9 @@ export class InboxRepository {
           .set({ status: 'open', resolvedAt: null, updatedAt: sql`now()` })
           .where(eq(conversations.id, resolved.id));
         // Just before the message, so the thread reads "Reopened", then what the customer wrote.
-        const at = new Date(sentAt.getTime() - 1);
+        const resolvedAt = resolved.resolvedAt?.getTime() ?? 0;
+        const threadAt = new Date(Math.max(sentAt.getTime(), resolvedAt + 2));
+        const at = new Date(threadAt.getTime() - 1);
         await tx.insert(messages).values({
           id: uuidv7(),
           tenantId,
@@ -300,8 +307,9 @@ export class InboxRepository {
           sentAt: at,
           createdAt: new Date(),
         });
+        return { id: resolved.id, threadAt };
       }
-      return resolved.id;
+      return { id: resolved.id, threadAt: sentAt };
     }
 
     const id = uuidv7();
@@ -313,6 +321,6 @@ export class InboxRepository {
       source: 'dm',
       lastActivityAt: sentAt,
     });
-    return id;
+    return { id, threadAt: sentAt };
   }
 }

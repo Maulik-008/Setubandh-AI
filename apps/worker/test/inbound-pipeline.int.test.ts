@@ -297,6 +297,48 @@ describe('inbound pipeline (M1-18)', () => {
     expect(identity!.profile.name).toBe('Riya S');
   });
 
+  it('a reopening message whose Meta time is before the resolve still reads after it (M1-23)', async () => {
+    // Meta's timestamps are whole seconds: a message received just after a resolve can carry an
+    // earlier time. The thread must still read "resolved, reopened, message".
+    const customer = newCustomer();
+    const firstAt = nextAt();
+    await run(text(customer, 'Order 1', firstAt));
+    const [conversation] = await conversationsOf(customer.waId);
+    const resolvedAt = new Date(firstAt + 30_500);
+    await q(`UPDATE conversations SET status = 'resolved', resolved_at = $2 WHERE id = $1`, [
+      conversation!.id,
+      resolvedAt,
+    ]);
+    await q(
+      `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type,
+         content, sent_at)
+       SELECT $1, tenant_id, id, channel_id, 'out', 'system', 'system', $2, $3 FROM conversations
+       WHERE id = $4`,
+      [
+        uuidv7(),
+        { type: 'system', event: 'resolved', actorName: 'Asha', assigneeName: null },
+        resolvedAt,
+        conversation!.id,
+      ],
+    );
+    const wrote = firstAt + 30_000;
+    await run(text(customer, 'Order 2', wrote));
+
+    const thread = await messagesOf(conversation!.id);
+    expect(
+      thread.map((m) =>
+        m.type === 'system' ? (m.content as { event: string }).event : m.content.text,
+      ),
+    ).toEqual(['Order 1', 'resolved', 'reopened', 'Order 2']);
+    // The 24-hour window still runs from Meta's time.
+    const [row] = await q<{ window_expires_at: Date; last_inbound_at: Date }>(
+      `SELECT window_expires_at, last_inbound_at FROM conversations WHERE id = $1`,
+      [conversation!.id],
+    );
+    expect(row!.last_inbound_at.getTime()).toBe(wrote);
+    expect(row!.window_expires_at.getTime()).toBe(wrote + 24 * 60 * 60 * 1000);
+  });
+
   it('a reaction on a resolved conversation lands there without reopening it (M1-23)', async () => {
     const customer = newCustomer();
     await run(text(customer, 'Thanks!'));
