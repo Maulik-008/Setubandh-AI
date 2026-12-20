@@ -26,6 +26,8 @@ for (const colorScheme of COLOR_SCHEMES) {
       expectAccessible,
     }, testInfo) => {
       test.skip(testInfo.project.name !== 'chromium-desktop', 'viewport sweep runs once');
+      // 8 screens at 2 widths, each loaded and scanned: more than the default 30 s on CI runners.
+      test.setTimeout(120_000);
       await mockSignedInApi(page);
       for (const width of [375, 1280]) {
         await page.setViewportSize({ width, height: 900 });

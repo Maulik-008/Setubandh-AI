@@ -132,6 +132,9 @@ describe('password reset, breached passwords, /me, auth rate limit (FR-AUTH-04, 
   it('rate-limits auth endpoints per IP (requirements §14.3)', async () => {
     const sameIp = ip();
     const codes: number[] = [];
+    // The limit uses fixed one-minute windows: start well inside one, so all 31 requests share it.
+    const intoMinute = t.clock.now().getTime() % 60_000;
+    if (intoMinute > 55_000) t.clock.advance(60_000 - intoMinute + 100);
     for (let i = 0; i < 31; i++) {
       const res = await t.app.inject({
         method: 'POST',

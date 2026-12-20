@@ -256,8 +256,13 @@ describe('inbox list (M1-20)', () => {
     ]);
     expect((await renderedRows()).length).toBeLessThan(40);
     // The screen reader still hears the position in the whole list.
-    const last = (await renderedRows()).at(-1)!;
-    expect(Number(last.getAttribute('aria-posinset'))).toBeGreaterThan(300);
+    // (Wait for the last page asked for to render: the request can land before its rows do.)
+    await waitFor(async () => {
+      nav.scrollTop = nav.scrollHeight;
+      nav.dispatchEvent(new Event('scroll'));
+      const last = (await renderedRows()).at(-1)!;
+      expect(Number(last.getAttribute('aria-posinset'))).toBeGreaterThan(300);
+    });
   });
 
   it('realtime: a new message refreshes the list', async () => {
