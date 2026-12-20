@@ -640,8 +640,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-28 Home
 **Build:** `metrics.home` 5-minute rollup; `GET /home/summary`; Home screen per Section 4.3 including empty state and checklist.
 **Acceptance:**
-- [ ] Tiles match raw counts in tests.
-- [ ] Checklist items tick themselves as the actions happen.
+- [x] Tiles match raw counts in tests.
+- [x] Checklist items tick themselves as the actions happen.
 
 #### M1-29 Notifications
 **Build:** notification centre, sound, Web Push (VAPID), preferences, events per Section 4.5, email for channel problems.

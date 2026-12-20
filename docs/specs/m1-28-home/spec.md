@@ -1,6 +1,6 @@
 # M1-28: Home
 
-Status: in progress
+Status: built
 
 References:
 - plan §4.3 "Home", §5 (worker job `metrics.home`, 5-minute rollup; API `GET /home/summary`), §9 ticket M1-28
@@ -26,7 +26,7 @@ In:
   - send your first reply from Orbit
 - **Four numbers** for today, in the workspace time zone, from a rollup the worker refreshes every 5 minutes (`metrics.home`). The page shows when they were computed.
 - **Waiting for a reply**: open conversations the viewer may see (M1-20 visibility) whose last message is from the customer, oldest wait first. A wait pill turns amber after 15 minutes and coral after 60. Only the oldest 10 are listed, with the total count.
-- **Channels**: one health card per channel that is not disconnected. It reuses the Settings card without its actions.
+- **Channels**: one health card per channel that is not disconnected. It reuses the Settings card without its actions. A link to Settings › Channels appears when one needs attention.
 - **Empty state** when there is no active channel: an icon, "Connect your first channel", an ink **Connect WhatsApp** button and a secondary "Connect Facebook or Instagram". Both go to Settings › Channels, which owns the connect flows (the SDK load, the verified-email gate and the beta limits). Members without `channels.manage` are told to ask an Owner or Admin.
 - The numbers, the waiting list and the checklist refresh live: the Home query sits under the conversations key that realtime events already invalidate. It also refetches when Home is opened again.
 
@@ -125,3 +125,23 @@ Also: `isolation` (no path ids; `home_metrics` in the RLS suite).
 ## Not verifiable here
 
 Nothing depends on Meta.
+
+## Test evidence
+
+- Worker integration (`apps/worker/test/home-metrics.int.test.ts`, 5 tests): the rollup matches hand counts in a workspace on India time. That includes a first message at 23:30 UTC that is already today, a reopened conversation, replies by an agent, by `outside` and by the system, and an unanswered and an 8-day-old conversation. The same instant is still yesterday in Los Angeles. A later run rewrites the row. The fan-out queues one job per live workspace once per 5-minute bucket and none for a suspended one. The job refuses bad data.
+- Database isolation suite: `home_metrics` has RLS, FORCE, the policy, the index and a seed row.
+- API integration (`apps/api/test/home.int.test.ts`, 4 tests):
+  - each checklist item turns true after its action; a disconnected channel no longer counts, a reply sent outside Orbit does not tick the reply step, and an Agent gets no checklist
+  - the waiting list order and waiting-since: a failed reply and a system event leave the customer waiting, an answer from Meta's inbox does not, and an Agent sees only visible conversations
+  - the rollup row is returned
+  - 401 without a session and 403 in another workspace
+- Browser (`apps/web/src/pages/app/home.browser.test.tsx`, 11 tests):
+  - tiles and the "numbers appear" state; waiting order, pills, links and empty state; "See all" past 10
+  - the checklist refetches on a realtime event and ticks; it is hidden when complete; the verification link resend
+  - channel cards without actions plus "Fix in Settings"; the first-channel state; retry after a failed load
+- Unit: `formatDuration`, 8 cases.
+- e2e: Home with every section is axe clean at 375 and 1440 in light and dark. The screen sweep (axe, no sideways scrolling) still passes.
+- Sandbox, 5,000 open conversations: the rollup ran on the 5-minute schedule (4,256 open, 3,410 unassigned, median under a minute). The waiting query took 2.3 s with per-row subqueries and 6 ms after the rewrite to one aggregate pass. Screenshots checked: light and dark at 1440, a phone at 375 (two tile columns), and an Agent (no checklist).
+- The Home screenshot baselines were removed. CI's refresh-screenshots run makes new ones from its own browsers (docs/testing.md).
+
+Follow-up if a workspace grows large: the waiting list reads the messages of every open conversation. A `waiting_since` column on conversations would make it constant-time.
