@@ -1,6 +1,6 @@
 # M1-26: Channel health
 
-Status: in progress
+Status: built (real-Meta check pending, see "Not verifiable here")
 
 References:
 - plan §4.2 "Channel health", §4.5 (channel needs attention: in-app and email for Owners and Admins), §6.3 (`DELETE /channels/:id`, `GET /channels/:id/health`), §6.4 (`channel.health`)
@@ -26,7 +26,7 @@ In:
   - a `channel.health` realtime event goes to the workspace
 
   The message itself stays `failed` with its plain reason and the Retry action (M1-21).
-- **Daily check.** A repeatable `channels.health` job runs once a day and queues one `channel.check` per channel that is not disconnected. Each check:
+- **Daily check.** A repeatable `platform.channels-health` job runs once a day and queues one `platform.channel-check` per channel that is not disconnected. Each check:
   - calls Meta's `debug_token` with the app token (`{app-id}|{app-secret}`) for the channel's token, stores `token_expires_at`, and records the check time in `token_checked_at`
   - flips the channel the same way when the token is invalid, or lacks a messaging permission
   - for WhatsApp, also reads the number's details and stores quality rating and messaging tier (a failure with an auth error flips the channel too)
@@ -95,7 +95,9 @@ Out:
   - 10 and 200 (permissions) are `permission_missing`
   - WhatsApp 131031 and 368 are `account_restricted`
 
-### Worker (`modules/channels`)
+### Worker (`modules/platform`)
+
+The health logic lives in the worker's platform module: the fan-out reads `channel_routes` across workspaces, which only platform-scope modules may do. Outbound imports `PlatformModule` to call `flag`.
 
 - `ChannelHealthService.flag(tenantId, channelId, reason)` runs in one transaction:
   - update the row only where `status = 'connected'`, returning the row
@@ -104,7 +106,7 @@ Out:
 
   After the commit it publishes `notification.created` per member and `channel.health`, and queues one email per Owner and Admin on the `email` queue (no message text, rule 7).
 - `outbound.processor` calls `flag` when a `ChannelSendError` has `channelState: 'needs_attention'`.
-- `channels-health.processor`: `channels.health` lists the channels that are not disconnected across workspaces through `channel_routes` (platform scope, ids only), then queues `channel.check` with job id `check-{channelId}-{date}`. `channel.check` loads the channel with `withTenant`.
+- `platform.processor`: `platform.channels-health` lists the channels that are not disconnected across workspaces through `channel_routes` (platform scope, ids only), then queues `platform.channel-check` with job id `check-{channelId}-{date}` (3 attempts, exponential backoff). The check loads the channel with `withTenant`.
 - The repeatable job is registered at worker start, every day at 03:17 UTC.
 - The `meta.event` processors set `last_webhook_at` when the stored value is null or more than a minute old.
 
@@ -134,6 +136,18 @@ Also:
 - isolation: the new path ids are added to the cross-tenant fixtures
 - the email template unit test
 - the sandbox flow, with screenshots checked in light, dark and at 375 px
+
+## Test evidence
+
+- Worker integration 58/58 (`apps/worker/test/channel-health.int.test.ts`, 11 tests: send flip, notify once, Agents not told, daily check valid and invalid, WhatsApp quality and tier, `last_webhook_at`, fan-out job ids).
+- API integration 221/221, including 6 channel-health tests in `channels.int.test.ts`, 3 in `facebook-connect.int.test.ts`, and both new paths in the cross-tenant fixtures.
+- Web browser 118/118 (card states, Reconnect, Disconnect dialog, thread notice); `realtime/bind.test.ts` covers `channel.health`; e2e `channels.spec.ts` axe clean in light and dark at 375 and 1280; `pnpm ui:audit` 0 findings.
+- Meta sandbox 19/19 (`debug_token`, revoke, unsubscribe).
+- Sandbox run, screenshots checked in light, dark and at 375 px:
+  - **Revoke token** then a Messenger reply: the message fails with its reason, Messenger goes `needs_attention`/`token_invalid`, the Owner gets one notification and one email (Mailpit), and an audit row `channel.needs_attention` is written. A queued daily check flips Instagram the same way.
+  - Reconnect from the card: the picker preselects both channels with "Reconnects the existing channel". After Connect the channel ids are unchanged, two `channel.reconnected` audits are written, and a reply is Delivered.
+  - Disconnect Instagram: the dialog focuses Cancel, the routes are deleted, the Page subscription is kept because Messenger still uses it, and the thread shows the notice in place of the composer.
+- The sandbox run found that `bg-background` is not a theme utility, so the mobile nav strip, inbox panes and bubbles were transparent. They now use `bg-body`.
 
 ## Not verifiable here
 

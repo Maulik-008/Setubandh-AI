@@ -627,8 +627,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-26 Channel health
 **Build:** daily `channels.health` job (token debug, number status, quality, limit); auth-error flip to `needs_attention`; notifications; Reconnect flow; Disconnect with webhook unsubscribe.
 **Acceptance:**
-- [ ] Revoking the Page token in Meta flips the channel and notifies Owners and Admins within one failed send or the next daily check.
-- [ ] Reconnect restores `connected` without losing history.
+- [ ] Revoking the Page token in Meta flips the channel and notifies Owners and Admins within one failed send or the next daily check. *(Built and verified against the fake Meta's revoke; the real-Meta run waits for the Meta app, see `docs/specs/m1-26-channel-health/spec.md`.)*
+- [x] Reconnect restores `connected` without losing history.
 
 ### Week 7: Home, contacts, notifications, admin, legal
 
