@@ -63,6 +63,10 @@ export interface StoredMessage {
   messageId: string;
   conversationId: string;
   attachmentId: string | null;
+  /** The customer wrote it (not an echo of the business's own message): it notifies (M1-29). */
+  fromCustomer: boolean;
+  /** It created the conversation or reopened a resolved one (M1-29 `new_conversation`). */
+  opened: boolean;
 }
 
 export type MessageOutcome =
@@ -176,7 +180,11 @@ export class InboxRepository {
 
     const contactId = await this.findOrCreateContact(tx, tenantId, channel, event.from, profile);
     const sentAt = new Date(event.timestamp);
-    const { id: conversationId, threadAt } = await this.findOrCreateConversation(
+    const {
+      id: conversationId,
+      threadAt,
+      opened,
+    } = await this.findOrCreateConversation(
       tx,
       tenantId,
       channelId,
@@ -224,7 +232,14 @@ export class InboxRepository {
       })
       .where(eq(conversations.id, conversationId));
 
-    return { result: 'stored', messageId, conversationId, attachmentId };
+    return {
+      result: 'stored',
+      messageId,
+      conversationId,
+      attachmentId,
+      fromCustomer: true,
+      opened,
+    };
   }
 
   async applyStatus(
@@ -353,7 +368,14 @@ export class InboxRepository {
         updatedAt: sql`now()`,
       })
       .where(eq(conversations.id, conversation.id));
-    return { result: 'stored', messageId, conversationId: conversation.id, attachmentId };
+    return {
+      result: 'stored',
+      messageId,
+      conversationId: conversation.id,
+      attachmentId,
+      fromCustomer: false,
+      opened: false,
+    };
   }
 
   /**
@@ -518,7 +540,7 @@ export class InboxRepository {
     contactId: string,
     sentAt: Date,
     reopens: boolean,
-  ): Promise<{ id: string; threadAt: Date }> {
+  ): Promise<{ id: string; threadAt: Date; opened: boolean }> {
     const [open] = await tx
       .select({ id: conversations.id })
       .from(conversations)
@@ -530,7 +552,7 @@ export class InboxRepository {
         ),
       )
       .limit(1);
-    if (open) return { id: open.id, threadAt: sentAt };
+    if (open) return { id: open.id, threadAt: sentAt, opened: false };
 
     const [resolved] = await tx
       .select({ id: conversations.id, resolvedAt: conversations.resolvedAt })
@@ -561,9 +583,9 @@ export class InboxRepository {
           sentAt: at,
           createdAt: new Date(),
         });
-        return { id: resolved.id, threadAt };
+        return { id: resolved.id, threadAt, opened: true };
       }
-      return { id: resolved.id, threadAt: sentAt };
+      return { id: resolved.id, threadAt: sentAt, opened: false };
     }
 
     const id = uuidv7();
@@ -575,6 +597,6 @@ export class InboxRepository {
       source: 'dm',
       lastActivityAt: sentAt,
     });
-    return { id, threadAt: sentAt };
+    return { id, threadAt: sentAt, opened: true };
   }
 }

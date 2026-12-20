@@ -24,6 +24,9 @@ import {
   MEDIA_DOWNLOAD_JOB,
   MEDIA_QUEUE,
   META_EVENT_JOB,
+  NOTIFICATIONS_INBOUND_JOB,
+  NOTIFICATIONS_QUEUE,
+  type NotificationsInboundJob,
   META_QUEUE,
   metaEventJobSchema,
   type MediaDownloadJob,
@@ -96,6 +99,7 @@ export class MetaEventProcessor extends WorkerHost {
     private readonly events: AppEvents,
     @InjectQueue(MEDIA_QUEUE) private readonly mediaQueue: Queue,
     @InjectQueue(CHANNELS_QUEUE) private readonly channelsQueue: Queue,
+    @InjectQueue(NOTIFICATIONS_QUEUE) private readonly notificationsQueue: Queue,
     private readonly profiles: MessagingProfiles,
     @Inject(ENV) private readonly env: AppEnv,
   ) {
@@ -436,6 +440,31 @@ export class MetaEventProcessor extends WorkerHost {
         conversationId: message.conversationId,
         messageId: message.messageId,
       });
+      // Who hears about it (M1-29). The job id is the message id: a redelivered event, or a retry
+      // of this job after the commit, notifies once.
+      if (message.fromCustomer) {
+        const notify: NotificationsInboundJob = {
+          tenantId,
+          conversationId: message.conversationId,
+          messageId: message.messageId,
+          opened: message.opened,
+        };
+        try {
+          await this.notificationsQueue.add(NOTIFICATIONS_INBOUND_JOB, notify, {
+            jobId: `inbound-${message.messageId}`,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 1_000 },
+            removeOnComplete: { age: 3600 },
+            removeOnFail: { age: 86_400 },
+          });
+        } catch (error) {
+          // The message is stored and shown live; a lost notification is logged, not retried.
+          this.logger.warn(
+            { tenantId, messageId: message.messageId, err: (error as Error).message },
+            'Could not queue inbound notifications',
+          );
+        }
+      }
     }
   }
 }
