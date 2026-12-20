@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { bindRealtime, type RealtimeSocket } from './bind';
+import { PresenceStore } from './presence';
 
 /** The parts of a Socket.IO client the binding uses, driven by hand. */
 class FakeSocket extends EventEmitter {
@@ -11,8 +12,10 @@ class FakeSocket extends EventEmitter {
   timeout() {
     return this;
   }
-  emitWithAck(_event: string, body: { workspaceId: string }) {
-    this.joins.push(body.workspaceId);
+  rooms: string[] = [];
+  emitWithAck(event: string, body: { workspaceId?: string; conversationId?: string }) {
+    if (event === 'workspace:join') this.joins.push(body.workspaceId!);
+    else this.rooms.push(`${event} ${body.conversationId}`);
     return Promise.resolve({ ok: true });
   }
   connect() {
@@ -29,14 +32,16 @@ const setup = (workspace: { id: string | null } = { id: 'ws-a' }) => {
   const queryClient = new QueryClient();
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
   const refresh = vi.fn(() => Promise.resolve(true));
+  const presence = new PresenceStore();
   const binding = bindRealtime(socket as unknown as RealtimeSocket, {
     queryClient,
     workspace: () => workspace.id,
     refresh,
     retryDelayMs: 0,
+    presence,
   });
   const keys = () => invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-  return { socket, binding, refresh, keys, workspace };
+  return { socket, binding, refresh, keys, workspace, presence };
 };
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -139,5 +144,101 @@ describe('bindRealtime (M1-19)', () => {
     await tick();
     expect(refresh).not.toHaveBeenCalled();
     expect(keys()).toEqual([]);
+  });
+});
+
+describe('conversation rooms and presence (M1-23)', () => {
+  it('joins the open thread after the workspace, switches rooms, and joins again after a reconnect', async () => {
+    const { socket, binding } = setup();
+    binding.openConversation('c-1'); // not connected yet: nothing sent
+    expect(socket.rooms).toEqual([]);
+    socket.serverConnects();
+    await tick();
+    expect(socket.joins).toEqual(['ws-a']);
+    expect(socket.rooms).toEqual(['conversation.open c-1']);
+    binding.openConversation('c-2');
+    expect(socket.rooms.slice(1)).toEqual(['conversation.close c-1', 'conversation.open c-2']);
+    socket.connected = false;
+    socket.emit('disconnect', 'transport close');
+    socket.serverConnects();
+    await tick();
+    expect(socket.rooms.at(-1)).toBe('conversation.open c-2');
+    binding.closeConversation('c-1'); // not the open one: ignored
+    binding.closeConversation('c-2');
+    expect(socket.rooms.at(-1)).toBe('conversation.close c-2');
+  });
+
+  it('sends typing only for the open thread while connected', () => {
+    const { socket, binding } = setup();
+    const sent = vi.spyOn(socket, 'emit');
+    socket.serverConnects();
+    binding.openConversation('c-1');
+    binding.typing('c-1');
+    binding.typing('c-9');
+    expect(sent.mock.calls.filter(([e]) => e === 'conversation.typing')).toEqual([
+      ['conversation.typing', { conversationId: 'c-1' }],
+    ]);
+  });
+
+  it('feeds presence events of the active workspace into the store, and clears it on disconnect', () => {
+    const { socket, binding, presence } = setup();
+    socket.serverConnects();
+    binding.openConversation('c-1');
+    socket.emit('presence.viewers', {
+      workspaceId: 'ws-a',
+      conversationId: 'c-1',
+      viewers: [{ membershipId: 'm-2', name: 'Riya' }],
+    });
+    socket.emit('presence.viewers', {
+      workspaceId: 'ws-other',
+      conversationId: 'c-1',
+      viewers: [],
+    });
+    expect(presence.snapshot('c-1').viewing).toEqual([{ membershipId: 'm-2', name: 'Riya' }]);
+    socket.connected = false;
+    socket.emit('disconnect', 'transport close');
+    expect(presence.snapshot('c-1')).toEqual({ viewing: [], typing: [] });
+  });
+});
+
+describe('PresenceStore (M1-23)', () => {
+  it('shows typing for 6 seconds after the last signal, and a typist is not also listed as viewing', () => {
+    vi.useFakeTimers();
+    try {
+      let now = 1_000;
+      const store = new PresenceStore(() => now);
+      const changes = vi.fn();
+      store.subscribe(changes);
+      store.onViewers({
+        workspaceId: 'w',
+        conversationId: 'c',
+        viewers: [
+          { membershipId: 'a', name: 'Asha' },
+          { membershipId: 'r', name: 'Riya' },
+        ],
+      });
+      store.onTyping({ workspaceId: 'w', conversationId: 'c', membershipId: 'r', name: 'Riya' });
+      expect(store.snapshot('c')).toEqual({
+        viewing: [{ membershipId: 'a', name: 'Asha' }],
+        typing: [{ membershipId: 'r', name: 'Riya' }],
+      });
+      const same = store.snapshot('c');
+      expect(store.snapshot('c')).toBe(same); // stable for useSyncExternalStore
+      now += 6_100;
+      vi.advanceTimersByTime(6_100);
+      expect(store.snapshot('c').typing).toEqual([]);
+      expect(store.snapshot('c').viewing.map((v) => v.name)).toEqual(['Asha', 'Riya']);
+      expect(changes).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops showing someone typing once they leave the thread', () => {
+    const store = new PresenceStore();
+    store.onTyping({ workspaceId: 'w', conversationId: 'c', membershipId: 'r', name: 'Riya' });
+    store.onViewers({ workspaceId: 'w', conversationId: 'c', viewers: [] });
+    expect(store.snapshot('c')).toEqual({ viewing: [], typing: [] });
+    store.dispose();
   });
 });

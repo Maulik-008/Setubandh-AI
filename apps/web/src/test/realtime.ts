@@ -7,6 +7,10 @@ type Listener = (...args: unknown[]) => void;
 export class FakeRealtimeSocket {
   connected = false;
   joins: string[] = [];
+  /** conversation.open / conversation.close calls, in order (M1-23). */
+  rooms: { event: string; conversationId: string }[] = [];
+  /** conversation.typing signals sent (M1-23). */
+  typing: string[] = [];
   disconnected = false;
   private listeners = new Map<string, Set<Listener>>();
 
@@ -22,9 +26,14 @@ export class FakeRealtimeSocket {
   timeout() {
     return this;
   }
-  emitWithAck(_event: string, body: { workspaceId: string }) {
-    this.joins.push(body.workspaceId);
+  emitWithAck(event: string, body: { workspaceId?: string; conversationId?: string }) {
+    if (event === 'workspace:join') this.joins.push(body.workspaceId!);
+    else this.rooms.push({ event, conversationId: body.conversationId! });
     return Promise.resolve({ ok: true });
+  }
+  emit(event: string, body: { conversationId: string }) {
+    if (event === 'conversation.typing') this.typing.push(body.conversationId);
+    return this;
   }
   connect() {
     return this;

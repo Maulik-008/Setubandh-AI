@@ -1,6 +1,7 @@
 import type { ClientToServerEvents, RealtimeAck, ServerToClientEvents } from '@setubandh/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import type { Socket } from 'socket.io-client';
+import type { PresenceStore } from './presence';
 
 export type RealtimeSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -23,6 +24,8 @@ interface BindOptions {
   refresh: () => Promise<boolean>;
   /** Delay before retrying after a refused handshake; tests pass 0. */
   retryDelayMs?: number;
+  /** Who else is in the open thread (M1-23). */
+  presence?: PresenceStore;
 }
 
 /**
@@ -50,6 +53,15 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
       .catch(() => null);
   };
 
+  const closeRoom = (conversationId: string) => {
+    options.presence?.clear(conversationId);
+    if (!socket.connected) return;
+    void socket
+      .timeout(10_000)
+      .emitWithAck('conversation.close', { conversationId })
+      .catch(() => null);
+  };
+
   const reauthenticate = () => {
     if (stopped || retryTimer) return;
     retryTimer = setTimeout(() => {
@@ -60,8 +72,18 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
     }, retryDelayMs);
   };
 
+  // The thread on screen (M1-23): its room carries presence; joined again after a reconnect.
+  let openId: string | null = null;
+  const openRoom = () => {
+    if (!openId || !socket.connected) return;
+    void socket
+      .timeout(10_000)
+      .emitWithAck('conversation.open', { conversationId: openId })
+      .catch(() => null);
+  };
+
   const onConnect = () => {
-    void join();
+    void join().then(openRoom);
     if (connectedBefore) {
       const id = workspace();
       if (id) void queryClient.invalidateQueries({ queryKey: [id] });
@@ -73,6 +95,7 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
     if (error.message === 'UNAUTHENTICATED') reauthenticate();
   };
   const onDisconnect = (reason: string) => {
+    if (openId) options.presence?.clear(openId);
     // The server closes the socket when the access token expires; Socket.IO does not retry that.
     if (reason === 'io server disconnect') reauthenticate();
   };
@@ -103,9 +126,34 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
     });
   };
   socket.on('note.created', onNote);
+  const onViewers: ServerToClientEvents['presence.viewers'] = (event) => {
+    if (event.workspaceId === workspace()) options.presence?.onViewers(event);
+  };
+  const onTyping: ServerToClientEvents['presence.typing'] = (event) => {
+    if (event.workspaceId === workspace()) options.presence?.onTyping(event);
+  };
+  socket.on('presence.viewers', onViewers);
+  socket.on('presence.typing', onTyping);
 
   return {
     join,
+    /** A thread is on screen: join its room (one at a time per tab). */
+    openConversation: (conversationId: string) => {
+      if (openId && openId !== conversationId) closeRoom(openId);
+      openId = conversationId;
+      openRoom();
+    },
+    closeConversation: (conversationId: string) => {
+      if (openId !== conversationId) return;
+      openId = null;
+      closeRoom(conversationId);
+    },
+    /** Fire and forget; the caller throttles (PRESENCE_TYPING_THROTTLE_MS). */
+    typing: (conversationId: string) => {
+      if (socket.connected && openId === conversationId) {
+        socket.emit('conversation.typing', { conversationId });
+      }
+    },
     unbind: () => {
       stopped = true;
       clearTimeout(retryTimer);
@@ -116,6 +164,8 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
       socket.off('conversation.updated', onInboxEvent);
       socket.off('message.status', onStatus);
       socket.off('note.created', onNote);
+      socket.off('presence.viewers', onViewers);
+      socket.off('presence.typing', onTyping);
     },
   };
 }
