@@ -15,11 +15,12 @@ import { FormError } from '../../components/FormError';
 import { TextField } from '../../components/TextField';
 import { usePageTitle } from '../../components/usePageTitle';
 import { SettingsSection } from './SettingsSection';
+import { NotificationsSection } from './NotificationsSection';
 import { TwoFactorSection } from './TwoFactorSection';
 
 const profileSchema = z.object({ name: z.string().trim().min(1).max(120) });
 
-/** My profile (FR-AUTH-11) and two-step sign-in (FR-AUTH-05). */
+/** My profile (FR-AUTH-11), two-step sign-in (FR-AUTH-05) and notifications (M1-29). */
 export function ProfileSettingsPage() {
   const { t } = useTranslation();
   usePageTitle(t('settings.tabs.profile'));
@@ -46,6 +47,7 @@ export function ProfileSettingsPage() {
     <Stack gap={6}>
       <ProfileForm me={me.data} />
       <TwoFactorSection enabled={me.data.twoFactorEnabled} />
+      <NotificationsSection />
     </Stack>
   );
 }

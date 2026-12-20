@@ -118,6 +118,23 @@ export const AGENT_PERMISSIONS = [
   'saved_replies.manage_own',
 ] as const;
 
+/** The owner's default notification matrix (M1-29); tests copy and change it. */
+export const ownerPreferences = (
+  publicKey: string | null = null,
+): {
+  preferences: { event: string; channels: Record<string, boolean> }[];
+  push: { publicKey: string | null };
+} => ({
+  preferences: [
+    { event: 'new_conversation', channels: { inApp: true, sound: true, push: false } },
+    { event: 'assigned_message', channels: { inApp: true, sound: true, push: false } },
+    { event: 'assigned', channels: { inApp: true, push: false } },
+    { event: 'mention', channels: { inApp: true, push: false } },
+    { event: 'channel_needs_attention', channels: { inApp: true, push: false, email: true } },
+  ],
+  push: { publicKey },
+});
+
 export interface WorkspaceMockLog {
   /** X-Workspace-Id of every GET /v1/workspace. */
   workspaceHeaders: (string | null)[];
@@ -146,6 +163,11 @@ export function mockWorkspaces(
     http.get('/v1/home/summary', () =>
       HttpResponse.json({ metrics: null, waiting: { total: 0, items: [] }, checklist: null }),
     ),
+    // Notifications (M1-29): nothing yet, defaults for an owner; notification tests override.
+    http.get('/v1/notifications', () =>
+      HttpResponse.json({ items: [], unreadCount: 0, nextCursor: null }),
+    ),
+    http.get('/v1/me/notification-preferences', () => HttpResponse.json(ownerPreferences())),
     http.put('/v1/me/last-workspace', async ({ request }) => {
       log.lastWorkspacePuts.push(await request.json());
       return new HttpResponse(null, { status: 204 });

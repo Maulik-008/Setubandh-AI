@@ -681,5 +681,68 @@
       "turnedOff": "Two-step sign-in is off.",
       "wrongPassword": "That password is not correct."
     }
+  },
+  "notifications": {
+    "aCustomer": "A customer",
+    "aTeammate": "A teammate",
+    "aChannel": "A channel",
+    "bellUnread_one": "Notifications, {{count}} unread",
+    "bellUnread_other": "Notifications, {{count}} unread",
+    "markAllRead": "Mark all as read",
+    "loadFailed": "We could not load your notifications",
+    "unreadWhen": "Unread · {{when}}",
+    "text": {
+      "newConversation": "New conversation from {{contact}}",
+      "newConversationOn": "New conversation from {{contact}} on {{channel}}",
+      "assignedMessage": "{{contact}} sent a new message",
+      "assigned": "{{actor}} assigned you {{contact}}",
+      "mention": "{{author}} mentioned you in a note",
+      "channel": "{{channel}} needs attention. Reconnect it in Settings."
+    },
+    "events": {
+      "new_conversation": {
+        "title": "New conversations",
+        "lead": "A customer starts a conversation, or comes back to a resolved one, and nobody is assigned."
+      },
+      "assigned_message": {
+        "title": "Messages in my conversations",
+        "lead": "A customer writes in a conversation assigned to you."
+      },
+      "assigned": {
+        "title": "Assigned to me",
+        "lead": "A teammate assigns a conversation to you."
+      },
+      "mention": {
+        "title": "Mentions",
+        "lead": "A teammate mentions you in a private note."
+      },
+      "channel_needs_attention": {
+        "title": "Channel problems",
+        "lead": "A channel stops working and needs to be reconnected."
+      }
+    },
+    "channels": {
+      "inApp": "In app",
+      "sound": "Sound",
+      "push": "Browser push",
+      "email": "Email"
+    },
+    "settings": {
+      "title": "Notifications",
+      "lead": "Choose what reaches you in this workspace, and how. Changes save at once.",
+      "saveFailed": "We could not save that change. Try again.",
+      "soundNeedsInApp": "The sound plays with the in-app notification. Turn In app on first."
+    },
+    "push": {
+      "title": "Browser push on this device",
+      "unsupported": "This browser cannot show push notifications. Try a recent Chrome, Edge, Firefox or Safari.",
+      "unavailable": "Browser push is not set up on this server yet.",
+      "blocked": "Notifications are blocked for this site. Allow them in your browser's site settings, then reload this page.",
+      "off": "Off. Turn it on to get notifications when this tab is in the background or closed.",
+      "on": "On for this browser.",
+      "turnOn": "Turn on browser push",
+      "turnOff": "Turn off on this device",
+      "failed": "We could not change browser push on this device. Try again."
+    }
   }
 }
