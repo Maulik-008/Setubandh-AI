@@ -92,7 +92,7 @@ Admins are created with a script (below).
 - `GET /admin/webhook-events/:id` adds the payload. It is shown to the admin and never logged (rule 7).
 - `POST /admin/webhook-events/replay` with `{ ids: [...] (1..100) }` or `{ from, to, tenantId? }`, plus a `reason`:
   - A range takes at most 500 events, or answers 422 with the count.
-  - Each event is queued again as `meta.event` with `replay: true` and a fresh job id (`replay:<eventId>:<time>`).
+  - Each event is queued again as `meta.event` with `replay: true` and a fresh job id (`replay-<eventId>-<time>`; BullMQ refuses `:` in job ids).
   - It writes one audit entry with the ids and the reason.
 - Worker:
   - With `replay: true`, the processor runs even if the event was processed before.

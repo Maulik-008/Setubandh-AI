@@ -2,3 +2,4 @@
 export { PlatformAdminModule } from './platform-admin.module';
 export { createPlatformAdmin, type CreatedAdmin } from './admin-create';
 export { adminTotp } from './admin-totp';
+export { ADMIN_REPLAY_QUEUE, BullAdminReplayQueue, type AdminReplayQueue } from './replay.queue';
