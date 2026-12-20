@@ -55,6 +55,14 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
   }),
   'GET /v1/conversations/:id/notes': (a) => ({ params: { id: a.conversationId } }),
   'GET /v1/conversations/:id/templates': (a) => ({ params: { id: a.conversationId } }),
+  'PATCH /v1/conversations/:id': (a) => ({
+    params: { id: a.conversationId },
+    body: { status: 'resolved' },
+  }),
+  'POST /v1/conversations/:id/assign': (a) => ({
+    params: { id: a.conversationId },
+    body: { membershipId: null },
+  }),
   'POST /v1/conversations/:id/notes': (a) => ({
     params: { id: a.conversationId },
     body: { body: 'Note from B' },

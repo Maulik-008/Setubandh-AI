@@ -35,6 +35,7 @@ export class TenancyRepository {
         role: memberships.role,
         availability: memberships.availability,
         agentsSeeAllConversations: tenants.agentsSeeAllConversations,
+        assignOnReply: tenants.assignOnReply,
       })
       .from(memberships)
       .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
@@ -94,7 +95,9 @@ export class TenancyRepository {
 
   async updateTenant(
     tenantId: string,
-    changes: Partial<Pick<TenantInsert, 'name' | 'timezone' | 'agentsSeeAllConversations'>>,
+    changes: Partial<
+      Pick<TenantInsert, 'name' | 'timezone' | 'agentsSeeAllConversations' | 'assignOnReply'>
+    >,
   ) {
     if (Object.keys(changes).length === 0) return this.findTenant(tenantId);
     const [row] = await this.db.platform
@@ -116,6 +119,7 @@ export class TenancyRepository {
         email: users.email,
         role: memberships.role,
         joinedAt: memberships.createdAt,
+        availability: memberships.availability,
       })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))

@@ -61,6 +61,17 @@ export const normalisedContentSchema = z.discriminatedUnion('type', [
     text: z.string(),
     variables: z.array(z.string()),
   }),
+  /**
+   * A system event in the thread (M1-23): assignment and status changes. Names are kept as they
+   * were, so the thread reads the same after a member is renamed or removed. `actorName` null on
+   * `reopened` means a new customer message reopened it.
+   */
+  z.object({
+    type: z.literal('system'),
+    event: z.enum(['assigned', 'unassigned', 'resolved', 'reopened']),
+    actorName: z.string().nullable(),
+    assigneeName: z.string().nullable(),
+  }),
   /** Shown as "Message type not supported, open WhatsApp". */
   z.object({ type: z.literal('unsupported'), originalType: z.string() }),
 ]);

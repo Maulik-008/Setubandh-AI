@@ -138,6 +138,8 @@ describe('messages: replying (M1-21)', () => {
       [id],
     );
     channel = await seedChannel(t.db.adminUrl, id, 'Boutique');
+    // These tests are about sending; "assign on reply" (M1-23) has its own describe below.
+    await q(`UPDATE tenants SET assign_on_reply = false WHERE id = $1`, [id]);
 
     subscriber = new Redis(inject('valkeyUrl'));
     await subscriber.subscribe(APP_EVENTS_CHANNEL);
@@ -562,6 +564,108 @@ describe('messages: replying (M1-21)', () => {
       expect(
         new Date(row.json<{ windowExpiresAt: string }>().windowExpiresAt).getTime(),
       ).toBeLessThan(Date.now());
+    });
+  });
+
+  describe('assign to me when I reply (M1-23)', () => {
+    const setting = (on: boolean) =>
+      q(`UPDATE tenants SET assign_on_reply = $2 WHERE id = $1`, [ws.id, on]);
+    const ownerMembership = async () =>
+      (
+        await q<{ id: string }>(
+          `SELECT m.id FROM memberships m WHERE m.tenant_id = $1 AND m.role = 'owner'`,
+          [ws.id],
+        )
+      )[0]!.id;
+    const state = async (conversationId: string) => ({
+      assignee: (
+        await q<{ assignee_membership_id: string | null }>(
+          `SELECT assignee_membership_id FROM conversations WHERE id = $1`,
+          [conversationId],
+        )
+      )[0]!.assignee_membership_id,
+      events: (
+        await q<{ content: { event: string; actorName: string } }>(
+          `SELECT content FROM messages WHERE conversation_id = $1 AND sender_type = 'system'`,
+          [conversationId],
+        )
+      ).map((r) => r.content),
+    });
+
+    it('AC: the first reply to an unassigned conversation assigns it to the replier, with a system event before the reply', async () => {
+      await setting(true);
+      try {
+        const conversationId = await newConversation();
+        const res = await send(conversationId, { text: 'Let me check.' });
+        expect(res.statusCode, res.body).toBe(201);
+        expect(await state(conversationId)).toEqual({
+          assignee: await ownerMembership(),
+          events: [
+            { type: 'system', event: 'assigned', actorName: 'Owner', assigneeName: 'Owner' },
+          ],
+        });
+        const thread = (
+          await call('GET', `/v1/conversations/${conversationId}/messages`, ws.owner, {
+            workspaceId: ws.id,
+          })
+        ).json<{ data: ThreadMessage[] }>().data;
+        // Newest first: the reply, then the system event, then the customer.
+        expect(thread.map((m) => m.senderType)).toEqual(['agent', 'system', 'contact']);
+        await expect
+          .poll(() =>
+            published.find(
+              (e) => e.conversationId === conversationId && e.type === 'conversation.changed',
+            ),
+          )
+          .toEqual({
+            type: 'conversation.changed',
+            tenantId: ws.id,
+            conversationId,
+            previousAssigneeMembershipId: null,
+          });
+        // A second reply assigns nothing more.
+        await send(conversationId, { text: 'It is in stock.' });
+        expect((await state(conversationId)).events).toHaveLength(1);
+      } finally {
+        await setting(false);
+      }
+    });
+
+    it('never takes a conversation from a teammate, and does nothing when the setting is off', async () => {
+      await setting(true);
+      let owned: string;
+      try {
+        const agentMembership = (
+          await q<{ id: string }>(
+            `SELECT m.id FROM memberships m JOIN users u ON u.id = m.user_id
+             WHERE m.tenant_id = $1 AND u.name = 'Agent Asha'`,
+            [ws.id],
+          )
+        )[0]!.id;
+        owned = await newConversation(agentMembership);
+        expect((await send(owned, { text: 'Owner here.' })).statusCode).toBe(201);
+        expect(await state(owned)).toEqual({ assignee: agentMembership, events: [] });
+      } finally {
+        await setting(false);
+      }
+      const unassigned = await newConversation();
+      expect((await send(unassigned, { text: 'Hello' })).statusCode).toBe(201);
+      expect(await state(unassigned)).toEqual({ assignee: null, events: [] });
+    });
+
+    it('a replayed send (same key) assigns once', async () => {
+      await setting(true);
+      try {
+        const conversationId = await newConversation();
+        const key = randomUUID();
+        await Promise.all([
+          send(conversationId, { text: 'Hi' }, { key }),
+          send(conversationId, { text: 'Hi' }, { key }),
+        ]);
+        expect((await state(conversationId)).events).toHaveLength(1);
+      } finally {
+        await setting(false);
+      }
     });
   });
 });

@@ -42,7 +42,7 @@ const likeEscape = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
  * The same rule as `canSeeConversation` (visibility.ts), as SQL: see all, or assigned to me, or
  * unassigned with `inbox.view_unassigned`.
  */
-function visibleTo(viewer: InboxViewer): SQL | undefined {
+export function visibleTo(viewer: InboxViewer): SQL | undefined {
   if (viewer.permissions.includes('inbox.view_all')) return undefined;
   const mine = eq(conversations.assigneeMembershipId, viewer.membershipId);
   return viewer.permissions.includes('inbox.view_unassigned')

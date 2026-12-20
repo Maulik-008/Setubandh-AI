@@ -5,6 +5,7 @@ import {
   channels,
   conversations,
   eq,
+  isNull,
   lt,
   messageIdempotencyKeys,
   messages,
@@ -15,6 +16,7 @@ import { messagePreview, type NormalisedContent } from '@setubandh/shared';
 import { uuidv7 } from 'uuidv7';
 import { DATABASE } from '../../core/database';
 import type { InboxViewer } from './conversations.repository';
+import { systemMessage } from './ownership.repository';
 
 export interface OutboundFile {
   storageKey: string;
@@ -29,6 +31,8 @@ export interface StoredOutbound {
   createdAt: Date;
   /** True when the key was used before: nothing new was stored or queued. */
   replayed: boolean;
+  /** True when this reply assigned the conversation to its sender (M1-23). */
+  assigned?: boolean;
 }
 
 const KEY_TTL = sql`interval '24 hours'`;
@@ -64,6 +68,8 @@ export class MessagesRepository {
       key: string;
       content: NormalisedContent;
       file?: OutboundFile;
+      /** "Assign to me when I reply" (M1-23): set when the setting is on; the sender's name. */
+      assignToSender?: { name: string };
     },
   ): Promise<StoredOutbound> {
     const messageId = uuidv7();
@@ -144,7 +150,37 @@ export class MessagesRepository {
           updatedAt: sql`now()`,
         })
         .where(eq(conversations.id, input.conversationId));
-      return { messageId, createdAt, replayed: false };
+      let assigned = false;
+      if (input.assignToSender) {
+        // Only while nobody owns it: a reply never takes a conversation from a teammate.
+        const taken = await tx
+          .update(conversations)
+          .set({ assigneeMembershipId: viewer.membershipId })
+          .where(
+            and(
+              eq(conversations.id, input.conversationId),
+              isNull(conversations.assigneeMembershipId),
+            ),
+          )
+          .returning({ id: conversations.id });
+        if (taken.length > 0) {
+          assigned = true;
+          const name = input.assignToSender.name;
+          // Just before the reply, so the thread reads "took the conversation", then the reply.
+          await tx
+            .insert(messages)
+            .values(
+              systemMessage(
+                viewer,
+                input.conversationId,
+                input.channelId,
+                { type: 'system', event: 'assigned', actorName: name, assigneeName: name },
+                new Date(createdAt.getTime() - 1),
+              ),
+            );
+        }
+      }
+      return { messageId, createdAt, replayed: false, assigned };
     });
   }
 

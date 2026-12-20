@@ -1,4 +1,5 @@
 import {
+  assignConversationRequestSchema,
   attachmentParamsSchema,
   attachmentUrlResponseSchema,
   conversationCountsQuerySchema,
@@ -15,6 +16,7 @@ import {
   messageParamsSchema,
   sendMessageRequestSchema,
   threadMessageSchema,
+  updateConversationRequestSchema,
   messageListResponseSchema,
   z,
 } from '@setubandh/shared';
@@ -141,4 +143,32 @@ registerRoute({
     "Approved WhatsApp templates of the conversation's channel, with their variables and whether the inbox can send them (M1-22)",
   request: { headers: workspaceHeader, params: conversationParamsSchema },
   responses: { 200: { description: 'Templates', ...json(inboxTemplateListResponseSchema) } },
+});
+
+registerRoute({
+  method: 'patch',
+  path: '/v1/conversations/{id}',
+  tags: ['inbox'],
+  summary:
+    'Resolve or reopen a conversation (inbox.resolve, M1-23); writes a system event. 409 CONFLICT when the customer already has another open conversation on the channel',
+  request: {
+    headers: workspaceHeader,
+    params: conversationParamsSchema,
+    body: json(updateConversationRequestSchema),
+  },
+  responses: { 200: { description: 'Conversation', ...json(conversationListItemSchema) } },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/v1/conversations/{id}/assign',
+  tags: ['inbox'],
+  summary:
+    'Assign to a member or unassign (null) (M1-23). Agents assign only themselves and unassign only themselves (403); assigning someone else notifies them. 422 when the member is not active',
+  request: {
+    headers: workspaceHeader,
+    params: conversationParamsSchema,
+    body: json(assignConversationRequestSchema),
+  },
+  responses: { 200: { description: 'Conversation', ...json(conversationListItemSchema) } },
 });

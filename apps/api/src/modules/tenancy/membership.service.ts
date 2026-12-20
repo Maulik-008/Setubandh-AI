@@ -20,6 +20,7 @@ export class MembershipService {
       role: membership.role,
       permissions: permissionsFor(membership.role, membership),
       availability: membership.availability,
+      assignOnReply: membership.assignOnReply,
     };
   }
 

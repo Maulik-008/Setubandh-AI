@@ -6,6 +6,7 @@ import {
   contactIdentities,
   contacts,
   conversations,
+  desc,
   eq,
   messageExternalIds,
   messages,
@@ -94,6 +95,7 @@ export class InboxRepository {
       channelId,
       contactId,
       sentAt,
+      countsAsUnread(event.content),
     );
 
     await tx.insert(messages).values({
@@ -245,12 +247,18 @@ export class InboxRepository {
     return contactId;
   }
 
+  /**
+   * The contact's unresolved conversation on this channel; else the latest resolved one, reopened
+   * (M1-23: a new customer message reopens it, with a system event, keeping its assignee); else a
+   * new one. A reaction lands in the resolved conversation without reopening it.
+   */
   private async findOrCreateConversation(
     tx: TenantTx,
     tenantId: string,
     channelId: string,
     contactId: string,
     sentAt: Date,
+    reopens: boolean,
   ): Promise<string> {
     const [open] = await tx
       .select({ id: conversations.id })
@@ -264,7 +272,38 @@ export class InboxRepository {
       )
       .limit(1);
     if (open) return open.id;
-    // A resolved conversation is never reopened: the message starts a new one (requirements §7.4).
+
+    const [resolved] = await tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(eq(conversations.channelId, channelId), eq(conversations.contactId, contactId)))
+      .orderBy(desc(conversations.lastActivityAt), desc(conversations.id))
+      .limit(1);
+    if (resolved) {
+      if (reopens) {
+        await tx
+          .update(conversations)
+          .set({ status: 'open', resolvedAt: null, updatedAt: sql`now()` })
+          .where(eq(conversations.id, resolved.id));
+        // Just before the message, so the thread reads "Reopened", then what the customer wrote.
+        const at = new Date(sentAt.getTime() - 1);
+        await tx.insert(messages).values({
+          id: uuidv7(),
+          tenantId,
+          conversationId: resolved.id,
+          channelId,
+          direction: 'out',
+          senderType: 'system',
+          type: 'system',
+          content: { type: 'system', event: 'reopened', actorName: null, assigneeName: null },
+          status: null,
+          sentAt: at,
+          createdAt: new Date(),
+        });
+      }
+      return resolved.id;
+    }
+
     const id = uuidv7();
     await tx.insert(conversations).values({
       id,

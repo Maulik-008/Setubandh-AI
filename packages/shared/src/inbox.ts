@@ -52,10 +52,20 @@ function previewOf(c: NormalisedContent): string {
       return c.text;
     case 'template':
       return c.text;
+    case 'system':
+      return SYSTEM_EVENT_PREVIEW[c.event];
     case 'unsupported':
       return UNSUPPORTED_MESSAGE_TEXT;
   }
 }
+
+/** System events never become the list preview; this is only for completeness (M1-23). */
+const SYSTEM_EVENT_PREVIEW = {
+  assigned: 'Assigned',
+  unassigned: 'Unassigned',
+  resolved: 'Resolved',
+  reopened: 'Reopened',
+} as const;
 
 function clip(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim();
@@ -171,6 +181,23 @@ export const conversationCountsResponseSchema = z.object({
 export type ConversationCountsResponse = z.infer<typeof conversationCountsResponseSchema>;
 
 export const conversationParamsSchema = z.object({ id: z.uuid() }).strict();
+
+// --- Ownership and status (M1-23; FR-INBOX-40, 41) ---------------------------------------------
+
+/** MVP 1 statuses a member can set; Pending and Snoozed are M6. */
+export const SETTABLE_CONVERSATION_STATUSES = ['open', 'resolved'] as const;
+
+/** `PATCH /v1/conversations/:id`: resolve or reopen. */
+export const updateConversationRequestSchema = z
+  .object({ status: z.enum(SETTABLE_CONVERSATION_STATUSES) })
+  .strict();
+export type UpdateConversationRequest = z.infer<typeof updateConversationRequestSchema>;
+
+/** `POST /v1/conversations/:id/assign`: a member, or null to unassign. */
+export const assignConversationRequestSchema = z
+  .object({ membershipId: z.uuid().nullable() })
+  .strict();
+export type AssignConversationRequest = z.infer<typeof assignConversationRequestSchema>;
 
 // --- Thread (M1-21; requirements FR-INBOX-10..12, §12.2) -----------------------------------------
 

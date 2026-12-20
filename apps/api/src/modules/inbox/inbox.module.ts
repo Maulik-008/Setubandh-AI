@@ -17,10 +17,12 @@ import { NotesController } from './notes.controller';
 import { NotesRepository } from './notes.repository';
 import { NotesService } from './notes.service';
 import { BullOutboundQueue, OUTBOUND_QUEUE_TOKEN } from './outbound.queue';
+import { OwnershipRepository } from './ownership.repository';
+import { OwnershipService } from './ownership.service';
 import { TemplatesController } from './templates.controller';
 import { TemplatesRepository } from './templates.repository';
 
-/** The inbox API (M1-18 attachments, M1-20 conversation list, M1-21 thread, replies and notes, M1-22 templates). */
+/** The inbox API (M1-18 attachments, M1-20 conversation list, M1-21 thread, replies and notes, M1-22 templates, M1-23 assignment and status). */
 @Module({
   imports: [FilesModule, TenancyModule],
   controllers: [
@@ -40,6 +42,8 @@ import { TemplatesRepository } from './templates.repository';
     MessagesService,
     NotesRepository,
     NotesService,
+    OwnershipRepository,
+    OwnershipService,
     TemplatesRepository,
     {
       provide: OUTBOUND_QUEUE_TOKEN,

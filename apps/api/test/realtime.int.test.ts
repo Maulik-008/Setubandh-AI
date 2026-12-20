@@ -330,4 +330,114 @@ describe('realtime gateway (M1-19)', () => {
     await waitFor(() => seen.length >= 2);
     expect(seen[0]).toEqual({ event: 'message.created', conversationId: seeded.conversationId });
   });
+
+  describe('presence and reassignment (M1-23)', () => {
+    type Viewers = { membershipId: string; name: string }[];
+    const open = (socket: Client, conversationId: string) =>
+      socket.timeout(5000).emitWithAck('conversation.open', { conversationId });
+    const viewersOf = (socket: Client) => {
+      const lists: { conversationId: string; viewers: Viewers }[] = [];
+      socket.on('presence.viewers', (e) =>
+        lists.push({ conversationId: e.conversationId, viewers: e.viewers }),
+      );
+      return lists;
+    };
+    const names = (viewers: Viewers | undefined) => (viewers ?? []).map((v) => v.name).sort();
+
+    it('AC: two people in the same conversation see each other viewing and typing', async () => {
+      const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
+      const owner = await connect(ownerToken);
+      const agent = await connect(agentToken);
+      await joinWorkspace(owner);
+      await joinWorkspace(agent);
+      const ownerLists = viewersOf(owner);
+      const agentLists = viewersOf(agent);
+      const typingSeenByOwner: string[] = [];
+      const typingSeenByAgent: string[] = [];
+      owner.on('presence.typing', (e) => typingSeenByOwner.push(e.name));
+      agent.on('presence.typing', (e) => typingSeenByAgent.push(e.name));
+
+      expect(await open(owner, seeded.conversationId)).toEqual({ ok: true });
+      expect(await open(agent, seeded.conversationId)).toEqual({ ok: true });
+      await waitFor(() => names(ownerLists.at(-1)?.viewers).length === 2);
+      expect(names(ownerLists.at(-1)!.viewers)).toEqual(['Agent', 'Owner']);
+      await waitFor(() => names(agentLists.at(-1)?.viewers).length === 2);
+
+      agent.emit('conversation.typing', { conversationId: seeded.conversationId });
+      await waitFor(() => typingSeenByOwner.length === 1);
+      expect(typingSeenByOwner).toEqual(['Agent']);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(typingSeenByAgent).toEqual([]); // never echoed to the typist
+
+      agent.disconnect();
+      await waitFor(() => names(ownerLists.at(-1)?.viewers).join() === 'Owner');
+    });
+
+    it('counts a member with two tabs once, and updates when a thread is closed', async () => {
+      const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
+      const tab1 = await connect(ownerToken);
+      const tab2 = await connect(ownerToken);
+      const agent = await connect(agentToken);
+      for (const s of [tab1, tab2, agent]) await joinWorkspace(s);
+      const agentLists = viewersOf(agent);
+      await open(agent, seeded.conversationId);
+      await open(tab1, seeded.conversationId);
+      await open(tab2, seeded.conversationId);
+      await waitFor(() => agentLists.length >= 3);
+      expect(names(agentLists.at(-1)!.viewers)).toEqual(['Agent', 'Owner']);
+      await tab1.timeout(5000).emitWithAck('conversation.close', {
+        conversationId: seeded.conversationId,
+      });
+      await tab2.timeout(5000).emitWithAck('conversation.close', {
+        conversationId: seeded.conversationId,
+      });
+      await waitFor(() => names(agentLists.at(-1)?.viewers).join() === 'Agent');
+    });
+
+    it('relays typing only from a socket that has the thread open', async () => {
+      const seeded = await seedAttachment(t.db.adminUrl, workspaceId, {
+        assigneeMembershipId: ownerMembershipId,
+      });
+      const owner = await connect(ownerToken);
+      const agent = await connect(agentToken);
+      await joinWorkspace(owner);
+      await joinWorkspace(agent);
+      await open(owner, seeded.conversationId);
+      const typing: string[] = [];
+      owner.on('presence.typing', (e) => typing.push(e.name));
+      // The agent cannot see it (assigned to the owner), so it is not in the room.
+      agent.emit('conversation.typing', { conversationId: seeded.conversationId });
+      agent.emit('conversation.typing', { conversationId: 'not-a-uuid' });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(typing).toEqual([]);
+    });
+
+    it('AC: reassigning tells the old audience and removes sockets that can no longer see it', async () => {
+      const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
+      const owner = await connect(ownerToken);
+      const agent = await connect(agentToken);
+      await joinWorkspace(owner);
+      await joinWorkspace(agent);
+      expect(await open(agent, seeded.conversationId)).toEqual({ ok: true });
+      const seenAgent = record(agent);
+
+      const res = await call(
+        'POST',
+        `/v1/conversations/${seeded.conversationId}/assign`,
+        ownerToken,
+        {
+          membershipId: ownerMembershipId,
+        },
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      // The agent's list (the Unassigned room) hears that it changed, so the row goes away.
+      await waitFor(() => seenAgent.some((e) => e.event === 'conversation.updated'));
+
+      // Then the agent is out of the thread's room: no more events for it.
+      const before = seenAgent.length;
+      await publishReceived(seeded.conversationId, seeded.messageId);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(seenAgent.length).toBe(before);
+    });
+  });
 });

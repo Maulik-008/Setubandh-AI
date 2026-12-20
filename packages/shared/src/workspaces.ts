@@ -49,6 +49,8 @@ export const workspaceResponseSchema = z
     country: z.string(),
     currency: z.string(),
     agentsSeeAllConversations: z.boolean(),
+    /** "Assign a conversation to the person who replies first" (M1-23, default on). */
+    assignOnReply: z.boolean(),
     role,
     permissions: z.array(z.enum(PERMISSIONS)),
     /** My availability in this workspace (shown in the profile menu). */
@@ -62,7 +64,7 @@ export const updateAvailabilityRequestSchema = z
   .openapi('UpdateAvailabilityRequest');
 
 export const updateWorkspaceRequestSchema = z
-  .object({ name, timezone, agentsSeeAllConversations: z.boolean() })
+  .object({ name, timezone, agentsSeeAllConversations: z.boolean(), assignOnReply: z.boolean() })
   .partial()
   .strict()
   .openapi('UpdateWorkspaceRequest');
@@ -80,6 +82,8 @@ export const memberSchema = z
     email: z.string(),
     role,
     joinedAt: z.iso.datetime(),
+    /** Shown next to the name in the assign menu (M1-23). */
+    availability: z.enum(AVAILABILITY_STATUSES),
   })
   .openapi('Member');
 

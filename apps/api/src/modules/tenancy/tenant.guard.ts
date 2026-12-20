@@ -26,6 +26,8 @@ export interface WorkspaceContext {
   role: MembershipRole;
   permissions: Permission[];
   availability: AvailabilityStatus;
+  /** Workspace setting: the first reply to an unassigned conversation assigns it (M1-23). */
+  assignOnReply: boolean;
 }
 
 type TenantRequest = FastifyRequest & {
@@ -81,6 +83,7 @@ export class TenantGuard implements CanActivate {
       role: membership.role,
       permissions,
       availability: membership.availability,
+      assignOnReply: membership.assignOnReply,
     };
     return true;
   }

@@ -49,7 +49,9 @@ export class MessagesController {
         },
       });
     }
-    const result = await this.messages.send(viewer(ws, user), params.id, key.data, body);
+    const result = await this.messages.send(viewer(ws, user), params.id, key.data, body, {
+      assignOnReply: ws.assignOnReply,
+    });
     reply.status(result.replayed ? 200 : 201);
     return result.message;
   }

@@ -86,6 +86,10 @@ export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
  */
 export const APP_EVENTS_CHANNEL = 'app-events';
 
+/** In-app notification types: @mention in a note (M1-21), conversation assigned to me (M1-23). */
+export const NOTIFICATION_TYPES = ['mention', 'assigned'] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
 export const appEventSchema = z.discriminatedUnion('type', [
   z
     .object({
@@ -131,7 +135,7 @@ export const appEventSchema = z.discriminatedUnion('type', [
       conversationId: z.uuid(),
       membershipId: z.uuid(),
       notificationId: z.uuid(),
-      notificationType: z.enum(['mention']),
+      notificationType: z.enum(NOTIFICATION_TYPES),
     })
     .strict(),
   // A conversation changed without a new message, e.g. it was read (M1-20).
@@ -140,6 +144,11 @@ export const appEventSchema = z.discriminatedUnion('type', [
       type: z.literal('conversation.changed'),
       tenantId: z.uuid(),
       conversationId: z.uuid(),
+      /**
+       * Set when the assignee changed (M1-23): the old audience is told too, so the row leaves
+       * the previous assignee's list and the Unassigned view at once. Null: it was unassigned.
+       */
+      previousAssigneeMembershipId: z.uuid().nullable().optional(),
     })
     .strict(),
 ]);

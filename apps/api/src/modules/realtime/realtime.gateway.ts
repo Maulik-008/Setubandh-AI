@@ -24,13 +24,15 @@ import { Server, type Namespace, type Socket } from 'socket.io';
 import { CLOCK, type Clock } from '../../core/clock';
 import { ENV, type AppEnv } from '../../core/env';
 import { TokenService } from '../auth';
-import { InboxAccessService } from '../inbox';
+import { canSeeConversation, InboxAccessService } from '../inbox';
 import { MembershipService, type WorkspaceContext } from '../tenancy';
 import { conversationAudience, rooms } from './rooms';
 
 interface SocketData {
   userId: string;
   workspace: WorkspaceContext | null;
+  /** The member's display name in the active workspace, for presence (M1-23). */
+  name: string | null;
 }
 type RtSocket = Socket<
   ClientToServerEvents,
@@ -139,7 +141,7 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
     const token: unknown = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
     const claims = typeof token === 'string' ? await this.tokens.verifyAccess(token) : null;
     if (!claims) throw new Error('UNAUTHENTICATED');
-    socket.data = { userId: claims.sub, workspace: null };
+    socket.data = { userId: claims.sub, workspace: null, name: null };
     const msLeft = claims.exp * 1000 - this.clock.now().getTime();
     const timer = setTimeout(() => socket.disconnect(true), Math.max(msLeft, 0));
     timer.unref();
@@ -157,9 +159,62 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
     });
     socket.on('conversation.close', (body, ack) => {
       const parsed = conversationRoomSchema.safeParse(body);
-      if (parsed.success) void socket.leave(rooms.conversation(parsed.data.conversationId));
+      if (parsed.success) {
+        void Promise.resolve(socket.leave(rooms.conversation(parsed.data.conversationId))).then(
+          () => this.publishViewers(socket.data.workspace?.tenantId, parsed.data.conversationId),
+        );
+      }
       reply(ack)(parsed.success ? { ok: true } : { ok: false, code: 'VALIDATION_FAILED' });
     });
+    // FR-INBOX-19: relayed to the others in the room only; never stored, never logged.
+    socket.on('conversation.typing', (body) => {
+      const parsed = conversationRoomSchema.safeParse(body);
+      const ws = socket.data.workspace;
+      if (!parsed.success || !ws || !socket.data.name) return;
+      const room = rooms.conversation(parsed.data.conversationId);
+      if (!socket.rooms.has(room)) return; // only from an open, visible thread
+      socket.to(room).emit('presence.typing', {
+        workspaceId: ws.tenantId,
+        conversationId: parsed.data.conversationId,
+        membershipId: ws.membershipId,
+        name: socket.data.name,
+      });
+    });
+    // The rooms are gone by 'disconnect'; remember which threads to update.
+    socket.on('disconnecting', () => {
+      const ws = socket.data.workspace;
+      const open = [...socket.rooms].flatMap((r) => (r.startsWith('conversation:') ? [r] : []));
+      if (!ws || open.length === 0) return;
+      socket.once('disconnect', () => {
+        for (const room of open)
+          void this.publishViewers(ws.tenantId, room.slice('conversation:'.length));
+      });
+    });
+  }
+
+  /**
+   * Sends everyone in the thread the members who have it open, one entry per member (FR-INBOX-19).
+   * `fetchSockets` asks every API instance through the adapter.
+   */
+  private async publishViewers(tenantId: string | undefined, conversationId: string) {
+    const nsp = this.nsp;
+    if (!nsp || !tenantId) return;
+    try {
+      const room = rooms.conversation(conversationId);
+      const sockets = await nsp.in(room).fetchSockets();
+      const viewers = new Map<string, string>();
+      for (const s of sockets) {
+        const w = s.data.workspace;
+        if (w?.tenantId === tenantId && s.data.name) viewers.set(w.membershipId, s.data.name);
+      }
+      nsp.to(room).emit('presence.viewers', {
+        workspaceId: tenantId,
+        conversationId,
+        viewers: [...viewers].map(([membershipId, name]) => ({ membershipId, name })),
+      });
+    } catch (error) {
+      this.logger.warn({ err: (error as Error).message }, 'Could not update presence');
+    }
   }
 
   /** Leaves the previous workspace's rooms, checks membership, joins rooms by visibility. */
@@ -170,9 +225,12 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       if (room !== socket.id && room !== rooms.user(socket.data.userId)) void socket.leave(room);
     }
     socket.data.workspace = null;
+    socket.data.name = null;
     const ws = await this.memberships.context(socket.data.userId, parsed.data.workspaceId);
     if (!ws) return { ok: false, code: 'WORKSPACE_NOT_MEMBER' };
     socket.data.workspace = ws;
+    socket.data.name =
+      (await this.memberships.names(ws.tenantId, [ws.membershipId])).get(ws.membershipId) ?? null;
     const joined = [rooms.tenant(ws.tenantId), rooms.member(ws.membershipId)];
     if (ws.permissions.includes('inbox.view_all')) joined.push(rooms.inboxAll(ws.tenantId));
     else if (ws.permissions.includes('inbox.view_unassigned'))
@@ -190,6 +248,7 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
     if (!(await this.inbox.canSee(ws, parsed.data.conversationId)))
       return { ok: false, code: 'NOT_FOUND' };
     await socket.join(rooms.conversation(parsed.data.conversationId));
+    await this.publishViewers(ws.tenantId, parsed.data.conversationId);
     return { ok: true };
   }
 
@@ -232,7 +291,19 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       event.conversationId,
       conversation.assigneeMembershipId,
     );
-    const target = nsp.local.to(audience);
+    const reassigned =
+      event.type === 'conversation.changed' && event.previousAssigneeMembershipId !== undefined;
+    if (reassigned) {
+      // M1-23: the old audience hears about it too, so the row leaves their list at once.
+      audience.push(
+        ...conversationAudience(
+          event.tenantId,
+          event.conversationId,
+          event.previousAssigneeMembershipId ?? null,
+        ),
+      );
+    }
+    const target = nsp.local.to([...new Set(audience)]);
     if (event.type === 'message.status') {
       // Only the ticks moved: the list row is unchanged.
       target.emit('message.status', {
@@ -263,6 +334,30 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       workspaceId: event.tenantId,
       conversationId: event.conversationId,
     });
+    if (reassigned) await this.evict(event.tenantId, event.conversationId, conversation);
+  }
+
+  /**
+   * After a reassignment, sockets on this instance that can no longer see the conversation leave
+   * its room (no more thread events or presence), and the others get the new viewer list.
+   */
+  private async evict(
+    tenantId: string,
+    conversationId: string,
+    conversation: { assigneeMembershipId: string | null },
+  ) {
+    const nsp = this.nsp;
+    if (!nsp) return;
+    const room = rooms.conversation(conversationId);
+    let removed = 0;
+    for (const socket of await nsp.local.in(room).fetchSockets()) {
+      const ws = socket.data.workspace;
+      if (!ws || ws.tenantId !== tenantId || !canSeeConversation(ws, conversation)) {
+        socket.leave(room);
+        removed += 1;
+      }
+    }
+    if (removed > 0) await this.publishViewers(tenantId, conversationId);
   }
 
   /** For tests and health: sockets connected to this instance. */

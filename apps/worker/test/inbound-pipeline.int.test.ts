@@ -246,19 +246,46 @@ describe('inbound pipeline (M1-18)', () => {
     expect(after).toMatchObject({ unread_count: 2, last_message_preview: 'Reacted 👍' });
   });
 
-  it('starts a new conversation when the only one is resolved, and keeps an edited name', async () => {
+  it('AC: a new message reopens the resolved conversation, keeps its assignee and edited name (M1-23)', async () => {
     const customer = newCustomer();
     await run(text(customer, 'Order 1'));
     const [old] = await conversationsOf(customer.waId);
-    await q(`UPDATE conversations SET status = 'resolved', resolved_at = now() WHERE id = $1`, [
-      old!.id,
+    const userId = uuidv7();
+    const membershipId = uuidv7();
+    await q(`INSERT INTO users (id, email, name, password_hash) VALUES ($1, $2, 'Asha', 'x')`, [
+      userId,
+      `asha-${userId}@test.dev`,
     ]);
+    await q(`INSERT INTO memberships (id, user_id, tenant_id, role) VALUES ($1, $2, $3, 'agent')`, [
+      membershipId,
+      userId,
+      tenant,
+    ]);
+    await q(
+      `UPDATE conversations SET status = 'resolved', resolved_at = now(), assignee_membership_id = $2
+       WHERE id = $1`,
+      [old!.id, membershipId],
+    );
     await q(`UPDATE contacts SET name = 'Riya (VIP)', name_edited = true WHERE phone_e164 = $1`, [
       `+${customer.waId}`,
     ]);
     await run(text({ ...customer, name: 'Riya S' }, 'Order 2'));
     const conversations = await conversationsOf(customer.waId);
-    expect(conversations.map((c) => c.status)).toEqual(['resolved', 'open']);
+    expect(conversations.map((c) => [c.id, c.status])).toEqual([[old!.id, 'open']]);
+    const [row] = await q<{ assignee_membership_id: string | null; resolved_at: Date | null }>(
+      `SELECT assignee_membership_id, resolved_at FROM conversations WHERE id = $1`,
+      [old!.id],
+    );
+    expect(row).toEqual({ assignee_membership_id: membershipId, resolved_at: null });
+    // The thread reads: Order 1, "Reopened" (system), Order 2.
+    const thread = await messagesOf(old!.id);
+    expect(thread.map((m) => m.type)).toEqual(['text', 'system', 'text']);
+    expect(thread[1]!.content).toEqual({
+      type: 'system',
+      event: 'reopened',
+      actorName: null,
+      assigneeName: null,
+    });
     const [contact] = await q<{ name: string }>(`SELECT name FROM contacts WHERE phone_e164 = $1`, [
       `+${customer.waId}`,
     ]);
@@ -268,6 +295,27 @@ describe('inbound pipeline (M1-18)', () => {
       [customer.waId],
     );
     expect(identity!.profile.name).toBe('Riya S');
+  });
+
+  it('a reaction on a resolved conversation lands there without reopening it (M1-23)', async () => {
+    const customer = newCustomer();
+    await run(text(customer, 'Thanks!'));
+    const [old] = await conversationsOf(customer.waId);
+    await q(`UPDATE conversations SET status = 'resolved', resolved_at = now() WHERE id = $1`, [
+      old!.id,
+    ]);
+    await run(
+      inboundMessagePayload({
+        phone,
+        customer,
+        id: `wamid.${uuidv7()}`,
+        at: nextAt(),
+        message: { type: 'reaction', reaction: { message_id: 'wamid.x', emoji: '👍' } },
+      }),
+    );
+    const conversations = await conversationsOf(customer.waId);
+    expect(conversations.map((c) => [c.id, c.status])).toEqual([[old!.id, 'resolved']]);
+    expect((await messagesOf(old!.id)).map((m) => m.type)).toEqual(['text', 'reaction']);
   });
 
   it('publishes message.received with ids only after the commit', async () => {

@@ -14,6 +14,7 @@ import {
 } from '@setubandh/shared';
 import { AppEventsPublisher } from '../../core/valkey';
 import { FilesService } from '../files';
+import { MembershipService } from '../tenancy';
 import { ConversationsRepository, type InboxViewer } from './conversations.repository';
 import { ConversationsService } from './conversations.service';
 import { MessagesRepository, type OutboundFile } from './messages.repository';
@@ -46,6 +47,7 @@ export class MessagesService {
     private readonly files: FilesService,
     private readonly events: AppEventsPublisher,
     private readonly templates: TemplatesRepository,
+    private readonly memberships: MembershipService,
     @Inject(OUTBOUND_QUEUE_TOKEN) private readonly queue: OutboundQueue,
   ) {}
 
@@ -54,6 +56,7 @@ export class MessagesService {
     conversationId: string,
     key: string,
     input: SendMessageRequest,
+    options: { assignOnReply: boolean } = { assignOnReply: false },
   ): Promise<{ message: ThreadMessage; replayed: boolean }> {
     const conversation = await this.conversationsRepo.findOne(viewer, conversationId);
     if (!conversation) throw new AppError('NOT_FOUND');
@@ -97,14 +100,35 @@ export class MessagesService {
       content = { type: 'text', text: input.text! };
     }
 
+    const assignToSender =
+      options.assignOnReply &&
+      conversation.assigneeMembershipId === null &&
+      viewer.permissions.includes('inbox.assign_self')
+        ? {
+            name:
+              (await this.memberships.names(viewer.tenantId, [viewer.membershipId])).get(
+                viewer.membershipId,
+              ) ?? 'Former member',
+          }
+        : undefined;
     const stored = await this.repo.storeOutbound(viewer, {
       conversationId,
       channelId: channel.channelId,
       key,
       content,
       file,
+      assignToSender,
     });
     if (!stored.replayed) await this.dispatch(viewer, conversationId, stored);
+    if (stored.assigned) {
+      // It left the Unassigned view: tell that audience too (M1-23).
+      await this.events.publish({
+        type: 'conversation.changed',
+        tenantId: viewer.tenantId,
+        conversationId,
+        previousAssigneeMembershipId: null,
+      });
+    }
     return {
       message: await this.conversations.message(viewer, conversationId, stored.messageId),
       replayed: stored.replayed,

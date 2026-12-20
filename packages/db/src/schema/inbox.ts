@@ -28,7 +28,7 @@ import {
 } from '@setubandh/shared';
 import { channels } from './channels';
 import { id, oneOf, timestamps } from './columns';
-import { tenants } from './platform';
+import { memberships, tenants } from './platform';
 
 // Contacts, conversations, the message dedup table and attachments (M1-18; requirements §11.3).
 // All tenant scope: RLS through tenantIsolationSql (migration 0015). `messages` is partitioned
@@ -109,8 +109,10 @@ export const conversations = pgTable(
       .references(() => contacts.id, { onDelete: 'cascade' }),
     status: text('status').$type<ConversationStatus>().notNull().default('open'),
     mode: text('mode').$type<ConversationMode>().notNull().default('human'),
-    /** memberships.id; the foreign key and its index come with assignment (M1-23). */
-    assigneeMembershipId: uuid('assignee_membership_id'),
+    /** The member who owns it (M1-23). Removing the member unassigns it. */
+    assigneeMembershipId: uuid('assignee_membership_id').references(() => memberships.id, {
+      onDelete: 'set null',
+    }),
     source: text('source').$type<ConversationSource>().notNull().default('dm'),
     lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }),
     lastOutboundAt: timestamp('last_outbound_at', { withTimezone: true }),

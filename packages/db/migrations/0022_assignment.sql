@@ -1,0 +1,3 @@
+-- M1-23: "assign to me when I reply" (workspace setting, default on) and the assignee foreign key.
+ALTER TABLE "tenants" ADD COLUMN "assign_on_reply" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "conversations" ADD CONSTRAINT "conversations_assignee_membership_id_memberships_id_fk" FOREIGN KEY ("assignee_membership_id") REFERENCES "public"."memberships"("id") ON DELETE set null ON UPDATE no action;

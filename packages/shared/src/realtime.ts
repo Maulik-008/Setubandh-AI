@@ -1,4 +1,5 @@
 import { MESSAGE_STATUSES } from './enums';
+import { NOTIFICATION_TYPES } from './jobs';
 import { z } from './zod';
 
 // Realtime over Socket.IO (M1-19; requirements §12.4). Delivery is best effort: clients refetch
@@ -52,12 +53,38 @@ export type NoteCreatedEvent = z.infer<typeof noteCreatedEventSchema>;
 export const notificationCreatedEventSchema = z.object({
   workspaceId: z.uuid(),
   notificationId: z.uuid(),
-  type: z.enum(['mention']),
+  type: z.enum(NOTIFICATION_TYPES),
   conversationId: z.uuid(),
 });
 export type NotificationCreatedEvent = z.infer<typeof notificationCreatedEventSchema>;
 
+// --- Presence (M1-23; FR-INBOX-19). Ephemeral: never stored, never logged. -------------------
+
+/** Who has a thread open, one entry per member (two tabs count once). Sent to the room. */
+export const presenceViewersEventSchema = z.object({
+  workspaceId: z.uuid(),
+  conversationId: z.uuid(),
+  viewers: z.array(z.object({ membershipId: z.uuid(), name: z.string() })),
+});
+export type PresenceViewersEvent = z.infer<typeof presenceViewersEventSchema>;
+
+/** A teammate is typing in the thread (reply or note). Clients show it for PRESENCE_TYPING_TTL_MS. */
+export const presenceTypingEventSchema = z.object({
+  workspaceId: z.uuid(),
+  conversationId: z.uuid(),
+  membershipId: z.uuid(),
+  name: z.string(),
+});
+export type PresenceTypingEvent = z.infer<typeof presenceTypingEventSchema>;
+
+/** The client signals typing at most this often... */
+export const PRESENCE_TYPING_THROTTLE_MS = 3000;
+/** ...and the line clears this long after the last signal. */
+export const PRESENCE_TYPING_TTL_MS = 6000;
+
 export interface ServerToClientEvents {
+  'presence.viewers': (event: PresenceViewersEvent) => void;
+  'presence.typing': (event: PresenceTypingEvent) => void;
   'note.created': (event: NoteCreatedEvent) => void;
   'notification.created': (event: NotificationCreatedEvent) => void;
   'message.created': (event: MessageCreatedEvent) => void;
@@ -69,4 +96,6 @@ export interface ClientToServerEvents {
   'workspace:join': (body: WorkspaceJoin, ack: (result: RealtimeAck) => void) => void;
   'conversation.open': (body: ConversationRoom, ack: (result: RealtimeAck) => void) => void;
   'conversation.close': (body: ConversationRoom, ack: (result: RealtimeAck) => void) => void;
+  /** No acknowledgement: typing signals are fire and forget. */
+  'conversation.typing': (body: ConversationRoom) => void;
 }

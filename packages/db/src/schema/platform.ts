@@ -43,6 +43,8 @@ export const tenants = pgTable(
     deletionScheduledAt: timestamp('deletion_scheduled_at', { withTimezone: true }),
     /** "Agents can see all conversations" (M1-11; default off). */
     agentsSeeAllConversations: boolean('agents_see_all_conversations').notNull().default(false),
+    /** "Assign a conversation to the person who replies first" (M1-23; default on). */
+    assignOnReply: boolean('assign_on_reply').notNull().default(true),
     branding: jsonb('branding').$type<Record<string, unknown>>().notNull().default({}),
     ...timestamps,
   },
