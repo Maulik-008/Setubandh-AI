@@ -9,7 +9,8 @@
 // API refuses the fake Meta URLs in production (packages/env), so these values cannot leak there.
 // See docs/guides/sandbox.md.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
@@ -69,8 +70,6 @@ const SANDBOX_ENV = {
   SMTP_USER: '',
   SMTP_PASS: '',
   SMTP_FROM: 'Setubandh Sandbox <sandbox@setubandh.local>',
-  VAPID_PUBLIC_KEY: 'sandbox-placeholder',
-  VAPID_PRIVATE_KEY: 'sandbox-placeholder',
   SENTRY_DSN: '',
   // For the compose file's interpolation (S3 keys, bucket, CORS origin).
   COMPOSE_PROJECT_NAME: 'setubandh-sandbox',
@@ -84,6 +83,27 @@ const DEMO_USERS = {
     workspaceName: 'Demo Boutique',
   },
 };
+
+/** A real P-256 VAPID pair (base64url): the uncompressed public point and the private scalar. */
+function vapidKeys() {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = privateKey.export({ format: 'jwk' });
+  const point = Buffer.concat([
+    Buffer.from([4]),
+    Buffer.from(jwk.x, 'base64url'),
+    Buffer.from(jwk.y, 'base64url'),
+  ]);
+  return { publicKey: point.toString('base64url'), privateKey: jwk.d };
+}
+
+/** Browser push (M1-29): a pair made once per sandbox and kept in its state folder. */
+function sandboxVapid() {
+  const file = join(stateDir, 'vapid.json');
+  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  const keys = vapidKeys();
+  writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
+  return keys;
+}
 
 const env = { ...process.env, ...SANDBOX_ENV, FORCE_COLOR: '1' };
 const composeArgs = [
@@ -124,6 +144,11 @@ if (command !== 'up') {
 }
 
 mkdirSync(stateDir, { recursive: true });
+{
+  const vapid = sandboxVapid();
+  env.VAPID_PUBLIC_KEY = vapid.publicKey;
+  env.VAPID_PRIVATE_KEY = vapid.privateKey;
+}
 
 say('Starting services (Postgres, Valkey, S3, Mailpit) on sandbox ports...');
 run('docker', [...composeArgs, 'up', '-d', '--wait']);

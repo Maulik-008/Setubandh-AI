@@ -3,7 +3,7 @@
 // Usage: pnpm env:init [--force]   (tests pass --root <dir>)
 // Secrets are random per machine. Third-party keys get placeholders; replace them when a
 // ticket needs the real service (Meta in M1-08/M1-15, Anthropic in MVP 2, billing in M3).
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -28,6 +28,19 @@ if (existsSync(envPath) && !values.force) {
 
 const secret = (bytes) => randomBytes(bytes).toString('base64url');
 const PLACEHOLDER = 'local-placeholder';
+
+/** A real P-256 VAPID pair (base64url): the uncompressed public point and the private scalar. */
+function vapidKeys() {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = privateKey.export({ format: 'jwk' });
+  const point = Buffer.concat([
+    Buffer.from([4]),
+    Buffer.from(jwk.x, 'base64url'),
+    Buffer.from(jwk.y, 'base64url'),
+  ]);
+  return { publicKey: point.toString('base64url'), privateKey: jwk.d };
+}
+const vapid = vapidKeys();
 
 // Local values that match infra/docker/docker-compose.dev.yml. The database passwords are
 // fixed local-only values (ports are bound to 127.0.0.1); every other secret is random.
@@ -70,8 +83,9 @@ const defaults = {
   SMTP_USER: '',
   SMTP_PASS: '',
   SMTP_FROM: '"Setubandh AI (local)" <no-reply@localhost>',
-  VAPID_PUBLIC_KEY: PLACEHOLDER,
-  VAPID_PRIVATE_KEY: PLACEHOLDER,
+  // Browser push (M1-29) works locally with a generated pair.
+  VAPID_PUBLIC_KEY: vapid.publicKey,
+  VAPID_PRIVATE_KEY: vapid.privateKey,
   SENTRY_DSN: '',
 };
 
