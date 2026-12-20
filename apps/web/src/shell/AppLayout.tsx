@@ -6,7 +6,8 @@ import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav
 import { Text } from '@astryxdesign/core/Text';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { ColorModeToggle, LineIcon } from '@setubandh/ui';
-import { CloudOff, MessageCircle } from 'lucide-react';
+import { CloudOff } from 'lucide-react';
+import { CHANNEL_ICON } from '../channels/channelIcons';
 import { useChannels } from '../api/channels';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation } from 'react-router';
@@ -46,7 +47,7 @@ function ChannelNavItems({ pathname }: { pathname: string }) {
       key={channel.id}
       href="/settings/channels"
       label={channel.name}
-      icon={<LineIcon icon={MessageCircle} />}
+      icon={<LineIcon icon={CHANNEL_ICON[channel.type]} />}
       isSelected={pathname === '/settings/channels'}
     />
   ));

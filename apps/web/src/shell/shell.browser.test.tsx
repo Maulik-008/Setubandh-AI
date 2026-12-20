@@ -195,3 +195,60 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     await waitFor(() => expect(window.location.pathname).toBeDefined());
   });
 });
+
+describe('sidebar channels (M1-24)', () => {
+  it('gives each channel its own icon, so two channels with one name can be told apart', async () => {
+    await page.viewport(1280, 800);
+    mockSession(true);
+    mockWorkspaces();
+    const base = {
+      status: 'connected',
+      displayNumber: null,
+      verifiedName: null,
+      quality: null,
+      tier: null,
+      connectedAt: '2026-12-15T09:00:00.000Z',
+    };
+    worker.use(
+      http.get('/v1/channels', () =>
+        HttpResponse.json({
+          channels: [
+            {
+              ...base,
+              id: '01900000-0000-7000-8000-0000000000f1',
+              type: 'whatsapp',
+              name: 'Kesari Threads',
+              username: null,
+            },
+            {
+              ...base,
+              id: '01900000-0000-7000-8000-0000000000f2',
+              type: 'messenger',
+              name: 'Kesari Threads',
+              username: null,
+            },
+            {
+              ...base,
+              id: '01900000-0000-7000-8000-0000000000f3',
+              type: 'instagram',
+              name: '@kesari',
+              username: 'kesari',
+            },
+          ],
+        }),
+      ),
+    );
+    renderApp('/');
+    await waitFor(() =>
+      expect(screen.getAllByRole('link', { name: 'Kesari Threads' })).toHaveLength(2),
+    );
+    const icons = (name: string) =>
+      screen
+        .getAllByRole('link', { name })
+        .map((link) => link.querySelector('svg')?.getAttribute('class') ?? '');
+    const [whatsapp, messenger] = icons('Kesari Threads');
+    expect(whatsapp).toContain('lucide-message-circle');
+    expect(messenger).toContain('lucide-messages-square');
+    expect(icons('@kesari')[0]).toContain('lucide-camera');
+  });
+});

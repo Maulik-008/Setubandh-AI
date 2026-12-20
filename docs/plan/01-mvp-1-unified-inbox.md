@@ -615,8 +615,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-24 Connect Facebook Pages and Instagram
 **Build:** Facebook Login for Business with MVP 1 permissions; long-lived token exchange; Page picker; Page tokens stored encrypted; Page `subscribed_apps` for messaging fields; linked Instagram account detection and connect; fix-it guidance for personal or unlinked Instagram accounts; beta limits.
 **Acceptance:**
-- [ ] Test Page and its Instagram account connect and receive messages in staging.
-- [ ] A personal Instagram account shows the guidance instead of an error.
+- [ ] Test Page and its Instagram account connect and receive messages in staging. *(Built and verified against the fake Meta; the staging run waits for the Meta app and test assets, see `docs/specs/m1-24-connect-facebook-instagram/spec.md`.)*
+- [x] A personal Instagram account shows the guidance instead of an error.
 
 #### M1-25 Messenger and Instagram adapters
 **Build:** parse and send per Section 4.4; echoes of messages sent from Meta’s own inbox stored as “Sent outside Orbit”; story replies with preview link; reactions.

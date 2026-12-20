@@ -8,8 +8,8 @@ import {
   LineIcon,
   type CategoryHue,
 } from '@setubandh/ui';
-import { Camera, MessageCircle, MessagesSquare, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { CHANNEL_ICON } from '../../../channels/channelIcons';
 import { formatActivity } from './format';
 
 /** Each channel keeps one category hue across the app (WhatsApp is emerald, as in Settings). */
@@ -17,11 +17,6 @@ const CHANNEL_HUE: Record<ChannelType, CategoryHue> = {
   whatsapp: 'emerald',
   instagram: 'coral',
   messenger: 'blue',
-};
-const CHANNEL_ICON: Record<ChannelType, LucideIcon> = {
-  whatsapp: MessageCircle,
-  instagram: Camera,
-  messenger: MessagesSquare,
 };
 /** Static class lists per channel: never built by concatenating a hue (Tailwind must see them). */
 const CHANNEL_BADGE: Record<ChannelType, string> = {

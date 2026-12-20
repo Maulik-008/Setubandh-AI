@@ -10,26 +10,17 @@ import type {
   WaQualityRating,
 } from '@setubandh/shared';
 import { CATEGORY_CLASSES, LineIcon } from '@setubandh/ui';
-import { Camera, MessageCircle, MessagesSquare, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { CHANNEL_ICON } from '../../channels/channelIcons';
 import { useTranslation } from 'react-i18next';
 
 const CHIP_BASE = 'inline-flex size-11 shrink-0 items-center justify-center rounded-full';
 
 /** Each channel's hue across the app (WhatsApp emerald, Messenger blue, Instagram coral). */
-const CHANNEL_CHIP: Record<ChannelType, { className: string; icon: LucideIcon }> = {
-  whatsapp: {
-    className: [CHIP_BASE, CATEGORY_CLASSES.emerald.chip, CATEGORY_CLASSES.emerald.glyph].join(' '),
-    icon: MessageCircle,
-  },
-  messenger: {
-    className: [CHIP_BASE, CATEGORY_CLASSES.blue.chip, CATEGORY_CLASSES.blue.glyph].join(' '),
-    icon: MessagesSquare,
-  },
-  instagram: {
-    className: [CHIP_BASE, CATEGORY_CLASSES.coral.chip, CATEGORY_CLASSES.coral.glyph].join(' '),
-    icon: Camera,
-  },
+const CHANNEL_CHIP: Record<ChannelType, string> = {
+  whatsapp: [CHIP_BASE, CATEGORY_CLASSES.emerald.chip, CATEGORY_CLASSES.emerald.glyph].join(' '),
+  messenger: [CHIP_BASE, CATEGORY_CLASSES.blue.chip, CATEGORY_CLASSES.blue.glyph].join(' '),
+  instagram: [CHIP_BASE, CATEGORY_CLASSES.coral.chip, CATEGORY_CLASSES.coral.glyph].join(' '),
 };
 
 const QUALITY_DOT: Record<WaQualityRating, StatusDotVariant> = {
@@ -51,7 +42,6 @@ const STATUS_DOT: Record<ChannelStatus, StatusDotVariant> = {
  */
 export function ChannelCard({ channel }: { channel: ChannelResponse }) {
   const { t } = useTranslation();
-  const chip = CHANNEL_CHIP[channel.type];
   const isWhatsapp = channel.type === 'whatsapp';
   const quality = channel.quality ?? 'UNKNOWN';
   const tierLabel = channel.tier
@@ -60,8 +50,8 @@ export function ChannelCard({ channel }: { channel: ChannelResponse }) {
   return (
     <Card padding={5}>
       <Stack direction="horizontal" gap={4} align="start">
-        <span className={chip.className}>
-          <LineIcon icon={chip.icon} />
+        <span className={CHANNEL_CHIP[channel.type]}>
+          <LineIcon icon={CHANNEL_ICON[channel.type]} />
         </span>
         <Stack gap={3}>
           <Stack gap={1}>

@@ -1,7 +1,7 @@
 # M1-24: Connect Facebook Pages and Instagram
 
 Ticket: M1-24
-Status: in progress
+Status: built (real-Meta staging check pending, see "Not verifiable here")
 Plan: [docs/plan/01-mvp-1-unified-inbox.md §4.2 "Connect Facebook and Instagram", §5, §9 week 6](../../plan/01-mvp-1-unified-inbox.md)
 Requirements:
 - FR-CH-02 (connect Facebook Pages through Facebook Login for Business; the tenant picks Pages)
@@ -115,3 +115,11 @@ Also:
 ## Not verifiable here
 
 Connecting a real Page and Instagram account in staging needs the Meta app, its Facebook Login for Business configuration and test assets (plan §5, M1-08). This is the same pending real-Meta check as M1-15 to M1-17 (`docs/guides/meta-dev-setup.md` §6a). The fake Meta covers the same calls.
+
+## Test evidence (2026-12-20)
+
+- Unit: `pnpm test` green in all 12 packages (fake Meta 10/10 with 2 new Facebook Login tests; route-permission test covers the three new routes); `pnpm lint`, `pnpm typecheck`, `pnpm ui:audit` (0 errors).
+- Integration: API 211/211, 9 of them in `facebook-connect.int.test.ts` (both ACs, limits before any Meta call, a Page taken by another workspace, a subscribe failure storing nothing, an expired code, a foreign session, no token in any response, log or Valkey value).
+- Browser: 4 new in `channels.browser.test.tsx` (connect flow, guidance for a Page without Instagram, API error inside the dialog, cancel) and 1 in `shell.browser.test.tsx` (each sidebar channel shows its own icon).
+- e2e: `channels.spec.ts` 5/5, with axe on the picker in light and dark at 375 and 1280 px; `app.spec.ts` 14/14.
+- Sandbox (`pnpm sandbox`, owner): *Connect Facebook and Instagram* → the fake Facebook Login → the picker lists *Sandbox Boutique* (Messenger and `@sandbox.boutique`) and *Sandbox Café* (fix-it steps). An empty choice shows "Choose at least one…". Connecting both Boutique assets stores a `messenger` and an `instagram` channel, routes `fb_page` and `ig_account`, two `channel.connected` audit rows, and subscribes only the Boutique Page with the plan's six fields. Opening the picker again shows both as "Already connected to this workspace". No console errors. Screenshots looked at in light, dark and at 375 px; they showed that every sidebar channel used the WhatsApp icon, which is fixed (one shared `CHANNEL_ICON` map).
