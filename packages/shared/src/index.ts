@@ -20,4 +20,5 @@ export * from './channels';
 export * from './normalised';
 export * from './inbox';
 export * from './realtime';
+export * from './saved-replies';
 export { logSafeError, type LogSafeError } from './log-safe-error';

@@ -1,4 +1,4 @@
-import type { ConversationListItem, Note, ThreadMessage } from '@setubandh/shared';
+import type { ConversationListItem, Note, SavedReply, ThreadMessage } from '@setubandh/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -159,6 +159,7 @@ function mockThread(oldestFirst: ThreadMessage[]): Log {
       });
     }),
     http.get(`/v1/conversations/${CONVERSATION_ID}/notes`, () => HttpResponse.json({ data: [] })),
+    http.get('/v1/canned-responses', () => HttpResponse.json({ data: [] })),
     http.get('/v1/attachments/:id', () =>
       HttpResponse.json({
         url: PIXEL,
@@ -381,7 +382,8 @@ function mockSending(options: { fail?: number } = {}): SendLog {
 
 const isOff = (el: HTMLElement) =>
   el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
-const replyBox = () => screen.findByRole('textbox', { name: 'Reply to Meera Iyer' });
+// The reply box is a combobox: "/" opens the saved replies.
+const replyBox = () => screen.findByRole('combobox', { name: 'Reply to Meera Iyer' });
 
 describe('the composer (M1-21)', () => {
   beforeEach(async () => {
@@ -507,7 +509,7 @@ describe('the composer (M1-21)', () => {
     const view = within(await thread());
     await view.findByText('Here is a code: FESTIVE10');
     expect(await screen.findByText(/Replying needs the "Reply" permission/)).toBeVisible();
-    expect(screen.queryByRole('textbox', { name: /Reply to/ })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /Reply to/ })).toBeNull();
     expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });
@@ -707,5 +709,145 @@ describe('private notes (M1-21)', () => {
     expect(await view.findByRole('article', { name: 'Note by Asha Agent' })).toHaveTextContent(
       'Courier booked',
     );
+  });
+});
+
+// Slice 4: saved replies in the composer. ------------------------------------------------------
+
+const savedReply = (shortcut: string, body: string, scope: SavedReply['scope'] = 'shared') => ({
+  id: id(0x6000 + shortcut.length + (scope === 'shared' ? 0 : 0x100)),
+  shortcut,
+  body,
+  scope,
+  canEdit: scope === 'personal',
+  updatedAt: '2026-12-19T08:00:00.000Z',
+});
+const REPLIES = [
+  savedReply('pickup', 'Our courier picks it up tomorrow, {{contact.first_name}}.', 'personal'),
+  savedReply('thanks', 'Hi {{contact.first_name}}, thank you! {{agent.name}}'),
+  savedReply('returns', 'Returns are free within 7 days.'),
+  savedReply('hours', 'We are open 10 to 7.'),
+];
+const mockReplies = (data: SavedReply[] = REPLIES) =>
+  worker.use(http.get('/v1/canned-responses', () => HttpResponse.json({ data })));
+
+describe('saved replies in the composer (M1-21)', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+    mockSession(true);
+    mockWorkspaces();
+  });
+
+  it('AC: "/" opens the saved replies; picking one fills its variables, and Enter sends that text', async () => {
+    mockThread(everyType());
+    const log = mockSending();
+    mockReplies();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const box = await replyBox();
+    await userEvent.click(box);
+    await userEvent.keyboard('/than');
+    const option = await screen.findByRole('option', { name: /\/thanks/ });
+    expect(option).toHaveTextContent('Shared');
+    expect(screen.queryByRole('option', { name: /\/pickup/ })).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(box.textContent).toBe('Hi Meera, thank you! Asha'));
+    expect(log.sends).toHaveLength(0);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(log.sends).toHaveLength(1));
+    expect(log.sends[0]!.body).toEqual({ text: 'Hi Meera, thank you! Asha' });
+  });
+
+  it('finds a saved reply by words in its text, not only its shortcut', async () => {
+    mockThread(everyType());
+    mockSending();
+    mockReplies();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await userEvent.click(await replyBox());
+    await userEvent.keyboard('/courier');
+    expect(await screen.findByRole('option', { name: /\/pickup/ })).toHaveTextContent('Yours');
+  });
+
+  it('says so when no saved reply matches', async () => {
+    mockThread(everyType());
+    mockSending();
+    mockReplies();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await userEvent.click(await replyBox());
+    await userEvent.keyboard('/zzz');
+    expect(await screen.findByText(/No saved reply matches/)).toBeVisible();
+  });
+
+  it('AC: the first three show as chips under an empty box, and a chip inserts its reply', async () => {
+    mockThread(everyType());
+    mockSending();
+    mockReplies();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const box = await replyBox();
+    const chips = await screen.findByRole('group', { name: 'Saved replies' });
+    expect(
+      within(chips)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['/pickup', '/thanks', '/returns']);
+    await userEvent.click(within(chips).getByRole('button', { name: '/pickup' }));
+    await waitFor(() => expect(box.textContent).toBe('Our courier picks it up tomorrow, Meera.'));
+    // The chips step aside once there is a draft, and in Note mode.
+    expect(screen.queryByRole('group', { name: 'Saved replies' })).toBeNull();
+  });
+
+  it('on a phone the chips stay hidden (they would cover the placeholder); "/" still works', async () => {
+    await page.viewport(375, 800);
+    mockThread(everyType());
+    mockSending();
+    mockReplies();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const box = await replyBox();
+    // The row is rendered once the replies load, but not displayed below the sm breakpoint.
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        '[role="group"][aria-label="Saved replies"]',
+      );
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(row.checkVisibility()).toBe(false);
+    await userEvent.click(box);
+    await userEvent.keyboard('/than');
+    expect(await screen.findByRole('option', { name: /\/thanks/ })).toBeVisible();
+  });
+
+  it('leaves a variable as typed when the customer has no name (only a phone number)', async () => {
+    mockThread(everyType());
+    mockSending();
+    mockReplies();
+    const nameless = {
+      ...CONVERSATION,
+      contact: { ...CONVERSATION.contact, name: '+919812345678' },
+    };
+    worker.use(
+      http.get(`/v1/conversations/${CONVERSATION_ID}`, () => HttpResponse.json(nameless)),
+      http.get('/v1/conversations', () =>
+        HttpResponse.json({ data: [nameless], nextCursor: null }),
+      ),
+    );
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const box = await screen.findByRole('combobox', { name: /^Reply to/ });
+    const chips = await screen.findByRole('group', { name: 'Saved replies' });
+    await userEvent.click(within(chips).getByRole('button', { name: '/thanks' }));
+    await waitFor(() => expect(box.textContent).toBe('Hi {{contact.first_name}}, thank you! Asha'));
+  });
+
+  it('Note mode has no saved replies: no chips, and "/" is just text', async () => {
+    mockThread(everyType());
+    mockNotes([]);
+    mockReplies();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await screen.findByRole('group', { name: 'Saved replies' });
+    await noteMode();
+    const box = await noteBox();
+    expect(screen.queryByRole('group', { name: 'Saved replies' })).toBeNull();
+    await userEvent.click(box);
+    await userEvent.keyboard('/than');
+    expect(screen.queryByRole('option', { name: /\/thanks/ })).toBeNull();
   });
 });

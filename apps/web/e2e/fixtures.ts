@@ -105,6 +105,25 @@ const INBOX_NOTES = [
   },
 ];
 
+const SAVED_REPLIES = [
+  {
+    id: '01900000-0000-7000-8000-00000000e300',
+    shortcut: 'pickup',
+    body: 'Our courier picks it up tomorrow, {{contact.first_name}}.',
+    scope: 'personal',
+    canEdit: true,
+    updatedAt: at(60),
+  },
+  {
+    id: '01900000-0000-7000-8000-00000000e301',
+    shortcut: 'thanks',
+    body: 'Hi {{contact.first_name}}, thank you for shopping with us! {{agent.name}}',
+    scope: 'shared',
+    canEdit: true,
+    updatedAt: at(90),
+  },
+];
+
 export async function mockSignedInApi(
   page: Page,
   options: { emailVerified?: boolean; channels?: object[] } = {},
@@ -148,6 +167,9 @@ export async function mockSignedInApi(
   await page.route('**/v1/conversations/*', (route) => route.fulfill(json(conversations[0])));
   await page.route('**/v1/conversations/*/messages*', (route) =>
     route.fulfill(json({ data: INBOX_THREAD.toReversed(), nextCursor: null })),
+  );
+  await page.route('**/v1/canned-responses', (route) =>
+    route.fulfill(json({ data: SAVED_REPLIES })),
   );
   await page.route('**/v1/conversations/*/notes', (route) =>
     route.fulfill(json({ data: INBOX_NOTES })),

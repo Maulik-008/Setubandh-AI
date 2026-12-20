@@ -1,7 +1,7 @@
 # M1-21: Thread and composer
 
 Ticket: M1-21
-Status: in progress. Slices 1 to 3 of 4 are done (2026-12-20).
+Status: done (2026-12-20). All four slices are built and tested; the real-Meta check of sending is part of `docs/guides/meta-dev-setup.md` §6a.
 Plan: [docs/plan/01-mvp-1-unified-inbox.md §8, week 5](../../plan/01-mvp-1-unified-inbox.md)
 Requirements:
 - P2-07, FR-INBOX-10..13, 16, 47
@@ -21,7 +21,7 @@ The ticket is well past ~600 changed lines, so it lands in four reviewable slice
 1. **Thread read path (done).** Thread API, every message type rendered, live delivery ticks.
 2. **Send (done).** `POST /v1/conversations/:id/messages` with `Idempotency-Key`, an outbound queue in the worker using `WhatsAppSender`, `message_external_ids` written on send, failed reason plus `POST …/messages/:mid/retry`, and the composer (text, emoji, attachments, Enter to send).
 3. **Notes and mentions (done).** The `notes` table (§11.3, RLS and an isolation test), `POST /v1/conversations/:id/notes`, notes in the thread as tint-amber "Note" cards, `@mention` picker, and a mention notification. The notification centre itself is M1-29.
-4. **Saved replies.** The `canned_responses` table, CRUD with `saved_replies.manage_own` and `saved_replies.manage_shared`, the `/` picker and chips in the composer, and variables (`{{contact.first_name}}`, `{{agent.name}}`).
+4. **Saved replies (done).** The `canned_responses` table, CRUD with `saved_replies.manage_own` and `saved_replies.manage_shared`, the `/` picker and chips in the composer, and variables (`{{contact.first_name}}`, `{{agent.name}}`).
 
 ## Slice 1: thread read path
 
@@ -177,3 +177,54 @@ The notification's `data` holds the conversation, the note, the author and a 140
 | Live for the team | API: `realtime.int.test.ts` "relays note.created…". Web: `bind.test.ts` "refetches only that conversation's notes…", `thread.browser.test.tsx` "AC (live): a note.created event…". Sandbox: a second browser (Asha) showed the note within a few milliseconds of saving |
 | Permissions and isolation | API: 403 without `inbox.reply`, 404 for a conversation the agent cannot see; isolation suite fixtures for GET and POST `…/notes`; DB isolation seeds for `notes` and `notifications` |
 | Accessibility | `e2e/app.spec.ts` "the composer in Note mode, with the @mention menu open, is axe clean" (light and dark), and the axe sweep of the open thread, which now has a note card |
+
+## Slice 4: saved replies
+
+### What it adds
+
+- **Shared:** `createSavedReplyRequestSchema` and `updateSavedReplyRequestSchema`.
+  - The shortcut is trimmed, loses a leading "/", and is lower-cased. It is 1 to 32 letters, digits, "-" or "_", and starts with a letter or digit.
+  - The text is 1 to 4,096 characters, and only `{{contact.first_name}}` and `{{agent.name}}` are accepted as variables. Spaces inside the braces are allowed.
+  - Scope is `shared` or `personal`, set at creation and never changed.
+  - `savedReplySchema` carries `canEdit` for the viewer.
+  - `fillSavedReply(body, { contactName, agentName })` fills the variables.
+- **Database:** migration 0021 adds `canned_responses` (requirements §11.3): `owner_membership_id` (null means shared), `shortcut`, `body`. The unique key is (tenant, owner, shortcut) with `NULLS NOT DISTINCT`, so a shortcut is unique within its scope. The table has RLS (USING and WITH CHECK), FORCE RLS, an index that starts with `tenant_id`, and a seed row in the isolation suite.
+
+#### API (`apps/api/src/modules/saved-replies`)
+
+| Route | Permission | Behaviour |
+|---|---|---|
+| `GET /v1/canned-responses` | any member | The shared replies and the viewer's own, by shortcut. Nobody else's personal replies |
+| `POST /v1/canned-responses` | `saved_replies.manage_own`; a shared reply also needs `saved_replies.manage_shared` | 201. 409 `CONFLICT` with the shortcut field when the shortcut is taken in that scope; 422 for invalid input |
+| `PATCH /v1/canned-responses/:id` | as above, by the reply's scope | Changes the shortcut or text. Another member's personal reply answers 404, for the owner too |
+| `DELETE /v1/canned-responses/:id` | as above | 204; 404 as above |
+
+#### Web
+
+- **Settings › Saved replies** lists the shared replies and your own: the shortcut, whether it is shared or yours, and the text.
+  - Edit and Delete appear only where the API's `canEdit` allows.
+  - "New saved reply" (the view's ink CTA) opens a dialog with the shortcut, the text (its help names the two variables) and, for members who may share, who can use it.
+  - A taken shortcut shows its reason under the field.
+  - Delete asks first, like removing a member.
+  - The empty, loading and error states are designed.
+- **In the composer (Reply mode only):**
+  - "/" opens a picker that searches the shortcut and the text. Each row shows the scope and a one-line preview.
+  - From the `sm` breakpoint up, the first three replies show as chips while the box is empty. On a phone the row would cover the placeholder, so it is hidden there; "/" works on every screen.
+  - Picking a reply puts its text in the box with the variables filled in, for the agent to check before sending.
+
+### Decisions
+
+- **Variables are filled in the browser, when the reply is inserted.** The agent sees exactly what will be sent and can edit it. The server stores the text as typed. A value that is not known stays as `{{variable}}`, so the agent notices it rather than sending "Hi ,". A contact with no profile name is stored under its phone number, and that does not count as a first name either.
+- **An unknown variable is refused when the reply is saved** (422 that names the two variables), so a typo such as `{{contact.name}}` cannot reach a customer.
+- **The owner cannot see members' personal replies.** "Personal" means personal. Admins manage only the shared ones.
+- **The scope never changes.** Sharing a personal reply means creating a shared one, so a reply never becomes visible to the team without someone deciding to share it.
+- **Fixed while building it:** the `@` mention picker used a prop name that does not exist (`emptyContent`). Its "No teammate with that name" text now shows (`emptySearchText`), and names with spaces narrow as you type (`hasMultiWordQuery`).
+
+### Acceptance criteria and tests (slice 4)
+
+| Criterion | Test |
+|---|---|
+| Saved replies CRUD, shared and personal | API: `saved-replies.int.test.ts` "AC: shared replies reach everyone; a personal reply only its owner", "AC: shared replies need manage_shared…", "another member's personal reply does not exist for you (404)…", "a shortcut is unique within its scope…", "validates input with 422…". Web: `savedReplies.browser.test.tsx` (9 tests: list and permissions, create shared and personal, form checks, 409 under the field, edit and delete, empty, error and viewer states). Sandbox: an owner and an agent created, listed and edited replies; a duplicate showed its reason; the owner did not see the agent's personal reply |
+| `/` and chips in the composer, with variables | Shared: `saved-replies.test.ts` (normalising, validation, `fillSavedReply`, including a phone number used as a name). Web: `thread.browser.test.tsx` "AC: '/' opens the saved replies…", "finds a saved reply by words in its text…", "says so when no saved reply matches", "AC: the first three show as chips…", "on a phone the chips stay hidden…", "leaves a variable as typed…", "Note mode has no saved replies…". Sandbox: "/than" then Enter filled "Hi Kavya, … Asha Agent", and the fake Meta received that text |
+| Permissions and isolation | Every route declares `@RequirePermission`. The isolation suite has fixtures for PATCH and DELETE `/v1/canned-responses/:id`, and the list in tenant B never returns A's ids. DB isolation seed for `canned_responses` |
+| Accessibility | `e2e/app.spec.ts` "the '/' saved-reply picker and the saved-reply dialog are axe clean" (light and dark), and the sweep of `/settings/saved-replies` at 375 and 1280 px |

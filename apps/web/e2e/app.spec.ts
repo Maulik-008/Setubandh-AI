@@ -61,6 +61,28 @@ for (const colorScheme of COLOR_SCHEMES) {
       await expectAccessible();
     });
 
+    test('AC: the "/" saved-reply picker and the saved-reply dialog are axe clean (M1-21)', async ({
+      page,
+      expectAccessible,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
+      await mockSignedInApi(page);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto('/inbox/01900000-0000-7000-8000-00000000c000');
+      const box = page.getByRole('combobox', { name: 'Reply to Meera Iyer' });
+      await expect(page.getByRole('group', { name: 'Saved replies' })).toBeVisible();
+      await box.click();
+      await box.pressSequentially('/th');
+      await expect(page.getByRole('option', { name: /\/thanks/ })).toBeVisible();
+      await expectAccessible();
+
+      await page.goto('/settings/saved-replies');
+      await page.getByRole('button', { name: 'New saved reply' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.waitForTimeout(400); // the dialog's fade-in, so colours are final
+      await expectAccessible();
+    });
+
     test('key screens match their baselines', async ({ page }) => {
       await mockSignedInApi(page);
       await page.goto('/');

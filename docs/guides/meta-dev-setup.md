@@ -121,7 +121,8 @@ The automated tests run the whole connect flow against a fake Graph API. This ch
 6. Open `https://<web tunnel host>/settings/channels`, sign in as the Owner, and click **Connect WhatsApp**. Finish the popup with your test business and number.
 7. Expected: the page shows the number with its display name, quality and messaging limit, plus the payment-method reminder. In the database, `channels` has one row, `channel_routes` has two (`wa_phone_number`, `wa_business_account`) and `wa_templates` has your templates.
 8. Send a WhatsApp message to the number. A row appears in `webhook_events` with your workspace's `tenant_id` (routed through the new `channel_routes`).
-9. If the popup closes without connecting, check the browser console. Then check that the `extras` in `apps/web/src/channels/facebookSdk.ts` (`EMBEDDED_SIGNUP_EXTRAS`) still match Meta's current Embedded Signup v4 docs.
+9. **Reply (M1-21).** Open the conversation from step 8 in the inbox and send a reply. Expected: the reply shows Queued, then Sent, and arrives on the phone. It shows Delivered, then Read once you open it on the phone. A reply sent more than 24 hours after the customer's last message fails with Meta's reason (error 131047) and shows **Retry**.
+10. If the popup closes without connecting, check the browser console. Then check that the `extras` in `apps/web/src/channels/facebookSdk.ts` (`EMBEDDED_SIGNUP_EXTRAS`) still match Meta's current Embedded Signup v4 docs.
 
 ## 7. Graph API version
 

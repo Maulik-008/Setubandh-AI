@@ -24,6 +24,7 @@ interface Tenant {
   attachmentId: string; // media of an inbound message (M1-18)
   conversationId: string; // its conversation (M1-20)
   messageId: string; // that inbound message (M1-21)
+  savedReplyId: string; // a shared saved reply (M1-21)
 }
 
 /**
@@ -57,6 +58,11 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
     params: { id: a.conversationId },
     body: { body: 'Note from B' },
   }),
+  'PATCH /v1/canned-responses/:id': (a) => ({
+    params: { id: a.savedReplyId },
+    body: { body: 'Changed by B' },
+  }),
+  'DELETE /v1/canned-responses/:id': (a) => ({ params: { id: a.savedReplyId } }),
   'POST /v1/conversations/:id/messages/:messageId/retry': (a) => ({
     params: { id: a.conversationId, messageId: a.messageId },
   }),
@@ -147,7 +153,15 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       t.db.adminUrl,
       workspaceId,
     );
+    const savedReplyId = (
+      await call('POST', '/v1/canned-responses', owner, workspaceId, {
+        shortcut: 'thanks',
+        body: 'Thank you!',
+        scope: 'shared',
+      })
+    ).json<{ id: string }>().id;
     return {
+      savedReplyId,
       owner,
       workspaceId,
       memberId,
@@ -218,6 +232,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       a.attachmentId,
       a.conversationId,
       a.messageId,
+      a.savedReplyId,
       a.owner.userId,
       a.owner.email,
     ];

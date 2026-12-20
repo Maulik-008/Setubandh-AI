@@ -107,6 +107,7 @@ export function ConversationPane({
           key={selectedId}
           conversationId={selectedId}
           contactName={conversation?.contact.name ?? t('inbox.pane.customer')}
+          customerName={conversation?.contact.name ?? null}
         />
       </Can>
     </span>

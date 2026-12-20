@@ -18,6 +18,7 @@ import { WebhooksModule } from './modules/webhooks';
 import { ChannelsModule } from './modules/channels';
 import { InboxModule } from './modules/inbox';
 import { RealtimeModule } from './modules/realtime';
+import { SavedRepliesModule } from './modules/saved-replies';
 
 /** Root module of the api app. Feature modules are added here as tickets land. */
 @Module({
@@ -36,6 +37,7 @@ import { RealtimeModule } from './modules/realtime';
     ChannelsModule,
     InboxModule,
     RealtimeModule,
+    SavedRepliesModule,
     WebhooksModule,
     HealthModule,
     ExampleModule,

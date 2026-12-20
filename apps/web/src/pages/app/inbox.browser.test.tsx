@@ -97,6 +97,7 @@ function mockInbox(rows: ConversationListItem[], options: { channels?: object[] 
       HttpResponse.json({ data: [], nextCursor: null }),
     ),
     http.get('/v1/conversations/:id/notes', () => HttpResponse.json({ data: [] })),
+    http.get('/v1/canned-responses', () => HttpResponse.json({ data: [] })),
     http.post('/v1/conversations/:id/read', ({ params }) => {
       log.reads.push(String(params.id));
       return new HttpResponse(null, { status: 204 });

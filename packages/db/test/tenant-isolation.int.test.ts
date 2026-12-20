@@ -246,6 +246,8 @@ const SEED_ROW: Record<string, (t: string) => string> = {
   },
   notifications: (t) =>
     `INSERT INTO notifications (id, tenant_id, membership_id, type) VALUES ('${uuidv7()}', '${t}', '${uuidv7()}', 'mention')`,
+  canned_responses: (t) =>
+    `INSERT INTO canned_responses (id, tenant_id, shortcut, body) VALUES ('${uuidv7()}', '${t}', 'thanks', 'Thank you!')`,
   attachments: (t) => {
     const channel = uuidv7();
     return `${seedChannelSql(t, channel)};

@@ -592,9 +592,9 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-21 Thread and composer
 **Build:** thread rendering for all types with sender labels and status ticks; failed message with reason + Retry; composer with Reply / Note, emoji, attachments, saved replies (`/` and chips), Enter to send; notes with `@mentions`; saved replies CRUD (shared and personal).
 **Acceptance:**
-- [ ] Every inbound type from M1-17 renders.
-- [ ] An outbound message moves queued → sent → delivered → read live.
-- [ ] A note never reaches the customer; a mention notifies the member.
+- [x] Every inbound type from M1-17 renders.
+- [x] An outbound message moves queued → sent → delivered → read live. (Checked against the fake Meta in the sandbox; the real-Meta run is in `docs/guides/meta-dev-setup.md` §6a.)
+- [x] A note never reaches the customer; a mention notifies the member. (Spec and tests: `docs/specs/m1-21-thread-composer/spec.md`.)
 
 #### M1-22 24-hour window and templates
 **Build:** shared `canSendFreeform(conversation)` in `packages/channels`; header countdown; WhatsApp closed-window template picker with variable inputs and preview; template sync on connect and on `message_template_status_update`; Instagram / Messenger closed-window state.

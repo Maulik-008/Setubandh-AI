@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -268,4 +269,26 @@ export const notifications = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('notifications_tenant_member_idx').on(t.tenantId, t.membershipId, t.createdAt)],
+);
+
+/**
+ * Saved replies (requirements §11.3 `canned_responses`, FR-INBOX-47). `owner_membership_id` null
+ * means shared with the workspace; otherwise only that member sees it. A shortcut is unique within
+ * its scope (shared, or one member's own), so `/thanks` can be both a shared and a personal reply.
+ */
+export const cannedResponses = pgTable(
+  'canned_responses',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    ownerMembershipId: uuid('owner_membership_id'),
+    shortcut: text('shortcut').notNull(),
+    body: text('body').notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    unique('canned_responses_scope_shortcut_uq')
+      .on(t.tenantId, t.ownerMembershipId, t.shortcut)
+      .nullsNotDistinct(),
+  ],
 );

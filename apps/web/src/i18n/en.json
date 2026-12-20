@@ -204,7 +204,7 @@
     },
     "composer": {
       "label": "Reply to {{name}}",
-      "placeholder": "Write a reply. Enter sends, Shift+Enter adds a line.",
+      "placeholder": "Write a reply. Type / for saved replies. Enter sends, Shift+Enter adds a line.",
       "attach": "Attach a file",
       "emoji": "Insert emoji",
       "emojiPicker": "Emoji",
@@ -229,7 +229,15 @@
       "inputLabel": "Private note for your team",
       "placeholder": "Write a note for your team. Type @ to mention a teammate.",
       "noMatch": "No teammate with that name",
-      "failed": "The note was not saved: {{reason}} Your text is kept."
+      "failed": "The note was not saved: {{reason}} Your text is kept.",
+      "menu": "Teammates"
+    },
+    "savedReplies": {
+      "menu": "Saved replies",
+      "chips": "Saved replies",
+      "shared": "Shared",
+      "personal": "Yours",
+      "noMatch": "No saved reply matches. Add one in Settings, Saved replies."
     }
   },
   "notFound": {
@@ -406,9 +414,34 @@
     },
     "savedReplies": {
       "title": "Saved replies",
-      "lead": "Answers your team sends often, ready to insert with a few keystrokes.",
+      "lead": "Answers your team sends often. Type / in a reply to insert one.",
+      "new": "New saved reply",
       "emptyTitle": "No saved replies yet",
-      "emptyLead": "You can create them once the inbox opens. They will be shared with your team or kept to yourself."
+      "emptyLead": "Create one for an answer you type often, like delivery times or return rules. Then type / in a reply to insert it.",
+      "shortcut": "Shortcut",
+      "shortcutHelp": "One word, typed after / in a reply. Letters, numbers, - and _.",
+      "body": "Reply",
+      "bodyHelp": "{{contact.first_name}} and {{agent.name}} are filled in when you insert the reply.",
+      "scope": "Who can use it",
+      "sharedOption": "Everyone in the workspace",
+      "sharedHelp": "Admins and owners can change it.",
+      "personalOption": "Only me",
+      "personalHelp": "Nobody else sees it.",
+      "save": "Save reply",
+      "saved": "Saved /{{shortcut}}",
+      "newTitle": "New saved reply",
+      "editTitle": "Edit /{{shortcut}}",
+      "dialogLead": "Check the text once: it goes into the reply box exactly as written here.",
+      "actions": "Actions",
+      "edit": "Edit",
+      "editTooltip": "Edit /{{shortcut}}",
+      "delete": "Delete",
+      "deleteTooltip": "Delete /{{shortcut}}",
+      "deleteTitle": "Delete /{{shortcut}}?",
+      "deleteSharedLead": "Your team will no longer be able to insert it. Messages already sent stay as they are.",
+      "deletePersonalLead": "You will no longer be able to insert it. Messages already sent stay as they are.",
+      "deleteConfirm": "Delete reply",
+      "deleted": "Deleted /{{shortcut}}"
     },
     "profile": {
       "title": "Your profile",

@@ -16,6 +16,8 @@ import {
   MESSAGE_CAPTION_MAX,
   MESSAGE_TEXT_MAX,
   NOTE_BODY_MAX,
+  fillSavedReply,
+  type SavedReply,
 } from '@setubandh/shared';
 import { CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
 import { FileText, NotebookPen, Paperclip, Reply, Smile } from 'lucide-react';
@@ -23,7 +25,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../../api/client';
 import { uploadAttachment, useCreateNote, useSendMessage } from '../../../../api/inbox';
+import { useSavedReplies } from '../../../../api/savedReplies';
 import { useMembers } from '../../../../api/settings';
+import { useSession } from '../../../../auth/SessionProvider';
 
 type Mode = 'reply' | 'note';
 
@@ -61,6 +65,15 @@ interface Attached {
   uploading: boolean;
 }
 
+/** How many saved replies show as chips under an empty reply box. */
+const CHIPS = 3;
+
+/** A one-line preview of a saved reply, for the picker and chip tooltips. */
+const excerpt = (text: string, max = 90) => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+};
+
 const reasonOf = (error: unknown) =>
   error instanceof ApiError
     ? (Object.values(error.fields)[0] ?? error.message)
@@ -73,18 +86,28 @@ const reasonOf = (error: unknown) =>
  *
  * In Note mode (FR-INBOX-16) the same box writes a private note instead: no attachments, and "@"
  * picks a teammate to notify. A note goes to its own endpoint, never to the channel.
+ *
+ * Saved replies (FR-INBOX-47): "/" opens a picker, and a few show as chips while the box is empty.
+ * Either way the reply goes into the box with its variables filled in, for the agent to check
+ * before sending; a value we do not know stays as `{{variable}}` so it is noticed.
  */
 export function Composer({
   conversationId,
   contactName,
+  customerName,
 }: {
   conversationId: string;
+  /** For the input's label: the customer's name, or a generic word when there is none. */
   contactName: string;
+  /** The customer's real name, if known, for `{{contact.first_name}}`. */
+  customerName: string | null;
 }) {
   const { t } = useTranslation();
   const send = useSendMessage(conversationId);
   const createNote = useCreateNote(conversationId);
   const members = useMembers();
+  const savedReplies = useSavedReplies();
+  const { state: session } = useSession();
   const [mode, setMode] = useState<Mode>('reply');
   /** Teammates picked from the "@" menu: membership id by the "@Name" put into the text. */
   const picked = useRef(new Map<string, string>());
@@ -128,9 +151,40 @@ export function Composer({
         picked.current.set(tag, item.id);
         return { value: tag, label: tag, variant: CATEGORY_BADGE_VARIANT.amber };
       },
-      emptyContent: t('inbox.notes.noMatch'),
+      emptySearchText: t('inbox.notes.noMatch'),
+      menuLabel: t('inbox.notes.menu'),
+      // Names have spaces: "@Asha A" still narrows to Asha Agent.
+      hasMultiWordQuery: true,
     };
   }, [members.data, t]);
+
+  const fill = (reply: SavedReply) =>
+    fillSavedReply(reply.body, { contactName: customerName, agentName: session.user?.name });
+
+  const savedTrigger: ChatComposerTrigger = {
+    character: '/',
+    searchSource: createStaticSource(
+      (savedReplies.data ?? []).map((reply) => ({
+        id: reply.id,
+        label: `/${reply.shortcut}`,
+        auxiliaryData: reply,
+      })),
+      { keywords: (item) => [item.auxiliaryData.body] },
+    ),
+    renderItem: (item) => {
+      const reply = item.auxiliaryData as SavedReply;
+      return (
+        <TypeaheadItem
+          item={item}
+          description={`${t(`inbox.savedReplies.${reply.scope}`)} · ${excerpt(reply.body)}`}
+        />
+      );
+    },
+    onSelect: (item) => fill(item.auxiliaryData as SavedReply),
+    emptySearchText: t('inbox.savedReplies.noMatch'),
+    menuLabel: t('inbox.savedReplies.menu'),
+  };
+  const chips = isNote || text.length > 0 ? [] : (savedReplies.data ?? []).slice(0, CHIPS);
 
   // A changed draft is a different message: it gets a new key.
   const edit = (value: string) => {
@@ -348,7 +402,7 @@ export function Composer({
               submit();
             }}
             onFiles={isNote ? undefined : attach}
-            triggers={isNote ? [mentionTrigger] : undefined}
+            triggers={isNote ? [mentionTrigger] : [savedTrigger]}
             hasHistory={false}
             pasteAsToken={false}
             maxRows={6}
@@ -360,6 +414,30 @@ export function Composer({
             placeholder={isNote ? t('inbox.notes.placeholder') : t('inbox.composer.placeholder')}
             isDisabled={pending}
           />
+        }
+        footerActions={
+          chips.length > 0 ? (
+            <span
+              role="group"
+              aria-label={t('inbox.savedReplies.chips')}
+              // From sm up: on a phone the row would cover the placeholder; "/" works everywhere.
+              className="hidden min-w-0 flex-wrap items-center gap-1 sm:flex"
+            >
+              {chips.map((reply) => (
+                <Button
+                  key={reply.id}
+                  size="sm"
+                  label={`/${reply.shortcut}`}
+                  tooltip={excerpt(reply.body)}
+                  isDisabled={pending}
+                  onClick={() => {
+                    input.current?.insertText(fill(reply));
+                    input.current?.focus();
+                  }}
+                />
+              ))}
+            </span>
+          ) : undefined
         }
         sendButton={<ChatSendButton isDisabled={!canSend} onSend={submit} />}
       />
