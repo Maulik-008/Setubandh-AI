@@ -87,6 +87,24 @@ const WINDOW_MS = 24 * 3600 * 1000;
  */
 @Injectable()
 export class InboxRepository {
+  /**
+   * Channel health (M1-26): records that Meta delivered for these channels. Written at most once
+   * a minute per channel, so a busy channel does not rewrite its row on every webhook.
+   */
+  async touchChannels(tx: TenantTx, ids: ReadonlyArray<string | null>): Promise<void> {
+    const list = [...new Set(ids.filter((id): id is string => id !== null))];
+    if (list.length === 0) return;
+    await tx
+      .update(channels)
+      .set({ lastWebhookAt: sql`now()` })
+      .where(
+        and(
+          inArray(channels.id, list),
+          sql`(${channels.lastWebhookAt} IS NULL OR ${channels.lastWebhookAt} < now() - interval '1 minute')`,
+        ),
+      );
+  }
+
   /** The WhatsApp channel of this workspace that owns the phone number id. */
   async channelFor(tx: TenantTx, phoneNumberId: string | null): Promise<string | null> {
     return this.channelByAsset(tx, 'whatsapp', phoneNumberId);

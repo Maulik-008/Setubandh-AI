@@ -215,6 +215,7 @@ export class MetaEventProcessor extends WorkerHost {
 
         if (missing > 0 && !lastAttempt) throw new StatusTargetMissingError();
 
+        await this.inbox.touchChannels(tx, [...channelIds.values()]);
         await this.markProcessed(tx, webhookEventId, missing > 0 ? 'status_target_missing' : null);
       });
     } catch (error) {
@@ -362,6 +363,7 @@ export class MetaEventProcessor extends WorkerHost {
             }
           }
         }
+        await this.inbox.touchChannels(tx, [...channelIds.values()]);
         await this.markProcessed(tx, webhookEventId, null);
       });
     } catch (error) {

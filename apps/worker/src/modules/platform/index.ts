@@ -1,5 +1,6 @@
 // Public entry of the platform jobs module.
 export { PlatformModule } from './platform.module';
+export { ChannelHealthService, type ChannelCheckOutcome } from './channel-health.service';
 export {
   AUDIT_PARTITIONS_JOB,
   AUDIT_PARTITIONS_SCHEDULE,

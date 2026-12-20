@@ -7,6 +7,7 @@ import {
   MetaMessagingSender,
   openPageCredentials,
   openWhatsappCredentials,
+  sendFailureReason,
   toChannelSendError,
   WhatsAppSender,
   type SecretBox,
@@ -36,6 +37,7 @@ import { UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { AppEvents } from '../../core/events';
 import { ObjectStorage } from '../../core/storage';
+import { ChannelHealthService } from '../platform';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
 
 export type MessageSendOutcome =
@@ -77,6 +79,7 @@ export class MessageSendProcessor extends WorkerHost {
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     private readonly storage: ObjectStorage,
     private readonly events: AppEvents,
+    private readonly health: ChannelHealthService,
   ) {
     super();
   }
@@ -136,6 +139,25 @@ export class MessageSendProcessor extends WorkerHost {
         { jobId: job.id, tenantId: data.tenantId, messageId: data.messageId, code: failure.code },
         'Message failed',
       );
+      if (failure.needsAttention) {
+        // The token or a permission is broken (M1-26): flag the channel once and tell the admins.
+        try {
+          await this.health.flag(
+            data.tenantId,
+            row.channelId,
+            sendFailureReason(Number(failure.code)),
+          );
+        } catch (flagError) {
+          this.logger.error(
+            {
+              tenantId: data.tenantId,
+              channelId: row.channelId,
+              err: (flagError as Error).message,
+            },
+            'Could not flag the channel',
+          );
+        }
+      }
       return { status: 'failed', code: failure.code };
     }
   }
@@ -207,8 +229,10 @@ export class MessageSendProcessor extends WorkerHost {
     error: unknown,
     job: Job,
     channelType: LoadedMessage['channelType'],
-  ): { code: string; text: string } | null {
-    if (error instanceof FinalFailure) return { code: error.code, text: error.text };
+  ): { code: string; text: string; needsAttention: boolean } | null {
+    if (error instanceof FinalFailure) {
+      return { code: error.code, text: error.text, needsAttention: false };
+    }
     const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
     const sendError: ChannelSendError =
       channelType === 'whatsapp'
@@ -222,7 +246,11 @@ export class MessageSendProcessor extends WorkerHost {
           ? job.attemptsMade === 0 && !lastAttempt
           : false;
     if (retry) return null;
-    return { code: String(mapped.code), text: mapped.message };
+    return {
+      code: String(mapped.code),
+      text: mapped.message,
+      needsAttention: mapped.channelState === 'needs_attention',
+    };
   }
 
   /** The template as synced, for its variable names; it may have been deleted since. */

@@ -1,12 +1,21 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { sql, type Database } from '@setubandh/db';
-import { MEDIA_DOWNLOAD_JOB, MEDIA_QUEUE, type MediaDownloadJob } from '@setubandh/shared';
-import type { Job, Queue } from 'bullmq';
+import {
+  CHANNEL_CHECK_JOB,
+  CHANNELS_HEALTH_CRON,
+  CHANNELS_HEALTH_JOB,
+  channelCheckJobSchema,
+  MEDIA_DOWNLOAD_JOB,
+  MEDIA_QUEUE,
+  type MediaDownloadJob,
+} from '@setubandh/shared';
+import { UnrecoverableError, type Job, type Queue } from 'bullmq';
 import { DATABASE } from '../../core/database';
+import { ChannelHealthService } from './channel-health.service';
+import { PLATFORM_QUEUE } from './queue';
 
-/** Queue for platform-level jobs (`platform.*`), the only jobs allowed without a tenantId (§5.2). */
-export const PLATFORM_QUEUE = 'platform';
+export { PLATFORM_QUEUE };
 
 /**
  * Keeps monthly partitions prepared ahead of time: the audit logs (M1-12) and, since M1-15,
@@ -35,6 +44,7 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
     @InjectQueue(PLATFORM_QUEUE) private readonly queue: Queue,
     @InjectQueue(MEDIA_QUEUE) private readonly mediaQueue: Queue,
     @Inject(DATABASE) private readonly db: Database,
+    private readonly health: ChannelHealthService,
   ) {
     super();
   }
@@ -50,6 +60,11 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
       MEDIA_SWEEP_JOB,
       { pattern: MEDIA_SWEEP_SCHEDULE, tz: 'UTC' },
       { name: MEDIA_SWEEP_JOB },
+    );
+    await this.queue.upsertJobScheduler(
+      CHANNELS_HEALTH_JOB,
+      { pattern: CHANNELS_HEALTH_CRON, tz: 'UTC' },
+      { name: CHANNELS_HEALTH_JOB },
     );
     await this.queue.add(AUDIT_PARTITIONS_JOB, {}, { jobId: `${AUDIT_PARTITIONS_JOB}.boot` });
   }
@@ -69,6 +84,16 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
       }
       case MEDIA_SWEEP_JOB:
         return this.sweepMedia(job);
+      case CHANNELS_HEALTH_JOB: {
+        const queued = await this.health.fanOut();
+        this.logger.log({ jobId: job.id, queued }, 'Channel checks queued');
+        return { queued };
+      }
+      case CHANNEL_CHECK_JOB: {
+        const parsed = channelCheckJobSchema.safeParse(job.data);
+        if (!parsed.success) throw new UnrecoverableError('Invalid channel check job');
+        return this.health.check(parsed.data.tenantId, parsed.data.channelId);
+      }
       default:
         this.logger.warn({ jobId: job.id, jobName: job.name }, 'Unknown platform job');
         throw new Error(`Unknown job: ${job.name}`);

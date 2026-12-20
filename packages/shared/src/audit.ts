@@ -10,6 +10,10 @@ export const AUDIT_ACTIONS = [
   'workspace.settings_changed',
   'workspace.ownership_transferred',
   'channel.connected',
+  // M1-26: channel health.
+  'channel.needs_attention',
+  'channel.disconnected',
+  'channel.reconnected',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

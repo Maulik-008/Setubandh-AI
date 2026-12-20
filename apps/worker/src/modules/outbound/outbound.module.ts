@@ -3,12 +3,13 @@ import { Module } from '@nestjs/common';
 import { createSecretBox, GraphClient } from '@setubandh/channels';
 import { OUTBOUND_QUEUE } from '@setubandh/shared';
 import { ENV, type AppEnv } from '../../core/env';
+import { PlatformModule } from '../platform';
 import { MessageSendProcessor } from './outbound.processor';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
 
 /** Sends the team's replies through the channel (M1-21). */
 @Module({
-  imports: [BullModule.registerQueue({ name: OUTBOUND_QUEUE })],
+  imports: [BullModule.registerQueue({ name: OUTBOUND_QUEUE }), PlatformModule],
   providers: [
     MessageSendProcessor,
     {

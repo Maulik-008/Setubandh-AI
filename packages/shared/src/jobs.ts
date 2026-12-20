@@ -78,12 +78,13 @@ export const templatesSyncJobSchema = z
 export type TemplatesSyncJob = z.infer<typeof templatesSyncJobSchema>;
 
 /**
- * Channel health (M1-26; requirements §10.9): `channels.health` runs once a day and queues one
- * `channel.check` per channel that is not disconnected. The check job id is
+ * Channel health (M1-26; requirements §10.9 `channels.health`): the daily job queues one check
+ * per channel that is not disconnected. Both run on the worker's platform queue, the one place
+ * allowed to read across workspaces (ids only). The check job id is
  * `check-{channelId}-{yyyy-mm-dd}`, so a day's check runs once even if the fan-out repeats.
  */
-export const CHANNELS_HEALTH_JOB = 'channels.health';
-export const CHANNEL_CHECK_JOB = 'channel.check';
+export const CHANNELS_HEALTH_JOB = 'platform.channels-health';
+export const CHANNEL_CHECK_JOB = 'platform.channel-check';
 /** Every day at 03:17 UTC (off the hour, outside Indian business hours). */
 export const CHANNELS_HEALTH_CRON = '17 3 * * *';
 
