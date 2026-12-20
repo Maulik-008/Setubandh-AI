@@ -407,7 +407,11 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
 
     if (method === 'GET' && edge === 'message_templates' && id === wabaId) {
       return {
-        data: state.data.templates.map((t) => ({ ...t, quality_score: { score: 'UNKNOWN' } })),
+        data: state.data.templates.map(({ rejectedReason, ...t }) => ({
+          ...t,
+          rejected_reason: rejectedReason ?? 'NONE',
+          quality_score: { score: 'UNKNOWN' },
+        })),
         paging: { cursors: { before: 'start', after: 'end' } },
       };
     }
@@ -557,9 +561,10 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
           error: 'name (a sandbox template) and status (APPROVED, REJECTED, PAUSED) are required.',
         });
       }
-      template.status = event as SandboxTemplate['status'];
-      state.save();
       const reason = event === 'REJECTED' ? 'INVALID_FORMAT' : null;
+      template.status = event as SandboxTemplate['status'];
+      template.rejectedReason = reason;
+      state.save();
       const statuses: (number | null)[] = [];
       for (const wabaId of new Set(state.data.phones.map((p) => p.wabaId))) {
         statuses.push(

@@ -22,6 +22,8 @@ export interface SandboxTemplate {
   language: string;
   category: string;
   status: 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED';
+  /** Meta's reason for a rejection, as its template list returns it (M1-22). */
+  rejectedReason?: string | null;
   components: Record<string, unknown>[];
 }
 
