@@ -64,10 +64,11 @@ export function WebhookDetailPage() {
       <Card padding={6}>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           {facts.map(([term, value]) => (
-            <span key={term} className="flex min-w-0 flex-col gap-1">
+            // HTML allows only <div> to group a term with its value inside <dl>.
+            <div key={term} className="flex min-w-0 flex-col gap-1">
               <dt className="font-mono text-xs tracking-wider text-secondary uppercase">{term}</dt>
               <dd className="text-sm break-words">{value}</dd>
-            </span>
+            </div>
           ))}
         </dl>
       </Card>

@@ -110,10 +110,11 @@ export function TenantDetailPage() {
             ['Time zone', t.timezone],
             ['Created', formatDate(t.createdAt)],
           ].map(([term, value]) => (
-            <span key={term} className="flex flex-col gap-1">
+            // HTML allows only <div> to group a term with its value inside <dl>.
+            <div key={term} className="flex flex-col gap-1">
               <dt className="font-mono text-xs tracking-wider text-secondary uppercase">{term}</dt>
               <dd className="text-sm">{value}</dd>
-            </span>
+            </div>
           ))}
         </dl>
         <span className="flex flex-col gap-1">
