@@ -9,7 +9,7 @@ import { adminQuery } from '@setubandh/testing';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
-import { seedChannel, seedConversation } from './support/inbox';
+import { parseAppEvent, seedChannel, seedConversation } from './support/inbox';
 
 // M1-23: POST /v1/conversations/:id/assign and PATCH /v1/conversations/:id (resolve / reopen).
 const PASSWORD = 'correct horse battery staple';
@@ -127,8 +127,8 @@ describe('ownership: assignment and status (M1-23)', () => {
     subscriber = new Redis(inject('valkeyUrl'));
     await subscriber.subscribe(APP_EVENTS_CHANNEL);
     subscriber.on('message', (_c: string, message: string) => {
-      const event = JSON.parse(message) as Record<string, unknown>;
-      if (event.tenantId === workspaceId) published.push(event);
+      const event = parseAppEvent(message);
+      if (event?.tenantId === workspaceId) published.push(event);
     });
   }, 120_000);
 

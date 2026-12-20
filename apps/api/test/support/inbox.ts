@@ -224,3 +224,16 @@ export async function seedMessage(
   );
   return { messageId, attachmentId };
 }
+
+/**
+ * Parses a message from the shared `app-events` channel. Test files run in parallel on one Valkey,
+ * and the realtime suite publishes malformed messages on purpose, so a listener must skip them.
+ */
+export function parseAppEvent(raw: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}

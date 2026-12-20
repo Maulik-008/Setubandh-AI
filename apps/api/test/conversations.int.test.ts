@@ -10,7 +10,7 @@ import { adminQuery } from '@setubandh/testing';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
-import { seedChannel, seedConversation, seedMessage } from './support/inbox';
+import { parseAppEvent, seedChannel, seedConversation, seedMessage } from './support/inbox';
 
 // M1-20: GET /v1/conversations (views, channel filter, search, cursor pages), counts, read.
 const PASSWORD = 'correct horse battery staple';
@@ -239,7 +239,10 @@ describe('conversations: the inbox list (M1-20)', () => {
   it('AC: opening a conversation clears its unread count, and tells every open inbox', async () => {
     const subscriber = new Redis(inject('valkeyUrl'), { maxRetriesPerRequest: null });
     const events: unknown[] = [];
-    subscriber.on('message', (_c: string, raw: string) => events.push(JSON.parse(raw)));
+    subscriber.on('message', (_c: string, raw: string) => {
+      const event = parseAppEvent(raw);
+      if (event) events.push(event);
+    });
     await subscriber.subscribe(APP_EVENTS_CHANNEL);
     try {
       const res = await call('POST', `/v1/conversations/${unassignedNew}/read`, ws.agent, ws.id);

@@ -10,7 +10,7 @@ import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { OUTBOUND_QUEUE_TOKEN, type OutboundQueue } from '../src/modules/inbox';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
-import { seedChannel, seedConversation, seedMessage } from './support/inbox';
+import { parseAppEvent, seedChannel, seedConversation, seedMessage } from './support/inbox';
 
 // M1-21 slice 2: POST /v1/conversations/:id/messages (idempotent send) and .../retry.
 const PASSWORD = 'correct horse battery staple';
@@ -144,8 +144,8 @@ describe('messages: replying (M1-21)', () => {
     subscriber = new Redis(inject('valkeyUrl'));
     await subscriber.subscribe(APP_EVENTS_CHANNEL);
     subscriber.on('message', (_c: string, message: string) => {
-      const event = JSON.parse(message) as Record<string, unknown>;
-      if (event.tenantId === id) published.push(event);
+      const event = parseAppEvent(message);
+      if (event?.tenantId === id) published.push(event);
     });
   }, 120_000);
 
