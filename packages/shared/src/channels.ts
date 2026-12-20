@@ -20,13 +20,6 @@ export const CHANNEL_STATUS_REASONS = [
 ] as const;
 export type ChannelStatusReason = (typeof CHANNEL_STATUS_REASONS)[number];
 
-/** Beta limits per workspace (plan §4.2). Editable per tenant from Admin lite later (M1-31). */
-export const BETA_CHANNEL_LIMITS: Readonly<Record<ChannelType, number>> = {
-  whatsapp: 1,
-  messenger: 2,
-  instagram: 2,
-};
-
 /** WhatsApp phone number quality (Meta's `quality_rating`). */
 export const WA_QUALITY_RATINGS = ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'] as const;
 export type WaQualityRating = (typeof WA_QUALITY_RATINGS)[number];

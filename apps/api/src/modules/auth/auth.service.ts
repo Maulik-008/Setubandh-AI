@@ -5,6 +5,7 @@ import {
   type LoginRequest,
   type MfaChallengeResponse,
   type SessionResponse,
+  type SignupConfigResponse,
   type SignupRequest,
   type TwoFactorLoginRequest,
 } from '@setubandh/shared';
@@ -16,6 +17,7 @@ import { existingAccount, resetPassword, verifyEmail } from '../email';
 import { VALKEY } from '../../core/valkey';
 import { AuthRepository, type RequestMeta } from './auth.repository';
 import { BREACHED_PASSWORDS, type BreachedPasswordChecker } from './breached-passwords';
+import { hashInviteCode } from './invite-codes';
 import { LoginLockout } from './lockout';
 import { hashPassword, verifyPassword } from './passwords';
 import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_MS, TokenService } from './tokens';
@@ -62,6 +64,8 @@ export class AuthService {
 
   /** Always resolves the same way whether or not the email exists (no account enumeration). */
   async signup(input: SignupRequest, meta: RequestMeta): Promise<void> {
+    // Checked before anything else, so a refusal never tells whether the email has an account.
+    const inviteCodeHash = await this.requiredInviteCode(input.inviteCode);
     await this.assertPasswordAllowed(input.password);
     const existing = await this.repo.findUserByEmail(input.email);
     if (existing) {
@@ -75,7 +79,9 @@ export class AuthService {
       return;
     }
     const defaults = workspaceDefaults(input.timezone);
-    const { user } = await this.repo.createAccount({
+    const created = await this.repo.createAccount({
+      inviteCodeHash,
+      now: this.clock.now(),
       name: input.name,
       email: input.email,
       passwordHash: await hashPassword(input.password),
@@ -85,8 +91,29 @@ export class AuthService {
         ...defaults,
       },
     });
+    // The last use of the code went to a parallel signup.
+    if (!created) throw new AppError('INVITE_CODE_REQUIRED');
+    const { user } = created;
     await this.repo.recordSecurityEvent('signup', user.id, meta);
     await this.sendVerification(user.id, user.email, user.name);
+  }
+
+  signupConfig(): Promise<SignupConfigResponse> {
+    return this.repo.signupMode().then((mode) => ({ mode }));
+  }
+
+  /** In `invite_code` mode: the hash of a usable code, or a refusal. In `open` mode: none. */
+  private async requiredInviteCode(code: string | undefined): Promise<string | undefined> {
+    if ((await this.repo.signupMode()) === 'open') return undefined;
+    if (!code) throw new AppError('INVITE_CODE_REQUIRED');
+    const hash = hashInviteCode(code);
+    if (!(await this.repo.inviteCodeUsable(hash, this.clock.now()))) {
+      throw new AppError('INVITE_CODE_REQUIRED', {
+        message:
+          'That invite code is not valid. Check it, or ask the person who gave it to you for a new one.',
+      });
+    }
+    return hash;
   }
 
   async login(input: LoginRequest, meta: RequestMeta): Promise<IssuedSession | PendingMfa> {

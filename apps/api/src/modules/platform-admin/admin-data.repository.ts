@@ -19,16 +19,12 @@ import {
   users,
   webhookEvents,
   type Database,
-  type SQL,
 } from '@setubandh/db';
 import type { MetaAssetIds, TenantStatus } from '@setubandh/shared';
 import { DATABASE } from '../../core/database';
+import { before, type Position } from './admin-paging';
 
-/** A keyset position: the row's time as Postgres text (microseconds kept) and its id. */
-export interface Position {
-  at: string;
-  id: string;
-}
+export type { Position } from './admin-paging';
 
 export type ChannelRow = typeof channels.$inferSelect;
 
@@ -77,8 +73,6 @@ export interface AuditRow {
 }
 
 /** Newer-first keyset: rows strictly after `after` in (time desc, id desc) order. */
-const before = (time: SQL, id: SQL, after?: Position) =>
-  after ? sql`(${time}, ${id}) < (${after.at}::timestamptz, ${after.id}::uuid)` : undefined;
 
 /**
  * Admin lite reads (M1-30). Platform tables are read directly (platform scope); tenant tables only

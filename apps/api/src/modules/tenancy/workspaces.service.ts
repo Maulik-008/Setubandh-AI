@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   AppError,
   MAX_OWNED_WORKSPACES,
@@ -9,8 +9,11 @@ import {
   type WorkspaceListResponse,
   type WorkspaceResponse,
   type WorkspaceSummary,
+  type WorkspaceLimitsResponse,
 } from '@setubandh/shared';
+import { CLOCK, type Clock } from '../../core/clock';
 import { AuditService } from '../audit';
+import { EntitlementsService } from '../billing';
 import { workspaceDefaults, workspaceSlug, type RequestMeta } from '../auth';
 import type { WorkspaceContext } from './tenant.guard';
 import { TenancyRepository } from './tenancy.repository';
@@ -21,7 +24,17 @@ export class WorkspacesService {
   constructor(
     private readonly repo: TenancyRepository,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
+
+  async limits(ws: WorkspaceContext, userId: string): Promise<WorkspaceLimitsResponse> {
+    const [limits, usage] = await Promise.all([
+      this.entitlements.limits(ws.tenantId),
+      this.repo.usage(ws.tenantId, userId, this.clock.now()),
+    ]);
+    return { limits, usage };
+  }
 
   async listMine(userId: string): Promise<WorkspaceListResponse> {
     const [workspaces, user] = await Promise.all([

@@ -9,13 +9,23 @@ import {
   invitations,
   isNull,
   memberships,
+  channels,
+  ne,
   sql,
   tenants,
   users,
   type Database,
   type InvitationRole,
+  type PlatformDb,
 } from '@setubandh/db';
-import { AppError, type AvailabilityStatus, type MembershipRole } from '@setubandh/shared';
+import {
+  AppError,
+  WORKSPACE_FULL_MESSAGE,
+  membersLimitMessage,
+  type AvailabilityStatus,
+  type LimitUsage,
+  type MembershipRole,
+} from '@setubandh/shared';
 import { DATABASE } from '../../core/database';
 
 type TenantInsert = typeof tenants.$inferInsert;
@@ -85,7 +95,10 @@ export class TenancyRepository {
         .from(memberships)
         .where(and(eq(memberships.userId, userId), eq(memberships.role, 'owner')));
       if ((owned?.n ?? 0) >= maxOwned) throw new AppError('WORKSPACE_LIMIT_REACHED');
-      const [created] = await tx.insert(tenants).values(tenant).returning();
+      const [created] = await tx
+        .insert(tenants)
+        .values({ ...tenant, planId: sql`(select id from plans where code = 'beta')` })
+        .returning();
       await tx.insert(memberships).values({ userId, tenantId: created!.id, role: 'owner' });
       return created!;
     });
@@ -263,17 +276,27 @@ export class TenancyRepository {
 
   // --- invitations ----------------------------------------------------------------------------
 
-  /** A new invite replaces any open one for the same email in this workspace. */
-  createInvitation(row: {
-    tenantId: string;
-    email: string;
-    role: InvitationRole;
-    tokenHash: string;
-    expiresAt: Date;
-    invitedBy: string;
-  }) {
+  /**
+   * A new invite replaces any open one for the same email in this workspace. The workspace row is
+   * locked so two invites cannot both take the last seat (M1-31).
+   */
+  createInvitation(
+    row: {
+      tenantId: string;
+      email: string;
+      role: InvitationRole;
+      tokenHash: string;
+      expiresAt: Date;
+      invitedBy: string;
+    },
+    memberLimit: number,
+  ) {
     return this.db.platform.transaction(async (tx) => {
       const now = new Date();
+      await lockTenant(tx, row.tenantId);
+      if ((await seatsTaken(tx, row.tenantId, now, row.email)) >= memberLimit) {
+        throw new AppError('PLAN_LIMIT_REACHED', { message: membersLimitMessage(memberLimit) });
+      }
       await tx
         .update(invitations)
         .set({ revokedAt: now, updatedAt: now })
@@ -352,6 +375,8 @@ export class TenancyRepository {
     now: Date;
     existingUserId?: string;
     newUser?: { name: string; email: string; passwordHash: string };
+    /** The workspace's member limit (M1-31): a full workspace refuses and leaves the invite. */
+    memberLimit: number;
   }) {
     return this.db.platform.transaction(async (tx) => {
       const [invite] = await tx
@@ -367,6 +392,24 @@ export class TenancyRepository {
         )
         .returning();
       if (!invite) return null;
+      await lockTenant(tx, invite.tenantId);
+      const alreadyMember =
+        input.existingUserId !== undefined &&
+        (await tx
+          .select({ id: memberships.id })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.tenantId, invite.tenantId),
+              eq(memberships.userId, input.existingUserId),
+              eq(memberships.status, 'active'),
+            ),
+          )
+          .limit(1)
+          .then((r) => r.length > 0));
+      if (!alreadyMember && (await activeMembers(tx, invite.tenantId)) >= input.memberLimit) {
+        throw new AppError('PLAN_LIMIT_REACHED', { message: WORKSPACE_FULL_MESSAGE });
+      }
       let user: typeof users.$inferSelect | undefined;
       if (input.newUser) {
         [user] = await tx
@@ -387,4 +430,67 @@ export class TenancyRepository {
       return { invite, user: user! };
     });
   }
+
+  // --- limits (M1-31) -------------------------------------------------------------------------
+
+  /** What counts towards each limit: seats (members + open invitations) and live channels. */
+  async usage(tenantId: string, userId: string, now: Date): Promise<LimitUsage> {
+    const [members, byType] = await Promise.all([
+      seatsTaken(this.db.platform, tenantId, now),
+      this.db.withTenant(tenantId, userId, (tx) =>
+        tx
+          .select({ type: channels.type, n: count() })
+          .from(channels)
+          .where(and(eq(channels.tenantId, tenantId), ne(channels.status, 'disconnected')))
+          .groupBy(channels.type),
+      ),
+    ]);
+    const of = (type: string) => byType.find((r) => r.type === type)?.n ?? 0;
+    return {
+      members,
+      whatsapp: of('whatsapp'),
+      messenger: of('messenger'),
+      instagram: of('instagram'),
+    };
+  }
+}
+
+type Tx = Parameters<Parameters<PlatformDb['transaction']>[0]>[0];
+
+/** Serialise seat changes within one workspace (SELECT … FOR UPDATE on the tenant row). */
+async function lockTenant(tx: Tx, tenantId: string): Promise<void> {
+  await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for('update');
+}
+
+async function activeMembers(tx: Tx | PlatformDb, tenantId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(memberships)
+    .where(and(eq(memberships.tenantId, tenantId), eq(memberships.status, 'active')));
+  return row?.n ?? 0;
+}
+
+/**
+ * Seats: active members plus open invitations (plan §4.2 counts Owner + Admin + Agent). An open
+ * invite to `replacingEmail` is not counted, because the new invite replaces it.
+ */
+async function seatsTaken(
+  tx: Tx | PlatformDb,
+  tenantId: string,
+  now: Date,
+  replacingEmail?: string,
+): Promise<number> {
+  const [open] = await tx
+    .select({ n: count() })
+    .from(invitations)
+    .where(
+      and(
+        eq(invitations.tenantId, tenantId),
+        isNull(invitations.acceptedAt),
+        isNull(invitations.revokedAt),
+        gt(invitations.expiresAt, now),
+        replacingEmail ? sql`lower(${invitations.email}) <> lower(${replacingEmail})` : undefined,
+      ),
+    );
+  return (await activeMembers(tx, tenantId)) + (open?.n ?? 0);
 }

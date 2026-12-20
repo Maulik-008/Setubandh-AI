@@ -2,6 +2,10 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ENV, type AppEnv } from '../../core/env';
 import { AuditModule } from '../audit';
+import { BillingModule } from '../billing';
+import { AdminInviteCodesController, AdminSignupController } from './admin-signup.controller';
+import { AdminSignupRepository } from './admin-signup.repository';
+import { AdminSignupService } from './admin-signup.service';
 import { AdminAuthController, AdminMeController } from './admin-auth.controller';
 import { AdminAuthRepository } from './admin-auth.repository';
 import { AdminAuthService } from './admin-auth.service';
@@ -24,7 +28,7 @@ import './admin.openapi';
  * platform tables directly and tenant tables only through `withTenant`.
  */
 @Module({
-  imports: [AuditModule],
+  imports: [AuditModule, BillingModule],
   controllers: [
     AdminAuthController,
     AdminMeController,
@@ -32,6 +36,8 @@ import './admin.openapi';
     AdminWebhooksController,
     AdminChannelsController,
     AdminAuditController,
+    AdminSignupController,
+    AdminInviteCodesController,
   ],
   providers: [
     AdminAuthRepository,
@@ -40,6 +46,8 @@ import './admin.openapi';
     AdminTokenService,
     AdminDataRepository,
     AdminDataService,
+    AdminSignupRepository,
+    AdminSignupService,
     {
       provide: ADMIN_REPLAY_QUEUE,
       inject: [ENV],

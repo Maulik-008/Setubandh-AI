@@ -9,6 +9,7 @@ import { adminQuery } from '@setubandh/testing';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
+import { overrideLimit } from './support/limits';
 import { parseAppEvent, seedChannel, seedConversation } from './support/inbox';
 
 // M1-23: POST /v1/conversations/:id/assign and PATCH /v1/conversations/:id (resolve / reopen).
@@ -114,6 +115,8 @@ describe('ownership: assignment and status (M1-23)', () => {
     workspaceId = (await call('GET', '/v1/workspaces', token, undefined, '')).json<{
       workspaces: { id: string }[];
     }>().workspaces[0]!.id;
+    // This suite adds more teammates than the beta plan's 5 seats (M1-31).
+    await overrideLimit(t, workspaceId, 'members', 50);
     await call('POST', '/v1/auth/verify-email', null, { token: t.outbox.tokenFor(email) }, '');
     const members = (await call('GET', '/v1/members', token)).json<{
       members: { id: string }[];

@@ -10,6 +10,7 @@ import {
   twoFactorSetupResponseSchema,
   resetPasswordRequestSchema,
   sessionResponseSchema,
+  signupConfigResponseSchema,
   signupRequestSchema,
   verifyEmailRequestSchema,
   z,
@@ -27,7 +28,20 @@ registerRoute({
   tags: ['auth'],
   summary: 'Create an account and its first workspace; emails a verification link (always 202)',
   request: body(signupRequestSchema),
-  responses: { 202: { description: 'Accepted', ...json(acceptedResponseSchema) } },
+  responses: {
+    202: { description: 'Accepted', ...json(acceptedResponseSchema) },
+    403: {
+      description:
+        'INVITE_CODE_REQUIRED: signup is by invitation and the code is missing or not usable',
+    },
+  },
+});
+registerRoute({
+  method: 'get',
+  path: '/v1/auth/signup-config',
+  tags: ['auth'],
+  summary: 'Whether signup needs an invite code (M1-31)',
+  responses: { 200: { description: 'Signup mode', ...json(signupConfigResponseSchema) } },
 });
 registerRoute({
   method: 'post',

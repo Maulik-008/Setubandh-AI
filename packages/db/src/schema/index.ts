@@ -8,3 +8,4 @@ export * from './inbox';
 export * from './messages';
 export * from './metrics';
 export * from './admin';
+export * from './billing';

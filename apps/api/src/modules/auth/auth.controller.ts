@@ -1,4 +1,4 @@
-import { Controller, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
 import {
   emailOnlyRequestSchema,
   loginRequestSchema,
@@ -11,6 +11,7 @@ import {
   type LoginRequest,
   type SessionResponse,
   type SignupRequest,
+  type SignupConfigResponse,
 } from '@setubandh/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ENV, type AppEnv } from '../../core/env';
@@ -38,6 +39,12 @@ export class AuthController {
     private readonly auth: AuthService,
     @Inject(ENV) private readonly env: AppEnv,
   ) {}
+
+  /** Whether signup needs an invite code (M1-31), so the form can ask for one. */
+  @Get('signup-config')
+  signupConfig(): Promise<SignupConfigResponse> {
+    return this.auth.signupConfig();
+  }
 
   @Post('signup')
   @HttpCode(202)

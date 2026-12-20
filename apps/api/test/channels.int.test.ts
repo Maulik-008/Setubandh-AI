@@ -4,6 +4,7 @@ import { adminQuery, graphError, startFakeGraph, type FakeGraph } from '@setuban
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createSecretBox } from '../src/core/crypto';
 import { LOG_DESTINATION } from '../src/core/logging';
+import { adminLogin, createTestAdmin } from './support/admin';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
 import { seedConversation } from './support/inbox';
 
@@ -601,6 +602,38 @@ describe('connect WhatsApp through Embedded Signup (requirements §10.2, FR-CH-0
         wabaId: '1',
       });
       expect(res.statusCode).toBe(422);
+    });
+  });
+
+  describe('beta limits from the entitlements service (M1-31)', () => {
+    it('AC: an admin raising the WhatsApp limit lets the second number connect at once', async () => {
+      metaWorks();
+      const o = await owner('Two Number Shop');
+      expect((await connect(o)).statusCode).toBe(201);
+      graph.reset();
+      metaWorks();
+      expect((await connect(o)).statusCode).toBe(409);
+
+      const admin = await createTestAdmin(t, 'super_admin', ENCRYPTION_KEY);
+      const { token } = await adminLogin(t, admin);
+      const raised = await t.app.inject({
+        method: 'POST',
+        url: `/admin/tenants/${o.workspaceId}/limits`,
+        payload: { limits: { whatsapp: 2 }, reason: 'Pilot shop with two stores' },
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(raised.statusCode, raised.body).toBe(200);
+
+      // No wait: the admin write drops the cached limits.
+      const second = await connect(o);
+      expect(second.statusCode, second.body).toBe(201);
+      graph.reset();
+      metaWorks();
+      const third = await connect(o);
+      expect(third.statusCode).toBe(409);
+      expect(third.json().error.message).toContain('2 WhatsApp numbers');
+      const limits = await call('GET', '/v1/workspace/limits', o);
+      expect(limits.json()).toMatchObject({ limits: { whatsapp: 2 }, usage: { whatsapp: 2 } });
     });
   });
 });

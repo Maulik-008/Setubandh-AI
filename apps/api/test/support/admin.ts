@@ -16,14 +16,19 @@ export interface TestAdmin {
 }
 
 /** A platform admin with TOTP, created the way `pnpm admin:create` does it. */
-export async function createTestAdmin(t: AuthTestApp, role: AdminRole = 'super_admin') {
+export async function createTestAdmin(
+  t: AuthTestApp,
+  role: AdminRole = 'super_admin',
+  /** The app's ENCRYPTION_KEY when a suite overrides it. */
+  encryptionKey = testEnv().ENCRYPTION_KEY!,
+) {
   const db = createDatabase(t.db.appUrl, { max: 1 });
   const email = `ops-${randomUUID()}@example.com`;
   try {
     const created = await createPlatformAdmin(
       db,
       {
-        encryptionKey: testEnv().ENCRYPTION_KEY!,
+        encryptionKey,
         breached: { isBreached: (p) => Promise.resolve(t.breached.has(p)) },
       },
       { email, name: `Ops ${role}`, password: ADMIN_PASSWORD, role },

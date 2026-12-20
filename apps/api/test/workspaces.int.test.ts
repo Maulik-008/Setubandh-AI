@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminQuery } from '@setubandh/testing';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
+import { overrideLimit } from './support/limits';
 
 // M1-11 acceptance tests (requirements §5.2, §6; plan §3) on real Postgres and Valkey.
 const PASSWORD = 'correct horse battery staple';
@@ -95,6 +96,8 @@ describe('workspaces, members, invitations and roles', () => {
     owner = await signupAndLogin('Kesari Threads');
     const list = await call('GET', '/v1/workspaces', owner, undefined, null);
     workspaceId = list.json<{ workspaces: { id: string; role: string }[] }>().workspaces[0]!.id;
+    // This suite adds more members than the beta plan's 5 seats (M1-31).
+    await overrideLimit(t, workspaceId, 'members', 50);
     admin = await inviteNewUser(owner, 'admin');
     agent = await inviteNewUser(owner, 'agent');
   }, 180_000);

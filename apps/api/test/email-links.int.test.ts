@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { migrate } from '@setubandh/db';
 import {
+  adminQuery,
   createTestDatabase,
   spawnApp,
   testEnv,
@@ -72,6 +73,10 @@ describe('email links end to end (API → queue → worker → SMTP → Mailpit)
   beforeAll(async () => {
     db = await createTestDatabase(inject('postgresUrl'));
     await migrate({ adminUrl: db.adminUrl, appUrl: db.appUrl });
+    await adminQuery(
+      db.adminUrl,
+      `UPDATE system_settings SET value = '"open"' WHERE key = 'signup_mode'`,
+    );
     const env = {
       DATABASE_URL: db.appUrl,
       REDIS_URL: redisUrl,

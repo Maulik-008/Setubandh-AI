@@ -13,6 +13,8 @@ import {
   type AdminNoteRequest,
   type AdminReplayRequest,
   type AdminReplayResponse,
+  type AdminSetLimitsRequest,
+  type AdminTenantLimit,
   type AdminTenantDetail,
   type AdminTenantList,
   type AdminTenantListQuery,
@@ -20,52 +22,18 @@ import {
   type AdminWebhookDetail,
   type AdminWebhookList,
   type AdminWebhookListQuery,
-  z,
 } from '@setubandh/shared';
 import { CLOCK, type Clock } from '../../core/clock';
 import { PlatformAuditService } from '../audit';
+import { EntitlementsService } from '../billing';
 import { toChannelResponse } from '../channels';
-import {
-  AdminDataRepository,
-  type AuditRow,
-  type ChannelRow,
-  type Position,
-} from './admin-data.repository';
+import { AdminDataRepository, type AuditRow, type ChannelRow } from './admin-data.repository';
+import { decodeCursor, paged } from './admin-paging';
 import type { CurrentAdminContext } from './admin.guard';
 import { ADMIN_REPLAY_QUEUE, type AdminReplayQueue } from './replay.queue';
 
-const cursorSchema = z.tuple([z.string().min(10).max(40), z.uuid()]);
 const DAY_MS = 24 * 3600 * 1000;
 const RECENT_ACTIONS = 20;
-
-const encodeCursor = (p: Position) =>
-  Buffer.from(JSON.stringify([p.at, p.id]), 'utf8').toString('base64url');
-
-function decodeCursor(cursor: string | undefined): Position | undefined {
-  if (!cursor) return undefined;
-  try {
-    const parsed = cursorSchema.safeParse(
-      JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')),
-    );
-    if (parsed.success) return { at: parsed.data[0], id: parsed.data[1] };
-  } catch {
-    // fall through
-  }
-  throw new AppError('VALIDATION_FAILED', { details: { fields: { cursor: 'Invalid cursor.' } } });
-}
-
-/** One page plus the cursor of its last row when there is more. */
-function paged<R extends { cursorAt: string; id: string }>(rows: R[]) {
-  const page = rows.slice(0, ADMIN_PAGE_SIZE);
-  const last = page.at(-1);
-  return {
-    page,
-    nextCursor:
-      rows.length > ADMIN_PAGE_SIZE && last
-        ? encodeCursor({ at: last.cursorAt, id: last.id })
-        : null,
-  };
-}
 
 const toAuditEntry = (r: AuditRow): AdminAuditEntry => ({
   id: r.id,
@@ -112,6 +80,7 @@ export class AdminDataService {
   constructor(
     private readonly repo: AdminDataRepository,
     private readonly audit: PlatformAuditService,
+    private readonly entitlements: EntitlementsService,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ADMIN_REPLAY_QUEUE) private readonly replayQueue: AdminReplayQueue,
   ) {}
@@ -149,10 +118,11 @@ export class AdminDataService {
   async tenant(id: string): Promise<AdminTenantDetail> {
     const tenant = await this.repo.tenant(id);
     if (!tenant) throw new AppError('NOT_FOUND');
-    const [members, channelRows, actions] = await Promise.all([
+    const [members, channelRows, actions, limits] = await Promise.all([
       this.repo.members(id),
       this.repo.channelsOf(id),
       this.repo.auditPage({ tenantId: id }, RECENT_ACTIONS),
+      this.entitlements.overview(id),
     ]);
     return {
       id: tenant.id,
@@ -173,7 +143,41 @@ export class AdminDataService {
       })),
       channels: channelRows.map(toChannelResponse),
       recentActions: actions.map(toAuditEntry),
+      limits,
     };
+  }
+
+  /** Beta limit overrides (M1-31): apply at once (the entitlement cache is dropped). */
+  async setLimits(
+    admin: CurrentAdminContext,
+    id: string,
+    body: AdminSetLimitsRequest,
+  ): Promise<AdminTenantDetail> {
+    if (!(await this.repo.tenant(id))) throw new AppError('NOT_FOUND');
+    const expiresAt = body.expiresAt ? new Date(body.expiresAt) : null;
+    if (expiresAt && expiresAt <= this.clock.now()) {
+      throw new AppError('VALIDATION_FAILED', {
+        details: { fields: { expiresAt: 'Choose a date in the future.' } },
+      });
+    }
+    const { before, after } = await this.entitlements.setOverrides({
+      tenantId: id,
+      changes: body.limits,
+      expiresAt,
+      reason: body.reason,
+      adminId: admin.id,
+    });
+    await this.audit.record({
+      adminId: admin.id,
+      tenantId: id,
+      action: 'tenant.change_limits',
+      target: { type: 'tenant', id },
+      before: limitsForAudit(before),
+      after: limitsForAudit(after),
+      reason: body.reason,
+      ip: admin.ip,
+    });
+    return this.tenant(id);
   }
 
   async setSuspended(
@@ -339,3 +343,16 @@ export class AdminDataService {
     return { items: page.map(toAuditEntry), nextCursor };
   }
 }
+
+/** `{ whatsapp: { override: 2, effective: 2, expiresAt: null } }`, for the audit log. */
+const limitsForAudit = (limits: AdminTenantLimit[]) =>
+  Object.fromEntries(
+    limits.map((l) => [
+      l.key,
+      {
+        override: l.override?.value ?? null,
+        effective: l.effective,
+        expiresAt: l.override?.expiresAt ?? null,
+      },
+    ]),
+  );

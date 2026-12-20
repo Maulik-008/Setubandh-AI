@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AuditModule } from '../audit';
 import { AuthModule } from '../auth';
+import { BillingModule } from '../billing';
 import { AcceptInviteController, InvitationsController } from './invitations.controller';
 import { InvitationsService } from './invitations.service';
 import { MembersController, OwnershipController } from './members.controller';
@@ -22,7 +23,7 @@ import './tenancy.openapi';
  * runs after AuthGuard and needs the signed-in user.
  */
 @Module({
-  imports: [AuthModule, AuditModule],
+  imports: [AuthModule, AuditModule, BillingModule],
   controllers: [
     WorkspacesController,
     CurrentWorkspaceController,

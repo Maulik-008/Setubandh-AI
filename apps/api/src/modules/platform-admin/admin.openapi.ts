@@ -1,5 +1,14 @@
 import {
   adminAuditListSchema,
+  adminCreateInviteCodeRequestSchema,
+  adminCreatedInviteCodeSchema,
+  adminInviteCodeListQuerySchema,
+  adminInviteCodeListSchema,
+  adminInviteCodeSchema,
+  adminRevokeInviteCodeRequestSchema,
+  adminSetLimitsRequestSchema,
+  adminSetSignupModeRequestSchema,
+  adminSignupSettingsSchema,
   adminAuditQuerySchema,
   adminChannelHealthSchema,
   adminIdParamsSchema,
@@ -131,4 +140,53 @@ registerRoute({
   summary: 'Every admin action with its reason, newest first',
   request: { query: adminAuditQuerySchema },
   responses: { 200: json(adminAuditListSchema, 'A page of entries') },
+});
+
+// --- M1-31: limits, signup mode, invite codes ---------------------------------------------------
+registerRoute({
+  method: 'post',
+  path: '/admin/tenants/{id}/limits',
+  tags,
+  summary: 'Override beta limits for one workspace (null goes back to the plan); applies at once',
+  request: { params: adminIdParamsSchema, body: body(adminSetLimitsRequestSchema) },
+  responses: { 200: json(adminTenantDetailSchema, 'The workspace after the change') },
+});
+registerRoute({
+  method: 'get',
+  path: '/admin/signup',
+  tags,
+  summary: 'The signup mode',
+  responses: { 200: json(adminSignupSettingsSchema, 'Signup mode') },
+});
+registerRoute({
+  method: 'put',
+  path: '/admin/signup',
+  tags,
+  summary: 'Set the signup mode: open, or invite_code',
+  request: { body: body(adminSetSignupModeRequestSchema) },
+  responses: { 200: json(adminSignupSettingsSchema, 'Signup mode after the change') },
+});
+registerRoute({
+  method: 'get',
+  path: '/admin/invite-codes',
+  tags,
+  summary: 'Invite codes, newest first (hints only)',
+  request: { query: adminInviteCodeListQuerySchema },
+  responses: { 200: json(adminInviteCodeListSchema, 'A page of codes') },
+});
+registerRoute({
+  method: 'post',
+  path: '/admin/invite-codes',
+  tags,
+  summary: 'Create an invite code; the plain code is in this response only',
+  request: { body: body(adminCreateInviteCodeRequestSchema) },
+  responses: { 201: json(adminCreatedInviteCodeSchema, 'The code, shown once') },
+});
+registerRoute({
+  method: 'post',
+  path: '/admin/invite-codes/{id}/revoke',
+  tags,
+  summary: 'Revoke an invite code',
+  request: { params: adminIdParamsSchema, body: body(adminRevokeInviteCodeRequestSchema) },
+  responses: { 200: json(adminInviteCodeSchema, 'The revoked code') },
 });

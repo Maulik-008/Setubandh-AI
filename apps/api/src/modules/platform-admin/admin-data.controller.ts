@@ -4,6 +4,7 @@ import {
   adminIdParamsSchema,
   adminNoteRequestSchema,
   adminReplayRequestSchema,
+  adminSetLimitsRequestSchema,
   adminSuspendRequestSchema,
   adminTenantListQuerySchema,
   adminWebhookListQuerySchema,
@@ -13,6 +14,7 @@ import {
   type AdminNoteRequest,
   type AdminReplayRequest,
   type AdminReplayResponse,
+  type AdminSetLimitsRequest,
   type AdminSuspendRequest,
   type AdminTenantDetail,
   type AdminTenantList,
@@ -67,6 +69,17 @@ export class AdminTenantsController {
     @ZodBody(adminSuspendRequestSchema) body: AdminSuspendRequest,
   ): Promise<AdminTenantDetail> {
     return this.data.setSuspended(admin, params.id, false, body.reason);
+  }
+
+  @AdminPermission('tenants.limits')
+  @Post(':id/limits')
+  @HttpCode(200)
+  limits(
+    @CurrentAdmin() admin: CurrentAdminContext,
+    @ZodParams(adminIdParamsSchema) params: IdParams,
+    @ZodBody(adminSetLimitsRequestSchema) body: AdminSetLimitsRequest,
+  ): Promise<AdminTenantDetail> {
+    return this.data.setLimits(admin, params.id, body);
   }
 
   @AdminPermission('tenants.note')

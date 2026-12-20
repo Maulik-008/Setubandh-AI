@@ -196,6 +196,8 @@ const PLATFORM_TABLES_WITH_TENANT_ID = [
   'platform_audit_logs',
   'channel_routes',
   'webhook_events',
+  // M1-31: admin overrides of a tenant's limits, read and written only by billing and platform-admin.
+  'entitlement_overrides',
 ];
 
 /** One row for tenant `t` in each tenant table, inserted as admin. A new table needs an entry. */

@@ -1,3 +1,4 @@
+import { inviteCodeInputSchema } from './limits';
 import { z } from './zod';
 
 // Auth request/response contracts (FR-AUTH-01..04, 11). Used by the API and the auth screens.
@@ -21,6 +22,8 @@ export const signupRequestSchema = z
     workspaceName: z.string().trim().min(1).max(120),
     /** Browser time zone (Intl), used to prefill the workspace's country, currency and time zone. */
     timezone: z.string().max(64).optional(),
+    /** Needed while signup is by invitation (M1-31); ignored in `open` mode. */
+    inviteCode: inviteCodeInputSchema,
   })
   .openapi('SignupRequest');
 

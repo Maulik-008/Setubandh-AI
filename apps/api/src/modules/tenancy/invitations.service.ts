@@ -13,6 +13,7 @@ import { ENV, type AppEnv } from '../../core/env';
 import { MailerService } from '../../core/mailer';
 import { invitation } from '../email';
 import { AuditService } from '../audit';
+import { EntitlementsService } from '../billing';
 import { AuthService, hashPassword, type IssuedSession, type RequestMeta } from '../auth';
 import type { WorkspaceContext } from './tenant.guard';
 import { TenancyRepository } from './tenancy.repository';
@@ -38,6 +39,7 @@ export class InvitationsService {
     private readonly auth: AuthService,
     private readonly mailer: MailerService,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ENV) private readonly env: AppEnv,
   ) {}
@@ -58,14 +60,17 @@ export class InvitationsService {
       throw new AppError('CONFLICT', { message: 'This person is already a member.' });
     }
     const token = randomBytes(32).toString('base64url');
-    const invite = await this.repo.createInvitation({
-      tenantId: ws.tenantId,
-      email: input.email,
-      role: input.role,
-      tokenHash: hashToken(token),
-      expiresAt: this.expiry(),
-      invitedBy: inviterId,
-    });
+    const invite = await this.repo.createInvitation(
+      {
+        tenantId: ws.tenantId,
+        email: input.email,
+        role: input.role,
+        tokenHash: hashToken(token),
+        expiresAt: this.expiry(),
+        invitedBy: inviterId,
+      },
+      (await this.entitlements.limits(ws.tenantId)).members,
+    );
     await this.send(invite.email, ws.tenantId, inviterId, token, invite.role);
     await this.audit.record({
       tenantId: ws.tenantId,
@@ -124,6 +129,7 @@ export class InvitationsService {
       invitationId: invite.id,
       now,
       existingUserId: user.id,
+      memberLimit: (await this.entitlements.limits(invite.tenantId)).members,
     });
     if (!accepted) throw new AppError('INVITATION_INVALID');
     await this.recordAccepted(invite, user.id, false, meta);
@@ -155,6 +161,7 @@ export class InvitationsService {
         email: invite.email,
         passwordHash: await hashPassword(input.password),
       },
+      memberLimit: (await this.entitlements.limits(invite.tenantId)).members,
     });
     if (!accepted) throw new AppError('INVITATION_INVALID');
     await this.recordAccepted(invite, accepted.user.id, true, meta);

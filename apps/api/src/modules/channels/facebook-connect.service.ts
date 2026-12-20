@@ -12,7 +12,6 @@ import {
 } from '@setubandh/channels';
 import {
   AppError,
-  BETA_CHANNEL_LIMITS,
   z,
   type ChannelResponse,
   type FacebookConfigResponse,
@@ -26,6 +25,7 @@ import { createSecretBox, type SecretBox } from '../../core/crypto';
 import { ENV, type AppEnv } from '../../core/env';
 import { VALKEY } from '../../core/valkey';
 import { AuditService } from '../audit';
+import { EntitlementsService } from '../billing';
 import { ChannelsRepository, metaLimitMessage, type NewMetaChannel } from './channels.repository';
 import { GRAPH_CLIENT, toChannelResponse } from './channels.service';
 
@@ -63,6 +63,7 @@ export class FacebookConnectService {
   constructor(
     private readonly repo: ChannelsRepository,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
     @Inject(GRAPH_CLIENT) private readonly graph: GraphClient,
     @Inject(VALKEY) private readonly valkey: Redis,
     @Inject(ENV) private readonly env: AppEnv,
@@ -165,15 +166,18 @@ export class FacebookConnectService {
 
     // Cheap checks first, so a refused connect makes no Meta call at all. A channel that needs
     // attention already counts towards the limit; a disconnected one counts again when revived.
-    const counts = await this.repo.activeCounts(tenantId, userId);
+    const [counts, limits] = await Promise.all([
+      this.repo.activeCounts(tenantId, userId),
+      this.entitlements.limits(tenantId),
+    ]);
     for (const [type, ids, revivable] of [
       ['messenger', pageIds, pageRevivable],
       ['instagram', igIds, igRevivable],
     ] as const) {
       const adding = ids.filter((id) => revivable.get(id)?.status !== 'needs_attention').length;
-      if (adding > 0 && counts[type] + adding > BETA_CHANNEL_LIMITS[type]) {
+      if (adding > 0 && counts[type] + adding > limits[type]) {
         throw new AppError('PLAN_LIMIT_REACHED', {
-          message: metaLimitMessage(type, BETA_CHANNEL_LIMITS[type]),
+          message: metaLimitMessage(type, limits[type]),
         });
       }
     }
@@ -226,7 +230,7 @@ export class FacebookConnectService {
       tenantId,
       userId,
       all.filter((c) => !revived.has(c.id)),
-      BETA_CHANNEL_LIMITS,
+      limits,
       all.filter((c) => revived.has(c.id)),
     );
     await this.valkey.del(sessionKey(input.sessionId));

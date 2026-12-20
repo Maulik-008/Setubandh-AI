@@ -18,7 +18,6 @@ import {
 } from '@setubandh/channels';
 import {
   AppError,
-  BETA_CHANNEL_LIMITS,
   type ChannelHealthResponse,
   type ChannelResponse,
   type EmbeddedSignupRequest,
@@ -29,6 +28,7 @@ import { uuidv7 } from 'uuidv7';
 import { createSecretBox, type SecretBox } from '../../core/crypto';
 import { ENV, type AppEnv } from '../../core/env';
 import { AuditService } from '../audit';
+import { EntitlementsService } from '../billing';
 import {
   ChannelsRepository,
   NUMBER_TAKEN_MESSAGE,
@@ -74,6 +74,7 @@ export class ChannelsService {
   constructor(
     private readonly repo: ChannelsRepository,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
     @Inject(GRAPH_CLIENT) private readonly graph: GraphClient,
     @Inject(ENV) private readonly env: AppEnv,
   ) {
@@ -166,7 +167,7 @@ export class ChannelsService {
     input: EmbeddedSignupRequest,
     ip?: string,
   ): Promise<ChannelResponse> {
-    const limit = BETA_CHANNEL_LIMITS.whatsapp;
+    const limit = (await this.entitlements.limits(tenantId)).whatsapp;
     // Reconnect (M1-26): this number's channel here that needs attention or was disconnected.
     const revive = (
       await this.repo.revivable(tenantId, userId, 'whatsapp', [input.phoneNumberId])

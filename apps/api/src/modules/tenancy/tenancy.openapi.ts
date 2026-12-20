@@ -15,6 +15,7 @@ import {
   updateMemberRequestSchema,
   updateWorkspaceRequestSchema,
   workspaceListResponseSchema,
+  workspaceLimitsResponseSchema,
   workspaceResponseSchema,
   workspaceSummarySchema,
   z,
@@ -60,6 +61,14 @@ registerRoute({
   summary: 'The current workspace with my role and effective permissions',
   request: { headers: workspaceHeader },
   responses: { 200: { description: 'Workspace', ...json(workspaceResponseSchema) } },
+});
+registerRoute({
+  method: 'get',
+  path: '/v1/workspace/limits',
+  tags: ['workspaces'],
+  summary: 'Effective beta limits and what counts towards them (M1-31)',
+  request: { headers: workspaceHeader },
+  responses: { 200: { description: 'Limits', ...json(workspaceLimitsResponseSchema) } },
 });
 registerRoute({
   method: 'patch',

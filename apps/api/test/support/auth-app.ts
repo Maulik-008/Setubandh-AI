@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { migrate } from '@setubandh/db';
+import { adminQuery } from '@setubandh/testing';
 import {
   createTestDatabase,
   type CreateTestAppOptions,
@@ -53,6 +54,8 @@ export interface AuthTestApp {
 export interface BootAuthApiOptions {
   /** Extra environment values (e.g. Meta secrets, a fake Graph API URL). */
   env?: Record<string, string>;
+  /** Signup mode after migrating (M1-31). Default `open`, so tests can sign up freely. */
+  signupMode?: 'open' | 'invite_code';
   /** More provider overrides (log capture, fake queues, …), applied after the defaults. */
   override?: CreateTestAppOptions['override'];
 }
@@ -61,6 +64,9 @@ export interface BootAuthApiOptions {
 export async function bootAuthApi(options: BootAuthApiOptions = {}): Promise<AuthTestApp> {
   const db = await createTestDatabase(inject('postgresUrl'));
   await migrate({ adminUrl: db.adminUrl, appUrl: db.appUrl });
+  await adminQuery(db.adminUrl, `UPDATE system_settings SET value = $1 WHERE key = 'signup_mode'`, [
+    JSON.stringify(options.signupMode ?? 'open'),
+  ]);
   const clock = new FakeClock();
   const outbox = new Outbox();
   const breached = new Set<string>();

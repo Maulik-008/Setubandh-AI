@@ -1,9 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   emailTokens,
+  inviteCodes,
   memberships,
   refreshTokens,
   securityEvents,
+  systemSettings,
   tenants,
   users,
   type Database,
@@ -13,7 +15,11 @@ import {
   eq,
   gt,
   isNull,
+  lt,
+  or,
+  sql,
 } from '@setubandh/db';
+import { SIGNUP_MODES, type SignupMode } from '@setubandh/shared';
 import { DATABASE } from '../../core/database';
 
 export interface RequestMeta {
@@ -34,21 +40,59 @@ export class AuthRepository {
     return this.db.platform.query.users.findFirst({ where: eq(users.id, id) });
   }
 
-  /** User + first workspace + Owner membership, atomically. */
+  /** `invite_code` unless an admin opened signup (plan §4.1; the migration seeds the row). */
+  async signupMode(): Promise<SignupMode> {
+    const [row] = await this.db.platform
+      .select({ value: systemSettings.value })
+      .from(systemSettings)
+      .where(eq(systemSettings.key, 'signup_mode'))
+      .limit(1);
+    return SIGNUP_MODES.find((m) => m === row?.value) ?? 'invite_code';
+  }
+
+  /** The code exists, is not revoked or expired, and has a use left. */
+  async inviteCodeUsable(codeHash: string, now: Date): Promise<boolean> {
+    const [row] = await this.db.platform
+      .select({ id: inviteCodes.id })
+      .from(inviteCodes)
+      .where(usableCode(codeHash, now))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /**
+   * User + first workspace + Owner membership, atomically. With `inviteCodeHash`, one use of the
+   * code is taken in the same transaction: when the last use went to someone else, nothing is
+   * created and `null` is returned (M1-31).
+   */
   createAccount(input: {
     name: string;
     email: string;
     passwordHash: string;
     workspace: { name: string; slug: string; timezone: string; country: string; currency: string };
+    inviteCodeHash?: string;
+    now: Date;
   }) {
     return this.db.platform.transaction(async (tx) => {
+      if (input.inviteCodeHash) {
+        const [used] = await tx
+          .update(inviteCodes)
+          .set({ usedCount: sql`${inviteCodes.usedCount} + 1`, updatedAt: input.now })
+          .where(usableCode(input.inviteCodeHash, input.now))
+          .returning({ id: inviteCodes.id });
+        if (!used) return null;
+      }
       const [user] = await tx
         .insert(users)
         .values({ name: input.name, email: input.email, passwordHash: input.passwordHash })
         .returning();
       const [tenant] = await tx
         .insert(tenants)
-        .values({ ...input.workspace, status: 'trialing' })
+        .values({
+          ...input.workspace,
+          status: 'trialing',
+          planId: sql`(select id from plans where code = 'beta')`,
+        })
         .returning({ id: tenants.id });
       await tx
         .insert(memberships)
@@ -157,3 +201,11 @@ export class AuthRepository {
       .values({ type, userId, ip: meta.ip, userAgent: meta.userAgent?.slice(0, 500), metadata });
   }
 }
+
+const usableCode = (codeHash: string, now: Date) =>
+  and(
+    eq(inviteCodes.codeHash, codeHash),
+    isNull(inviteCodes.revokedAt),
+    or(isNull(inviteCodes.expiresAt), gt(inviteCodes.expiresAt, now)),
+    lt(inviteCodes.usedCount, inviteCodes.maxUses),
+  );

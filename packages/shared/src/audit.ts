@@ -27,5 +27,8 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'webhook.replay',
   'tenant.impersonate',
   'settings.change',
+  // M1-31
+  'invite_code.create',
+  'invite_code.revoke',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];

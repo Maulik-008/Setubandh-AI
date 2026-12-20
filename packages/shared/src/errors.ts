@@ -52,6 +52,11 @@ export const ERROR_CODES = {
     status: 401,
     message: 'That email, password or code is not right.',
   },
+  INVITE_CODE_REQUIRED: {
+    status: 403,
+    message:
+      'Signup is by invitation during the private beta. Enter the invite code you were given.',
+  },
   WORKSPACE_SUSPENDED: {
     status: 403,
     message: 'This workspace is suspended, so messages cannot be sent. Contact support.',

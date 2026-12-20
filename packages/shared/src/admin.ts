@@ -2,6 +2,7 @@ import { CHANNEL_TYPES, channelResponseSchema } from './channels';
 import { MEMBERSHIP_ROLES, MEMBERSHIP_STATUSES, TENANT_STATUSES } from './enums';
 import { PASSWORD_MAX_LENGTH } from './auth';
 import { CHANNEL_ROUTE_TYPES } from './meta';
+import { LIMIT_KEYS, LIMIT_MAX, SIGNUP_MODES } from './limits';
 import { z } from './zod';
 
 // Admin lite (M1-30; plan §4.6, requirements §6.3, FR-ADM-02..04, 09, 10, 17, 18 subsets).
@@ -21,6 +22,9 @@ export const ADMIN_PERMISSIONS = [
   'webhooks.replay',
   'channels.view',
   'audit.view',
+  // M1-31
+  'tenants.limits',
+  'signup.manage',
 ] as const;
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
 
@@ -131,6 +135,41 @@ export const adminAuditEntrySchema = z
   .openapi('AdminAuditEntry');
 export type AdminAuditEntry = z.infer<typeof adminAuditEntrySchema>;
 
+// --- Limits (M1-31) ----------------------------------------------------------------------------
+
+export const adminLimitOverrideSchema = z.object({
+  value: z.number().int(),
+  reason: z.string(),
+  expiresAt: z.iso.datetime().nullable(),
+});
+export const adminTenantLimitSchema = z.object({
+  key: z.enum(LIMIT_KEYS),
+  plan: z.number().int(),
+  override: adminLimitOverrideSchema.nullable(),
+  effective: z.number().int(),
+});
+export type AdminTenantLimit = z.infer<typeof adminTenantLimitSchema>;
+export const adminTenantLimitsSchema = z.array(adminTenantLimitSchema).openapi('AdminTenantLimits');
+
+const limitValue = z
+  .number({ error: 'Enter a whole number.' })
+  .int({ error: 'Enter a whole number.' })
+  .min(0, { error: 'Use 0 or more.' })
+  .max(LIMIT_MAX, { error: `Use ${LIMIT_MAX} or less.` });
+
+/** Set or clear overrides: a number overrides the plan, null goes back to the plan value. */
+export const adminSetLimitsRequestSchema = z
+  .object({
+    limits: z
+      .partialRecord(z.enum(LIMIT_KEYS), limitValue.nullable())
+      .refine((v) => Object.keys(v).length > 0, { error: 'Change at least one limit.' }),
+    /** When the overrides stop applying; null or absent means they last until changed. */
+    expiresAt: z.iso.datetime().nullable().optional(),
+    reason: adminReasonSchema,
+  })
+  .strict();
+export type AdminSetLimitsRequest = z.infer<typeof adminSetLimitsRequestSchema>;
+
 export const adminTenantDetailSchema = z
   .object({
     id: z.uuid(),
@@ -153,6 +192,7 @@ export const adminTenantDetailSchema = z
     ),
     channels: z.array(channelResponseSchema),
     recentActions: z.array(adminAuditEntrySchema),
+    limits: adminTenantLimitsSchema,
   })
   .openapi('AdminTenantDetail');
 export type AdminTenantDetail = z.infer<typeof adminTenantDetailSchema>;
@@ -272,3 +312,67 @@ export const adminAuditListSchema = z
   .object({ items: z.array(adminAuditEntrySchema), nextCursor: z.string().nullable() })
   .openapi('AdminAuditList');
 export type AdminAuditList = z.infer<typeof adminAuditListSchema>;
+
+// --- Signup mode and invite codes (M1-31) -------------------------------------------------------
+
+export const adminSignupSettingsSchema = z
+  .object({ mode: z.enum(SIGNUP_MODES), updatedAt: z.iso.datetime().nullable() })
+  .openapi('AdminSignupSettings');
+export type AdminSignupSettings = z.infer<typeof adminSignupSettingsSchema>;
+
+export const adminSetSignupModeRequestSchema = z
+  .object({ mode: z.enum(SIGNUP_MODES), reason: adminReasonSchema })
+  .strict();
+export type AdminSetSignupModeRequest = z.infer<typeof adminSetSignupModeRequestSchema>;
+
+export const INVITE_CODE_STATES = ['active', 'used_up', 'expired', 'revoked'] as const;
+export type InviteCodeState = (typeof INVITE_CODE_STATES)[number];
+export const INVITE_CODE_MAX_USES = 100;
+
+export const adminInviteCodeSchema = z
+  .object({
+    id: z.uuid(),
+    /** The last 4 characters; the full code is shown only once, when it is created. */
+    hint: z.string(),
+    label: z.string(),
+    maxUses: z.number().int(),
+    usedCount: z.number().int(),
+    expiresAt: z.iso.datetime().nullable(),
+    revokedAt: z.iso.datetime().nullable(),
+    state: z.enum(INVITE_CODE_STATES),
+    createdAt: z.iso.datetime(),
+  })
+  .openapi('AdminInviteCode');
+export type AdminInviteCode = z.infer<typeof adminInviteCodeSchema>;
+
+export const adminInviteCodeListQuerySchema = z.object({ cursor }).strict();
+export const adminInviteCodeListSchema = z
+  .object({ items: z.array(adminInviteCodeSchema), nextCursor: z.string().nullable() })
+  .openapi('AdminInviteCodeList');
+export type AdminInviteCodeList = z.infer<typeof adminInviteCodeListSchema>;
+
+export const adminCreateInviteCodeRequestSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1, { error: 'Say who the code is for.' })
+      .max(120, { error: 'Keep the label under 120 characters.' }),
+    maxUses: z
+      .number({ error: 'Enter a whole number.' })
+      .int({ error: 'Enter a whole number.' })
+      .min(1, { error: 'Allow at least 1 use.' })
+      .max(INVITE_CODE_MAX_USES, { error: `Allow at most ${INVITE_CODE_MAX_USES} uses.` }),
+    expiresAt: z.iso.datetime().nullable().optional(),
+    reason: adminReasonSchema,
+  })
+  .strict();
+export type AdminCreateInviteCodeRequest = z.infer<typeof adminCreateInviteCodeRequestSchema>;
+
+/** The only response that carries the plain code. */
+export const adminCreatedInviteCodeSchema = z
+  .object({ inviteCode: adminInviteCodeSchema, code: z.string() })
+  .openapi('AdminCreatedInviteCode');
+export type AdminCreatedInviteCode = z.infer<typeof adminCreatedInviteCodeSchema>;
+
+export const adminRevokeInviteCodeRequestSchema = z.object({ reason: adminReasonSchema }).strict();

@@ -14,6 +14,7 @@ export default defineConfig({
     './src/schema/inbox.ts',
     './src/schema/metrics.ts',
     './src/schema/admin.ts',
+    './src/schema/billing.ts',
   ],
   out: './migrations',
   strict: true,

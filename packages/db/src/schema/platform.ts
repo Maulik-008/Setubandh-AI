@@ -10,6 +10,7 @@ import {
 } from '@setubandh/shared';
 import {
   bigint,
+  type AnyPgColumn,
   boolean,
   char,
   check,
@@ -23,6 +24,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import { plans } from './billing';
 import { citext, id, oneOf, timestamps } from './columns';
 
 // Platform scope (requirements §11.2): no RLS. Read by auth, tenancy, platform-admin and billing.
@@ -38,7 +40,8 @@ export const tenants = pgTable(
     currency: char('currency', { length: 3 }).notNull(),
     timezone: text('timezone').notNull(),
     industry: text('industry'),
-    planId: uuid('plan_id'),
+    /** The beta plan for every tenant in MVP 1 (M1-31). */
+    planId: uuid('plan_id').references((): AnyPgColumn => plans.id),
     trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
     deletionScheduledAt: timestamp('deletion_scheduled_at', { withTimezone: true }),
     /** "Agents can see all conversations" (M1-11; default off). */

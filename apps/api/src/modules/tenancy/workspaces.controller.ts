@@ -7,6 +7,7 @@ import {
   type CreateWorkspaceRequest,
   type LastWorkspaceRequest,
   type UpdateWorkspaceRequest,
+  type WorkspaceLimitsResponse,
   type WorkspaceListResponse,
   type WorkspaceResponse,
   type WorkspaceSummary,
@@ -47,6 +48,16 @@ export class CurrentWorkspaceController {
   @RequirePermission()
   get(@CurrentWorkspace() ws: WorkspaceContext): Promise<WorkspaceResponse> {
     return this.workspaces.get(ws);
+  }
+
+  /** Effective limits and what counts towards them (M1-31), for every member. */
+  @Get('limits')
+  @RequirePermission()
+  limits(
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+  ): Promise<WorkspaceLimitsResponse> {
+    return this.workspaces.limits(ws, user.id);
   }
 
   @Patch()
