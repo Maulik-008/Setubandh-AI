@@ -50,6 +50,17 @@ export const normalisedContentSchema = z.discriminatedUnion('type', [
   }),
   /** A quick-reply button on a template the business sent. */
   z.object({ type: z.literal('button'), text: z.string(), payload: z.string().nullable() }),
+  /**
+   * A WhatsApp template the team sent (M1-22). `text` is what the customer read, kept so the
+   * thread does not depend on the template still existing.
+   */
+  z.object({
+    type: z.literal('template'),
+    name: z.string(),
+    language: z.string(),
+    text: z.string(),
+    variables: z.array(z.string()),
+  }),
   /** Shown as "Message type not supported, open WhatsApp". */
   z.object({ type: z.literal('unsupported'), originalType: z.string() }),
 ]);
@@ -94,6 +105,8 @@ export const normalisedEventSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('template_status'),
     ...base,
+    /** The WhatsApp Business Account the template belongs to (the webhook entry id). */
+    wabaId: z.string().nullable(),
     templateId: z.string().nullable(),
     name: z.string(),
     language: z.string(),

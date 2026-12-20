@@ -9,15 +9,18 @@ import {
   sampleWav,
   startMetaSandbox,
   statusPayload,
+  templateStatusPayload,
   type MetaSandbox,
   type SandboxPhone,
   type WebhookEnvelope,
 } from '@setubandh/meta-sandbox';
 import {
   APP_EVENTS_CHANNEL,
+  CHANNELS_QUEUE,
   MEDIA_QUEUE,
   MESSAGE_SEND_JOB,
   META_EVENT_JOB,
+  TEMPLATES_SYNC_JOB,
 } from '@setubandh/shared';
 import { adminQuery, createTestDatabase, testEnv, type TestDatabase } from '@setubandh/testing';
 import { Queue, type Job } from 'bullmq';
@@ -27,6 +30,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { ENV } from '../src/core/env';
 import { ObjectStorage } from '../src/core/storage';
+import { TemplatesSyncProcessor } from '../src/modules/channels';
 import { attachmentKey } from '../src/modules/media';
 import { MessageSendProcessor } from '../src/modules/outbound';
 import { MEDIA_SWEEP_JOB, PlatformProcessor } from '../src/modules/platform';
@@ -715,6 +719,176 @@ describe('inbound pipeline (M1-18)', () => {
           data: { tenantId: 'nope' },
         } as unknown as Job),
       ).rejects.toThrow(/Invalid message.send job/);
+    });
+  });
+
+  describe('templates (M1-22)', () => {
+    const syncJob = () =>
+      ({
+        id: `templates-${channel}`,
+        name: TEMPLATES_SYNC_JOB,
+        data: { tenantId: tenant, channelId: channel },
+        attemptsMade: 0,
+        opts: { attempts: 5 },
+      }) as unknown as Job;
+    const templates = () =>
+      q<{ name: string; language: string; status: string; rejected_reason: string | null }>(
+        `SELECT name, language, status, rejected_reason FROM wa_templates WHERE channel_id = $1 ORDER BY name`,
+        [channel],
+      );
+
+    it('syncs the WABA templates: new ones are added, changed ones updated, missing ones DELETED', async () => {
+      const sync = app.get(TemplatesSyncProcessor);
+      await q(
+        `INSERT INTO wa_templates (id, tenant_id, channel_id, name, language, status, components)
+         VALUES ($1, $2, $3, 'old_promo', 'en', 'APPROVED', '[]')`,
+        [uuidv7(), tenant, channel],
+      );
+      expect(await sync.process(syncJob())).toEqual({ status: 'synced', templates: 3, removed: 1 });
+      expect(await templates()).toEqual([
+        { name: 'festive_offer', language: 'en', status: 'PENDING', rejected_reason: null },
+        { name: 'hello_world', language: 'en_US', status: 'APPROVED', rejected_reason: null },
+        { name: 'old_promo', language: 'en', status: 'DELETED', rejected_reason: null },
+        { name: 'order_update', language: 'en', status: 'APPROVED', rejected_reason: null },
+      ]);
+      // Running it again changes nothing.
+      expect(await sync.process(syncJob())).toEqual({ status: 'synced', templates: 3, removed: 0 });
+    });
+
+    it('AC: a template status webhook updates the template and queues one sync for its channel', async () => {
+      const festive = sandbox.state.data.templates.find((t) => t.name === 'festive_offer')!;
+      const syncs = new Queue(CHANNELS_QUEUE, { connection: { url: env.REDIS_URL } });
+      try {
+        await syncs.obliterate({ force: true }).catch(() => undefined);
+        await run(
+          templateStatusPayload({
+            wabaId: phone.wabaId,
+            templateId: festive.id,
+            name: 'festive_offer',
+            language: 'en',
+            event: 'REJECTED',
+            reason: 'INVALID_FORMAT',
+          }),
+        );
+        const rejected = (await templates()).find((t) => t.name === 'festive_offer');
+        expect(rejected).toMatchObject({ status: 'REJECTED', rejected_reason: 'INVALID_FORMAT' });
+        const queued = await syncs.getJob(`templates-${channel}`);
+        // The worker in this app may already have run it; either way it was queued for this channel.
+        if (queued) expect(queued.data).toEqual({ tenantId: tenant, channelId: channel });
+        else
+          expect(
+            await waitFor(
+              () => templates(),
+              (rows) => rows.some((r) => r.name === 'festive_offer' && r.status === 'PENDING'),
+            ),
+          ).toBeTruthy();
+      } finally {
+        await syncs.close();
+      }
+    });
+
+    it('ignores a template update for a WABA that is not connected', async () => {
+      const before = await templates();
+      await run(
+        templateStatusPayload({
+          wabaId: '999999999',
+          templateId: '1',
+          name: 'order_update',
+          language: 'en',
+          event: 'PAUSED',
+        }),
+      );
+      expect(await templates()).toEqual(before);
+    });
+
+    it('AC: sends a template with its variables and ticks it to sent', async () => {
+      const sender = app.get(MessageSendProcessor);
+      await app.get(TemplatesSyncProcessor).process(syncJob());
+      const customer = newCustomer();
+      await run(text(customer, 'Order status?'));
+      const [conversation] = await conversationsOf(customer.waId);
+      const id = uuidv7();
+      const createdAt = new Date();
+      const content = {
+        type: 'template',
+        name: 'order_update',
+        language: 'en',
+        text: 'Hi Riya, your order A-104 is on its way.',
+        variables: ['Riya', 'A-104'],
+      };
+      await q(
+        `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, status, sent_at, created_at)
+         VALUES ($1, $2, $3, $4, 'out', 'agent', 'template', $5, 'queued', now(), $6)`,
+        [id, tenant, conversation!.id, channel, JSON.stringify(content), createdAt],
+      );
+      const job = {
+        id,
+        name: MESSAGE_SEND_JOB,
+        data: { tenantId: tenant, messageId: id, messageCreatedAt: createdAt.toISOString() },
+        attemptsMade: 0,
+        opts: { attempts: 5 },
+      } as unknown as Job;
+      expect(await sender.process(job)).toMatchObject({ status: 'sent' });
+      const [after] = await q<{ status: string; external_id: string }>(
+        `SELECT status, external_id FROM messages WHERE id = $1`,
+        [id],
+      );
+      expect(after!.status).toBe('sent');
+      const sent = sandbox.state.data.messages.find((m) => m.id === after!.external_id)!;
+      expect(sent.raw).toMatchObject({
+        type: 'template',
+        template: {
+          name: 'order_update',
+          language: { code: 'en' },
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: 'Riya' },
+                { type: 'text', text: 'A-104' },
+              ],
+            },
+          ],
+        },
+      });
+    });
+
+    it('fails a template that is no longer approved, without calling Meta', async () => {
+      const sender = app.get(MessageSendProcessor);
+      const customer = newCustomer();
+      await run(text(customer, 'Hello'));
+      const [conversation] = await conversationsOf(customer.waId);
+      const id = uuidv7();
+      const createdAt = new Date();
+      await q(
+        `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, status, sent_at, created_at)
+         VALUES ($1, $2, $3, $4, 'out', 'agent', 'template', $5, 'queued', now(), $6)`,
+        [
+          id,
+          tenant,
+          conversation!.id,
+          channel,
+          JSON.stringify({
+            type: 'template',
+            name: 'gone',
+            language: 'en',
+            text: 'x',
+            variables: [],
+          }),
+          createdAt,
+        ],
+      );
+      const before = sandbox.state.data.messages.length;
+      expect(
+        await sender.process({
+          id,
+          name: MESSAGE_SEND_JOB,
+          data: { tenantId: tenant, messageId: id, messageCreatedAt: createdAt.toISOString() },
+          attemptsMade: 0,
+          opts: { attempts: 5 },
+        } as unknown as Job),
+      ).toEqual({ status: 'failed', code: 'template_unavailable' });
+      expect(sandbox.state.data.messages.length).toBe(before);
     });
   });
 

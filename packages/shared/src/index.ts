@@ -21,4 +21,6 @@ export * from './normalised';
 export * from './inbox';
 export * from './realtime';
 export * from './saved-replies';
+export * from './window';
+export * from './templates';
 export { logSafeError, type LogSafeError } from './log-safe-error';

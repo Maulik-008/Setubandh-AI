@@ -63,6 +63,19 @@ export const messageSendJobSchema = z
   .strict();
 export type MessageSendJob = z.infer<typeof messageSendJobSchema>;
 
+/**
+ * Channel upkeep (M1-22): `templates.sync` fetches a WhatsApp channel's templates from its WABA
+ * again, after Meta reports a template change. The job id is `templates-{channelId}`, so a burst of
+ * updates runs one sync.
+ */
+export const CHANNELS_QUEUE = 'channels';
+export const TEMPLATES_SYNC_JOB = 'templates.sync';
+
+export const templatesSyncJobSchema = z
+  .object({ tenantId: z.uuid(), channelId: z.uuid() })
+  .strict();
+export type TemplatesSyncJob = z.infer<typeof templatesSyncJobSchema>;
+
 /** Largest media file the worker copies (WhatsApp's own limit for documents is 100 MB). */
 export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
 

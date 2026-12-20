@@ -7,5 +7,10 @@ export {
   type SandboxOptions,
 } from './server';
 export { SandboxState, type SandboxMessage, type SandboxPhone } from './state';
-export { inboundMessagePayload, statusPayload, type WebhookEnvelope } from './payloads';
+export {
+  inboundMessagePayload,
+  statusPayload,
+  templateStatusPayload,
+  type WebhookEnvelope,
+} from './payloads';
 export { samplePdf, samplePng, sampleWav } from './media';

@@ -50,3 +50,5 @@ export {
   whatsappCredentialsSchema,
   type WhatsappCredentials,
 } from './crypto/credentials';
+/** The window rule (M1-22). It lives in shared so the web app can use it too. */
+export { canSendFreeform, windowState } from '@setubandh/shared';

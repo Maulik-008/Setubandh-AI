@@ -1,8 +1,22 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import { parseWhatsAppWebhook } from '@setubandh/channels';
-import { and, eq, isNull, sql, webhookEvents, type Database } from '@setubandh/db';
 import {
+  and,
+  channels,
+  eq,
+  isNull,
+  sql,
+  waTemplates,
+  webhookEvents,
+  type Database,
+} from '@setubandh/db';
+import {
+  CHANNELS_QUEUE,
+  TEMPLATES_SYNC_JOB,
+  WA_TEMPLATE_STATUSES,
+  type TemplatesSyncJob,
+  type WaTemplateStatus,
   MEDIA_DOWNLOAD_JOB,
   MEDIA_QUEUE,
   META_EVENT_JOB,
@@ -35,6 +49,16 @@ export class StatusTargetMissingError extends Error {
   }
 }
 
+/** Meta's template event as a stored status (`REJECTED`, `APPROVED`, …); anything new is UNKNOWN. */
+function templateStatus(event: string): WaTemplateStatus {
+  const upper = event.toUpperCase();
+  // A flagged template is still approved (its quality dropped); a reinstated one is approved again.
+  if (upper === 'FLAGGED' || upper === 'REINSTATED') return 'APPROVED';
+  return (WA_TEMPLATE_STATUSES as readonly string[]).includes(upper)
+    ? (upper as WaTemplateStatus)
+    : 'UNKNOWN';
+}
+
 /** Thrown inside the transaction when another run already processed the event. */
 class AlreadyProcessed extends Error {}
 
@@ -53,6 +77,7 @@ export class MetaEventProcessor extends WorkerHost {
     private readonly inbox: InboxRepository,
     private readonly events: AppEvents,
     @InjectQueue(MEDIA_QUEUE) private readonly mediaQueue: Queue,
+    @InjectQueue(CHANNELS_QUEUE) private readonly channelsQueue: Queue,
   ) {
     super();
   }
@@ -98,6 +123,7 @@ export class MetaEventProcessor extends WorkerHost {
     let statuses = 0;
     let missing = 0;
     let parseErrors = 0;
+    const templateChannels = new Set<string>();
 
     try {
       await this.db.withTenant(tenantId, null, async (tx) => {
@@ -124,8 +150,37 @@ export class MetaEventProcessor extends WorkerHost {
             if (outcome.result === 'applied') moved.push(outcome);
           } else if (e.kind === 'parse_error') {
             parseErrors += 1;
+          } else if (e.kind === 'template_status') {
+            // M1-22: apply the new status now; a full sync after the commit picks up the rest.
+            if (!e.wabaId) continue;
+            const [channel] = await tx
+              .select({ id: channels.id })
+              .from(channels)
+              .where(
+                and(
+                  eq(channels.type, 'whatsapp'),
+                  sql`${channels.externalMeta}->>'wabaId' = ${e.wabaId}`,
+                ),
+              )
+              .limit(1);
+            if (!channel) continue;
+            await tx
+              .update(waTemplates)
+              .set({
+                status: templateStatus(e.status),
+                rejectedReason: e.reason,
+                updatedAt: sql`now()`,
+              })
+              .where(
+                and(
+                  eq(waTemplates.channelId, channel.id),
+                  eq(waTemplates.name, e.name),
+                  eq(waTemplates.language, e.language),
+                ),
+              );
+            templateChannels.add(channel.id);
           }
-          // Template, quality and account updates: M1-22 and M1-26.
+          // Quality and account updates: M1-26.
         }
 
         if (missing > 0 && !lastAttempt) throw new StatusTargetMissingError();
@@ -149,6 +204,17 @@ export class MetaEventProcessor extends WorkerHost {
     }
 
     await this.afterCommit(tenantId, stored, moved);
+    for (const channelId of templateChannels) {
+      const data: TemplatesSyncJob = { tenantId, channelId };
+      // One sync per channel at a time; a finished job is removed so the next update syncs again.
+      await this.channelsQueue.add(TEMPLATES_SYNC_JOB, data, {
+        jobId: `templates-${channelId}`,
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 5_000 },
+        removeOnComplete: true,
+        removeOnFail: 100,
+      });
+    }
     const result: MetaEventOutcome = {
       status: 'processed',
       routed: true,

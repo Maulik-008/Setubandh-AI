@@ -45,13 +45,17 @@ export function parseWhatsAppWebhook(payload: unknown): NormalisedEvent[] {
   const events: NormalisedEvent[] = [];
   for (const entry of envelope.data.entry) {
     for (const change of entry.changes ?? []) {
-      events.push(...parseChange(change.field, change.value));
+      events.push(...parseChange(change.field, change.value, entry.id ?? null));
     }
   }
   return events;
 }
 
-function parseChange(field: string | undefined, value: unknown): NormalisedEvent[] {
+function parseChange(
+  field: string | undefined,
+  value: unknown,
+  entryId: string | null,
+): NormalisedEvent[] {
   const phoneNumberId = (value as { metadata?: { phone_number_id?: unknown } } | undefined)
     ?.metadata?.phone_number_id;
   const base = {
@@ -115,6 +119,7 @@ function parseChange(field: string | undefined, value: unknown): NormalisedEvent
         {
           kind: 'template_status',
           ...base,
+          wabaId: entryId,
           templateId: v.message_template_id ?? null,
           name: v.message_template_name,
           language: v.message_template_language,

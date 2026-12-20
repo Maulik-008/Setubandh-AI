@@ -127,6 +127,32 @@ describe('WhatsAppSender (requirements §10.5)', () => {
       });
     });
 
+    it('sends header and body parameters in order, named ones with parameter_name (M1-22)', async () => {
+      await sender.sendTemplate(TO, {
+        name: 'shipping',
+        language: 'en',
+        parameters: [
+          { part: 'header', key: '1', value: 'A-104' },
+          { part: 'body', key: 'first_name', value: 'Riya' },
+          { part: 'body', key: 'eta', value: 'Friday' },
+        ],
+      });
+      expect((lastJson() as { template: object }).template).toEqual({
+        name: 'shipping',
+        language: { code: 'en' },
+        components: [
+          { type: 'header', parameters: [{ type: 'text', text: 'A-104' }] },
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: 'Riya', parameter_name: 'first_name' },
+              { type: 'text', text: 'Friday', parameter_name: 'eta' },
+            ],
+          },
+        ],
+      });
+    });
+
     it('sends a template without components when it has no variables', async () => {
       await sender.sendTemplate(TO, { name: 'hello_world', language: 'en_US' });
       expect((lastJson() as { template: object }).template).not.toHaveProperty('components');

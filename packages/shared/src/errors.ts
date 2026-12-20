@@ -52,6 +52,10 @@ export const ERROR_CODES = {
     status: 409,
     message: 'This channel is disconnected. Reconnect it in Settings › Channels, then send again.',
   },
+  CONVERSATION_WINDOW_CLOSED: {
+    status: 409,
+    message: 'The 24-hour window is closed. Send an approved template to restart the chat.',
+  },
   MEDIA_NOT_READY: {
     status: 409,
     message: 'This file is still being downloaded from the channel, or the download failed.',

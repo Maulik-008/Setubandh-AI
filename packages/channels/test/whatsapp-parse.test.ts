@@ -158,6 +158,7 @@ const EXPECTED: Record<string, Expectation> = {
   'template-status-update': {
     kind: 'template_status',
     templateId: '594425479261596',
+    wabaId: '102290129340398',
     name: 'order_update',
     language: 'en_US',
     status: 'APPROVED',

@@ -25,6 +25,11 @@ export interface WhatsAppTemplate {
   language: string;
   /** Body variables by position: `{ "1": "Riya" }`. */
   variables?: Record<string, string>;
+  /**
+   * Header-text and body variables in the order the template lists them (M1-22). Takes the place
+   * of `variables`. Named keys (`first_name`) go out with `parameter_name`; numbered ones by order.
+   */
+  parameters?: { part: 'header' | 'body'; key: string; value: string }[];
 }
 
 const CAPTIONED: ReadonlySet<WhatsAppMediaKind> = new Set(['image', 'video', 'document']);
@@ -80,25 +85,31 @@ export class WhatsAppSender {
   }
 
   sendTemplate(to: string, template: WhatsAppTemplate): Promise<{ externalId: string }> {
-    const variables = Object.entries(template.variables ?? {})
-      .filter(([key]) => /^\d+$/.test(key))
-      .sort(([a], [b]) => Number(a) - Number(b));
+    const parameters =
+      template.parameters ??
+      Object.entries(template.variables ?? {})
+        .filter(([key]) => /^\d+$/.test(key))
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .map(([key, value]) => ({ part: 'body' as const, key, value }));
+    const components = (['header', 'body'] as const)
+      .map((part) => ({
+        type: part,
+        parameters: parameters
+          .filter((p) => p.part === part)
+          .map((p) => ({
+            type: 'text',
+            text: p.value,
+            ...(/^\d+$/.test(p.key) ? {} : { parameter_name: p.key }),
+          })),
+      }))
+      .filter((c) => c.parameters.length > 0);
     return this.send({
       to,
       type: 'template',
       template: {
         name: template.name,
         language: { code: template.language },
-        ...(variables.length > 0
-          ? {
-              components: [
-                {
-                  type: 'body',
-                  parameters: variables.map(([, value]) => ({ type: 'text', text: value })),
-                },
-              ],
-            }
-          : {}),
+        ...(components.length > 0 ? { components } : {}),
       },
     });
   }

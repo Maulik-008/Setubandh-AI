@@ -21,7 +21,7 @@ export interface SandboxTemplate {
   name: string;
   language: string;
   category: string;
-  status: 'APPROVED' | 'PENDING' | 'REJECTED';
+  status: 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED';
   components: Record<string, unknown>[];
 }
 

@@ -5,6 +5,7 @@ import { LoggingModule } from './core/logging';
 import { EventsModule } from './core/events';
 import { QueueModule } from './core/queue';
 import { StorageModule } from './core/storage';
+import { ChannelsModule } from './modules/channels';
 import { EmailModule } from './modules/email';
 import { ExampleModule } from './modules/example';
 import { MediaModule } from './modules/media';
@@ -26,6 +27,7 @@ import { WebhooksModule } from './modules/webhooks';
     WebhooksModule,
     MediaModule,
     OutboundModule,
+    ChannelsModule,
     ExampleModule,
   ],
 })

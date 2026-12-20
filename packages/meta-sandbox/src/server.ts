@@ -2,7 +2,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { metaSignature } from '@setubandh/channels';
 import { samplePdf, samplePng, sampleWav } from './media';
-import { inboundMessagePayload, statusPayload, type WebhookEnvelope } from './payloads';
+import {
+  inboundMessagePayload,
+  statusPayload,
+  templateStatusPayload,
+  type WebhookEnvelope,
+} from './payloads';
 import {
   messageId,
   metaId,
@@ -11,6 +16,7 @@ import {
   type SandboxMessage,
   type SandboxPhone,
   type SandboxStatus,
+  type SandboxTemplate,
 } from './state';
 import { embeddedSignupPage, sdkScript, simulatorPage } from './ui';
 
@@ -540,6 +546,37 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
       state.data.failNextSendCode = typeof code === 'number' && FAILURE_TITLES[code] ? code : null;
       state.save();
       return { failNextSendCode: state.data.failNextSendCode };
+    }
+    if (method === 'POST' && path === 'template-status') {
+      // M1-22: approve, reject or pause a template; every connected WABA hears about it.
+      const input = body();
+      const template = state.data.templates.find((t) => t.name === String(input.name));
+      const event = String(input.status);
+      if (!template || !['APPROVED', 'REJECTED', 'PAUSED'].includes(event)) {
+        throw new HttpError(422, {
+          error: 'name (a sandbox template) and status (APPROVED, REJECTED, PAUSED) are required.',
+        });
+      }
+      template.status = event as SandboxTemplate['status'];
+      state.save();
+      const reason = event === 'REJECTED' ? 'INVALID_FORMAT' : null;
+      const statuses: (number | null)[] = [];
+      for (const wabaId of new Set(state.data.phones.map((p) => p.wabaId))) {
+        statuses.push(
+          await deliver(
+            templateStatusPayload({
+              wabaId,
+              templateId: template.id,
+              name: template.name,
+              language: template.language,
+              event,
+              reason,
+            }),
+            `template ${template.name} ${event}`,
+          ),
+        );
+      }
+      return { template: template.name, status: event, deliveries: statuses };
     }
     if (method === 'POST' && path === 'quality') {
       const input = body();

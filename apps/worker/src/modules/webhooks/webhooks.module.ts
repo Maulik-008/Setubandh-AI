@@ -1,6 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
-import { MEDIA_QUEUE, META_QUEUE } from '@setubandh/shared';
+import { CHANNELS_QUEUE, MEDIA_QUEUE, META_QUEUE } from '@setubandh/shared';
 import { InboxModule } from '../inbox';
 import { MetaEventProcessor } from './meta-event.processor';
 
@@ -9,6 +9,7 @@ import { MetaEventProcessor } from './meta-event.processor';
   imports: [
     BullModule.registerQueue({ name: META_QUEUE }),
     BullModule.registerQueue({ name: MEDIA_QUEUE }),
+    BullModule.registerQueue({ name: CHANNELS_QUEUE }),
     InboxModule,
   ],
   providers: [MetaEventProcessor],

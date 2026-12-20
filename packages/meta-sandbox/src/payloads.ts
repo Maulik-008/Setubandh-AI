@@ -85,3 +85,34 @@ export function statusPayload(input: {
   }
   return envelope(input.phone, { statuses: [status] });
 }
+
+/** Meta's `message_template_status_update` for one template of a WABA (M1-22). */
+export function templateStatusPayload(input: {
+  wabaId: string;
+  templateId: string;
+  name: string;
+  language: string;
+  event: string;
+  reason?: string | null;
+}): WebhookEnvelope {
+  return {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: input.wabaId,
+        changes: [
+          {
+            field: 'message_template_status_update',
+            value: {
+              event: input.event,
+              message_template_id: Number(input.templateId),
+              message_template_name: input.name,
+              message_template_language: input.language,
+              reason: input.reason ?? 'NONE',
+            },
+          },
+        ],
+      },
+    ],
+  };
+}

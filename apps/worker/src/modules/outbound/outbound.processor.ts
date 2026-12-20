@@ -18,12 +18,14 @@ import {
   messageExternalIds,
   messages,
   sql,
+  waTemplates,
   type Database,
 } from '@setubandh/db';
 import {
   MESSAGE_SEND_JOB,
   messageSendJobSchema,
   OUTBOUND_QUEUE,
+  templatePlaceholders,
   type MessageSendJob,
 } from '@setubandh/shared';
 import { UnrecoverableError, type Job } from 'bullmq';
@@ -114,6 +116,16 @@ export class MessageSendProcessor extends WorkerHost {
           filename: row.filename ?? undefined,
           caption: 'caption' in content ? (content.caption ?? undefined) : undefined,
         });
+      } else if (content.type === 'template') {
+        const template = await this.template(data.tenantId, row.channelId, content);
+        result = await sender.sendTemplate(row.recipient, {
+          name: content.name,
+          language: content.language,
+          parameters: templatePlaceholders(template).map((p, i) => ({
+            ...p,
+            value: content.variables[i] ?? '',
+          })),
+        });
       } else {
         throw new FinalFailure('unsupported', 'This kind of message cannot be sent yet.');
       }
@@ -162,6 +174,34 @@ export class MessageSendProcessor extends WorkerHost {
           : false;
     if (retry) return null;
     return { code: String(mapped.code), text: mapped.message };
+  }
+
+  /** The template as synced, for its variable names; it may have been deleted since. */
+  private async template(
+    tenantId: string,
+    channelId: string,
+    content: { name: string; language: string },
+  ) {
+    const [found] = await this.db.withTenant(tenantId, null, (tx) =>
+      tx
+        .select({ components: waTemplates.components, status: waTemplates.status })
+        .from(waTemplates)
+        .where(
+          and(
+            eq(waTemplates.channelId, channelId),
+            eq(waTemplates.name, content.name),
+            eq(waTemplates.language, content.language),
+          ),
+        )
+        .limit(1),
+    );
+    if (!found || found.status !== 'APPROVED') {
+      throw new FinalFailure(
+        'template_unavailable',
+        'This template is no longer approved. Choose another template and send again.',
+      );
+    }
+    return found;
   }
 
   private async load(data: MessageSendJob, createdAt: Date) {

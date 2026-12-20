@@ -8,6 +8,7 @@ import {
   type MessageStatus,
 } from './enums';
 import { normalisedContentSchema, type NormalisedContent } from './normalised';
+import { templateVariableSchema } from './templates';
 import { z } from './zod';
 
 // Inbox rules shared by the worker (M1-18) and the web app (M1-20, M1-21).
@@ -48,6 +49,8 @@ function previewOf(c: NormalisedContent): string {
     case 'interactive_reply':
       return c.title;
     case 'button':
+      return c.text;
+    case 'template':
       return c.text;
     case 'unsupported':
       return UNSUPPORTED_MESSAGE_TEXT;
@@ -148,6 +151,8 @@ export const conversationListItemSchema = z.object({
   lastMessagePreview: z.string().nullable(),
   lastActivityAt: z.iso.datetime(),
   unreadCount: z.number().int().min(0),
+  /** End of the 24-hour messaging window; null until the customer has written (M1-22). */
+  windowExpiresAt: z.iso.datetime().nullable(),
 });
 export type ConversationListItem = z.infer<typeof conversationListItemSchema>;
 
@@ -229,7 +234,10 @@ export function mediaKindFor(mime: string): 'image' | 'video' | 'audio' | 'docum
   return 'document';
 }
 
-/** `POST /v1/conversations/:id/messages`: text, a file (from `POST /v1/files/upload-url`), or both. */
+/**
+ * `POST /v1/conversations/:id/messages`: text, a file (from `POST /v1/files/upload-url`), or both;
+ * or an approved WhatsApp template with its variables, in the order the template lists them (M1-22).
+ */
 export const sendMessageRequestSchema = z
   .object({
     text: z
@@ -239,11 +247,22 @@ export const sendMessageRequestSchema = z
       .optional()
       .transform((v) => (v ? v : undefined)),
     fileId: z.uuid().optional(),
+    template: z
+      .object({
+        id: z.uuid(),
+        variables: z.array(templateVariableSchema).max(20).default([]),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
-  .refine((v) => v.text !== undefined || v.fileId !== undefined, {
+  .refine((v) => v.text !== undefined || v.fileId !== undefined || v.template !== undefined, {
     message: 'Write a message or attach a file.',
     path: ['text'],
+  })
+  .refine((v) => !v.template || (v.text === undefined && v.fileId === undefined), {
+    message: 'A template is sent on its own, without text or a file.',
+    path: ['template'],
   })
   .refine((v) => !v.fileId || !v.text || v.text.length <= MESSAGE_CAPTION_MAX, {
     message: `A caption can be up to ${MESSAGE_CAPTION_MAX} characters.`,
