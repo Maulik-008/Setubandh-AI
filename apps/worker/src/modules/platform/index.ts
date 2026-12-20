@@ -4,6 +4,7 @@ export { ChannelHealthService, type ChannelCheckOutcome } from './channel-health
 export { NotificationsProcessor } from './notifications.processor';
 export { WorkerNotificationsService, type Recipient } from './notifications.service';
 export { PushService, PUSH_TTL_SECONDS } from './push.service';
+export { TenantStatusService } from './tenant-status.service';
 export {
   AUDIT_PARTITIONS_JOB,
   AUDIT_PARTITIONS_SCHEDULE,

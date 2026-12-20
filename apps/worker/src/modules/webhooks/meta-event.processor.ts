@@ -7,9 +7,11 @@ import {
 } from '@setubandh/channels';
 import {
   and,
+  channelRoutes,
   channels,
   eq,
   isNull,
+  or,
   sql,
   waTemplates,
   webhookEvents,
@@ -30,7 +32,9 @@ import {
   META_QUEUE,
   metaEventJobSchema,
   type MediaDownloadJob,
+  type ChannelRouteType,
   type MessagingChannel,
+  type MetaAssetIds,
 } from '@setubandh/shared';
 import { Queue, UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
@@ -50,6 +54,9 @@ export type MetaEventOutcome =
     }
   | { status: 'already_processed' }
   | { status: 'missing' };
+
+/** The "not processed yet" guard; a replay (M1-30) overwrites the earlier result instead. */
+const unprocessed = (replay: boolean) => (replay ? undefined : isNull(webhookEvents.processedAt));
 
 /** A status arrived before its message: BullMQ retries the whole event with backoff. */
 export class StatusTargetMissingError extends Error {
@@ -111,12 +118,14 @@ export class MetaEventProcessor extends WorkerHost {
     const parsed = metaEventJobSchema.safeParse(job.data);
     if (!parsed.success) throw new UnrecoverableError('Invalid meta.event job');
     const { webhookEventId } = parsed.data;
+    const replay = parsed.data.replay === true;
 
     const [event] = await this.db.platform
       .select({
         tenantId: webhookEvents.tenantId,
         processedAt: webhookEvents.processedAt,
         payload: webhookEvents.payload,
+        externalIds: webhookEvents.externalIds,
       })
       .from(webhookEvents)
       .where(eq(webhookEvents.id, webhookEventId))
@@ -125,24 +134,28 @@ export class MetaEventProcessor extends WorkerHost {
       this.logger.warn({ jobId: job.id, webhookEventId }, 'Meta event not found');
       return { status: 'missing' };
     }
-    if (event.processedAt) return { status: 'already_processed' };
+    // Admin lite replay (M1-30) runs a processed event again; storing stays idempotent.
+    if (event.processedAt && !replay) return { status: 'already_processed' };
 
-    if (event.tenantId === null) {
+    // A replayed unrouted event is routed again: its channel may have been connected since.
+    const routedTenant =
+      event.tenantId ?? (replay ? await this.reroute(webhookEventId, event.externalIds) : null);
+    if (routedTenant === null) {
       const updated = await this.db.platform
         .update(webhookEvents)
         .set({ processedAt: new Date(), error: 'unrouted' })
-        .where(and(eq(webhookEvents.id, webhookEventId), isNull(webhookEvents.processedAt)))
+        .where(and(eq(webhookEvents.id, webhookEventId), unprocessed(replay)))
         .returning({ id: webhookEvents.id });
       if (updated.length === 0) return { status: 'already_processed' };
       this.logger.log({ jobId: job.id, webhookEventId, routed: false }, 'Meta event processed');
       return { status: 'processed', routed: false };
     }
 
-    const tenantId = event.tenantId;
+    const tenantId = routedTenant;
     const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
     const object = (event.payload as { object?: unknown } | null)?.object;
     if (object === 'page' || object === 'instagram') {
-      return this.processMessaging(job, webhookEventId, tenantId, event.payload, object);
+      return this.processMessaging(job, webhookEventId, tenantId, event.payload, object, replay);
     }
     const parsedEvents = parseWhatsAppWebhook(event.payload);
     const stored: StoredMessage[] = [];
@@ -220,7 +233,12 @@ export class MetaEventProcessor extends WorkerHost {
         if (missing > 0 && !lastAttempt) throw new StatusTargetMissingError();
 
         await this.inbox.touchChannels(tx, [...channelIds.values()]);
-        await this.markProcessed(tx, webhookEventId, missing > 0 ? 'status_target_missing' : null);
+        await this.markProcessed(
+          tx,
+          webhookEventId,
+          missing > 0 ? 'status_target_missing' : null,
+          replay,
+        );
       });
     } catch (error) {
       if (error instanceof AlreadyProcessed) return { status: 'already_processed' };
@@ -271,6 +289,7 @@ export class MetaEventProcessor extends WorkerHost {
     tenantId: string,
     payload: unknown,
     object: 'page' | 'instagram',
+    replay: boolean,
   ): Promise<MetaEventOutcome> {
     const type: MessagingChannel = object === 'page' ? 'messenger' : 'instagram';
     const parsed =
@@ -368,7 +387,7 @@ export class MetaEventProcessor extends WorkerHost {
           }
         }
         await this.inbox.touchChannels(tx, [...channelIds.values()]);
-        await this.markProcessed(tx, webhookEventId, null);
+        await this.markProcessed(tx, webhookEventId, null, replay);
       });
     } catch (error) {
       if (error instanceof AlreadyProcessed) return { status: 'already_processed' };
@@ -401,13 +420,39 @@ export class MetaEventProcessor extends WorkerHost {
     tx: Parameters<Parameters<Database['withTenant']>[2]>[0],
     webhookEventId: string,
     error: string | null,
+    replay: boolean,
   ): Promise<void> {
     const marked = await tx
       .update(webhookEvents)
       .set({ processedAt: sql`now()`, error })
-      .where(and(eq(webhookEvents.id, webhookEventId), isNull(webhookEvents.processedAt)))
+      .where(and(eq(webhookEvents.id, webhookEventId), unprocessed(replay)))
       .returning({ id: webhookEvents.id });
     if (marked.length === 0) throw new AlreadyProcessed();
+  }
+
+  /** The one workspace that now owns the event's assets, recorded on the event; else null. */
+  private async reroute(webhookEventId: string, assetIds: MetaAssetIds): Promise<string | null> {
+    const pairs = Object.entries(assetIds).flatMap(([type, ids]) =>
+      (ids ?? []).map((id) => ({ type: type as ChannelRouteType, id })),
+    );
+    if (pairs.length === 0) return null;
+    const rows = await this.db.platform
+      .selectDistinct({ tenantId: channelRoutes.tenantId })
+      .from(channelRoutes)
+      .where(
+        or(
+          ...pairs.map((p) =>
+            and(eq(channelRoutes.externalType, p.type), eq(channelRoutes.externalId, p.id)),
+          ),
+        ),
+      );
+    if (rows.length !== 1) return null;
+    const tenantId = rows[0]!.tenantId;
+    await this.db.platform
+      .update(webhookEvents)
+      .set({ tenantId })
+      .where(eq(webhookEvents.id, webhookEventId));
+    return tenantId;
   }
 
   private async afterCommit(

@@ -36,6 +36,7 @@ export class MembershipService {
       permissions: permissionsFor(membership.role, membership),
       availability: membership.availability,
       assignOnReply: membership.assignOnReply,
+      tenantStatus: membership.tenantStatus,
     };
   }
 

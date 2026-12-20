@@ -13,6 +13,7 @@ import {
   type AvailabilityStatus,
   type MembershipRole,
   type Permission,
+  type TenantStatus,
 } from '@setubandh/shared';
 import type { FastifyRequest } from 'fastify';
 import {
@@ -33,6 +34,8 @@ export interface WorkspaceContext {
   availability: AvailabilityStatus;
   /** Workspace setting: the first reply to an unassigned conversation assigns it (M1-23). */
   assignOnReply: boolean;
+  /** Read on every request (M1-30): a suspension blocks sending on the very next call. */
+  tenantStatus: TenantStatus;
 }
 
 type TenantRequest = FastifyRequest & {
@@ -91,6 +94,7 @@ export class TenantGuard implements CanActivate {
       permissions,
       availability: membership.availability,
       assignOnReply: membership.assignOnReply,
+      tenantStatus: membership.tenantStatus,
     };
     return true;
   }

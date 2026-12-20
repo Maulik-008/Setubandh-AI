@@ -37,7 +37,7 @@ import { UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { AppEvents } from '../../core/events';
 import { ObjectStorage } from '../../core/storage';
-import { ChannelHealthService } from '../platform';
+import { ChannelHealthService, TenantStatusService } from '../platform';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
 
 export type MessageSendOutcome =
@@ -80,6 +80,7 @@ export class MessageSendProcessor extends WorkerHost {
     private readonly storage: ObjectStorage,
     private readonly events: AppEvents,
     private readonly health: ChannelHealthService,
+    private readonly tenantStatus: TenantStatusService,
   ) {
     super();
   }
@@ -96,6 +97,13 @@ export class MessageSendProcessor extends WorkerHost {
     if (row.status !== 'queued') return { status: 'skipped', reason: 'not_queued' };
 
     try {
+      // Admin lite (M1-30): a send queued before the workspace was suspended fails here.
+      if (await this.tenantStatus.isSuspended(data.tenantId)) {
+        throw new FinalFailure(
+          'workspace_suspended',
+          'This workspace is suspended, so messages cannot be sent.',
+        );
+      }
       if (row.channelStatus === 'disconnected') {
         throw new FinalFailure(
           'channel_disconnected',

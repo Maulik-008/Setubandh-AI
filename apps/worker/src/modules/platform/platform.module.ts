@@ -9,6 +9,7 @@ import { NotificationsProcessor } from './notifications.processor';
 import { WorkerNotificationsService } from './notifications.service';
 import { PlatformProcessor } from './platform.processor';
 import { PushService } from './push.service';
+import { TenantStatusService } from './tenant-status.service';
 import { PLATFORM_QUEUE } from './queue';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
 
@@ -26,6 +27,7 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
     NotificationsProcessor,
     WorkerNotificationsService,
     PushService,
+    TenantStatusService,
     {
       provide: GRAPH_CLIENT,
       inject: [ENV],
@@ -39,6 +41,7 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
     },
   ],
   // Channel health (M1-26): the outbound worker flags a channel when a send fails for a token.
-  exports: [ChannelHealthService, WorkerNotificationsService],
+  // Admin lite (M1-30): the outbound worker refuses to send for a suspended workspace.
+  exports: [ChannelHealthService, WorkerNotificationsService, TenantStatusService],
 })
 export class PlatformModule {}

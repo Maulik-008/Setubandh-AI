@@ -39,7 +39,7 @@ Admins are created with a script (below).
   - per-account lockout and per-IP rate limit, reusing the tenant login's
   - wrong email, password or code all answer the same 401 `ADMIN_LOGIN_FAILED`
   - a used TOTP step cannot be replayed
-  - writes `admin.login` (or `admin.login_failed` with no admin id) to the platform audit log
+  - writes `admin.login` to the platform audit log; a failed sign-in is logged as a warning with no secret (the audit log needs an admin id, and a failed attempt may name none)
 - `POST /admin/auth/refresh`: rotates the session token, keeping the 12-hour cap.
 - `POST /admin/auth/logout` revokes the session.
 - `GET /admin/me` returns the signed-in admin.
@@ -132,10 +132,10 @@ Each row has the tenant and the reason. The tenants are read from `channel_route
 | Criterion | Tests |
 |---|---|
 | Admin token is rejected by the tenant API and vice versa (plan M1-30) | API int: an admin access token on `/v1/workspace` → 401; a tenant access token on `/admin/tenants` → 401; a token signed with the other key or audience → 401; no token → 401. Route-access test: every `/admin` route declares an admin permission. |
-| Sign-in always needs TOTP (P9-01) | API int: right password without code → 400; wrong code → 401 `ADMIN_LOGIN_FAILED`; a code is not accepted twice; lockout after repeated failures; refresh rotates and the old token is refused; logout revokes; the session ends after 12 hours. Script unit: `admin:create` refuses a duplicate and a breached password. |
+| Sign-in always needs TOTP (P9-01) | API int: right password without code → 422; wrong code → 401 `ADMIN_LOGIN_FAILED`; a code is not accepted twice; lockout after repeated failures; refresh rotates and the old token is refused; logout revokes; the session ends after 12 hours. Script unit: `admin:create` refuses a duplicate and a breached password. |
 | Suspending a tenant blocks sending within 60 seconds; inbound keeps storing (plan M1-30) | API int: after suspend, send and template send answer 403 `WORKSPACE_SUSPENDED` at once and sign-in still works; unsuspend restores the previous status and sending. Worker int: a send queued before the suspension fails with `workspace_suspended` without calling the channel; an inbound webhook for the suspended workspace is still stored as a message. Browser: the composer shows the suspended notice. |
 | Replaying an event processes idempotently (plan M1-30) | Worker int: replaying a processed message event twice leaves one message; replaying an unrouted event after its route exists delivers it once. API int: replay by ids and by range queues jobs with `replay: true`; a range over 500 → 422; a support admin cannot replay (403). |
-| Every action writes a platform audit entry with reason (P9-03) | API int: suspend, unsuspend, note and replay each write one entry with before, after, reason and admin id; a missing reason → 400. |
+| Every action writes a platform audit entry with reason (P9-03) | API int: suspend, unsuspend, note and replay each write one entry with before, after, reason and admin id; a missing reason → 422. |
 | Tenants, webhooks, channel health and audit screens (plan §4.6) | API int: list with counts per tenant (two tenants with different data), search, detail, unrouted filter, payload view, channel health across two tenants. Browser (admin app): login, tenants list and suspend dialog, webhook payload and replay, channel health, audit; empty and error states. e2e: axe on each admin screen in both modes. |
 
 ## Not verifiable here

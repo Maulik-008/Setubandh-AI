@@ -23,6 +23,11 @@ const viewer = (ws: WorkspaceContext, user: AuthUser): InboxViewer => ({
   permissions: ws.permissions,
 });
 
+/** A suspended workspace keeps signing in and receiving, but sends nothing (M1-30, plan §4.6). */
+function assertCanSend(ws: WorkspaceContext): void {
+  if (ws.tenantStatus === 'suspended') throw new AppError('WORKSPACE_SUSPENDED');
+}
+
 /** Replies (M1-21). Only members who may reply (`inbox.reply`), on conversations they can see. */
 @Controller('conversations')
 export class MessagesController {
@@ -39,6 +44,7 @@ export class MessagesController {
     @ZodBody(sendMessageRequestSchema) body: SendMessageRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<ThreadMessage> {
+    assertCanSend(ws);
     const key = idempotencyKeySchema.safeParse(rawKey);
     if (!key.success) {
       throw new AppError('VALIDATION_FAILED', {
@@ -64,6 +70,7 @@ export class MessagesController {
     @CurrentUser() user: AuthUser,
     @ZodParams(messageParamsSchema) params: { id: string; messageId: string },
   ): Promise<ThreadMessage> {
+    assertCanSend(ws);
     return this.messages.retry(viewer(ws, user), params.id, params.messageId);
   }
 }

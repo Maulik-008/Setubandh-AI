@@ -673,6 +673,24 @@ describe('inbound pipeline (M1-18)', () => {
         }>(`SELECT status, external_id, error_code, error_text FROM messages WHERE id = $1`, [id])
       )[0]!;
 
+    it('AC (M1-30): a send queued before the workspace was suspended fails and is not sent', async () => {
+      const m = await queued();
+      const before = sandbox.state.data.messages.length;
+      await q(`UPDATE tenants SET status = 'suspended' WHERE id = $1`, [tenant]);
+      try {
+        const outcome = await sender.process(sendJob(m));
+        expect(outcome).toMatchObject({ status: 'failed' });
+      } finally {
+        await q(`UPDATE tenants SET status = 'active' WHERE id = $1`, [tenant]);
+      }
+      expect(await row(m.id)).toMatchObject({
+        status: 'failed',
+        error_code: 'workspace_suspended',
+        external_id: null,
+      });
+      expect(sandbox.state.data.messages.length).toBe(before);
+    });
+
     it('AC: a reply reaches the customer, records the WhatsApp id and ticks to sent', async () => {
       const m = await queued();
       const outcome = await sender.process(sendJob(m));
@@ -978,6 +996,74 @@ describe('inbound pipeline (M1-18)', () => {
         } as unknown as Job),
       ).toEqual({ status: 'failed', code: 'template_unavailable' });
       expect(sandbox.state.data.messages.length).toBe(before);
+    });
+  });
+
+  describe('replay (M1-30)', () => {
+    const replayJob = (webhookEventId: string) =>
+      ({
+        id: `replay:${webhookEventId}:${Date.now()}`,
+        name: META_EVENT_JOB,
+        data: { webhookEventId, replay: true },
+        attemptsMade: 0,
+        opts: { attempts: 5 },
+      }) as unknown as Job;
+
+    it('AC: replaying a processed message event twice leaves one message', async () => {
+      const customer = newCustomer();
+      const id = await store(text(customer, 'Replay me'));
+      expect(await processor.process(job(id))).toMatchObject({ stored: 1 });
+      // Without replay the event is skipped; with it the event runs again and stores nothing new.
+      expect(await processor.process(job(id))).toEqual({ status: 'already_processed' });
+      for (let i = 0; i < 2; i += 1) {
+        expect(await processor.process(replayJob(id))).toMatchObject({
+          status: 'processed',
+          stored: 0,
+          duplicates: 1,
+        });
+      }
+      const [conversation] = await conversationsOf(customer.waId);
+      expect(await messagesOf(conversation!.id)).toHaveLength(1);
+    });
+
+    it('AC: replaying an unrouted event after its route exists delivers it once', async () => {
+      const customer = newCustomer();
+      const id = uuidv7();
+      await q(
+        `INSERT INTO webhook_events (id, source, tenant_id, external_ids, payload)
+         VALUES ($1, 'meta', NULL, $2, $3)`,
+        [
+          id,
+          JSON.stringify({ wa_phone_number: [phone.phoneNumberId] }),
+          JSON.stringify(text(customer, 'Before you connected')),
+        ],
+      );
+      expect(await processor.process(job(id))).toEqual({ status: 'processed', routed: false });
+      // Still unrouted: replaying changes nothing.
+      expect(await processor.process(replayJob(id))).toEqual({
+        status: 'processed',
+        routed: false,
+      });
+      expect(await conversationsOf(customer.waId)).toHaveLength(0);
+
+      await q(
+        `INSERT INTO channel_routes (id, external_type, external_id, tenant_id, channel_id)
+         VALUES ($1, 'wa_phone_number', $2, $3, $4)`,
+        [uuidv7(), phone.phoneNumberId, tenant, channel],
+      );
+      try {
+        expect(await processor.process(replayJob(id))).toMatchObject({ routed: true, stored: 1 });
+        expect(await processor.process(replayJob(id))).toMatchObject({ stored: 0, duplicates: 1 });
+        const [event] = await q<{ tenant_id: string; error: string | null }>(
+          `SELECT tenant_id, error FROM webhook_events WHERE id = $1`,
+          [id],
+        );
+        expect(event).toEqual({ tenant_id: tenant, error: null });
+        const [conversation] = await conversationsOf(customer.waId);
+        expect(await messagesOf(conversation!.id)).toHaveLength(1);
+      } finally {
+        await q(`DELETE FROM channel_routes WHERE external_id = $1`, [phone.phoneNumberId]);
+      }
     });
   });
 

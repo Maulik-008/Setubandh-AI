@@ -37,6 +37,7 @@ export class TenancyRepository {
         availability: memberships.availability,
         agentsSeeAllConversations: tenants.agentsSeeAllConversations,
         assignOnReply: tenants.assignOnReply,
+        tenantStatus: tenants.status,
       })
       .from(memberships)
       .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
