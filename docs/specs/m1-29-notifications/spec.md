@@ -1,6 +1,6 @@
 # M1-29: Notifications
 
-Status: in progress
+Status: done (real browser push delivery is checked in staging, see "Not verifiable here")
 
 References:
 - plan §4.5 "Notifications" (event table), §5 (worker job `notifications.push`; Web Push with VAPID), §9 ticket M1-29
@@ -96,10 +96,10 @@ Out:
 - A placeholder value means push is off: `publicKey: null`, and the page says browser notifications are not set up on this server.
 
 ### Web
-- `NotificationsButton`: count badge, popover list, mark read, live updates. On `notification.created` it plays a short tone (Web Audio, about 150 ms, no file) when that event's sound switch is on.
+- `NotificationsButton`: count badge (on the bell, since Astryx drops end content on icon-only buttons; the button label carries the count), popover list, mark read, live updates. On `notification.created` it plays a short tone (Web Audio, about 150 ms, no file) when that event's sound switch is on.
 - Settings › Profile › Notifications:
   - the device's push state: unsupported, not set up on the server, blocked in the browser (with how to allow it), off (button to turn on), or on (button to turn off)
-  - the preference matrix as a table: one Switch per available cell, labelled "Browser push for Assigned to me" and so on; unavailable cells read "Not available"
+  - one group per event (a fieldset named by the event's title and lead) with one Switch per channel the event has; channels it does not have are not shown, and Sound is disabled, with the reason, while In app is off
 - `public/sw.js`: the service worker that shows the push notification and opens the conversation when it is clicked.
 
 ### Dependency
@@ -113,6 +113,16 @@ Out:
 | Turning an event off stops it on that channel only (plan M1-29) | Shared unit: defaults per role and event, unavailable cells. API int: turning off push for `assigned` stops the push job but the in-app row is still written; turning off in-app stops the row but push still goes; a cell that does not exist answers 422; each workspace keeps its own preferences. Worker int: `new_conversation` goes to an Owner and not to an Agent until they opt in; email for a channel problem stops when its email switch is off. Browser: the matrix toggles one switch and sends only that change. |
 | Notification centre (FR-NOT-01) | API int: list newest first with unread count, mark some and all read, another member's are never listed, cross-workspace isolation. Browser: badge count, list items and links, mark read, a live event adds one and plays the tone only when sound is on. e2e: axe on the open centre and the Notifications settings in both modes. |
 | Inbound events (plan §4.5) | Worker int: a customer message in an assigned conversation notifies the assignee once (a redelivered webhook does not notify again); a new conversation notifies Owners and Admins. |
+
+## Test evidence
+
+- Shared unit `packages/shared/test/notifications.test.ts`: 17 passed.
+- API integration `apps/api/test/notifications.int.test.ts`: 14 passed. Notes, ownership, isolation and home: 32 passed. API unit: 49 passed.
+- Worker integration `apps/worker/test/notifications.int.test.ts`: 6 passed (fake push service, RFC 8291 decrypt, VAPID JWT, 404/410 cleanup, coalescing, preference switches). Full worker integration: 69 passed.
+- Web unit `src/notifications/sw.test.ts`: 3 passed. Browser `src/notifications/notifications.browser.test.tsx`: 15 passed. Full browser suite: 152 passed.
+- e2e `app.spec.ts` on chromium-desktop: 20 passed, including the M1-29 axe check in light and dark at 375 and 1280.
+- Sandbox: the centre (light, dark, 375 px) and Settings › Profile › Notifications looked at in a real browser.
+- Note: a live event that arrives while the bell's first load is still in flight is folded into that same request (TanStack Query dedupes). The first response is read after the row was written, so nothing is lost.
 
 ## Not verifiable here
 

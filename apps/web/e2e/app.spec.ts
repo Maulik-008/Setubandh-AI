@@ -232,6 +232,31 @@ for (const colorScheme of COLOR_SCHEMES) {
       }
     });
 
+    test('AC: the notification centre and the notification settings are axe clean (M1-29)', async ({
+      page,
+      expectAccessible,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
+      await mockSignedInApi(page);
+      for (const width of [375, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto('/');
+        await page.getByRole('button', { name: 'Notifications, 2 unread' }).click();
+        const centre = page.getByRole('dialog');
+        await expect(centre.getByText('Rohan Gupta assigned you Meera Iyer')).toBeVisible();
+        await expect(centre.getByRole('button', { name: 'Mark all as read' })).toBeVisible();
+        await expectAccessible();
+        await page.keyboard.press('Escape');
+
+        await page.goto('/settings/profile');
+        await expect(page.getByRole('group', { name: /^Mentions/ })).toBeVisible();
+        await expect(
+          page.getByText('Browser push is not set up on this server yet.'),
+        ).toBeVisible();
+        await expectAccessible();
+      }
+    });
+
     test('key screens match their baselines', async ({ page }) => {
       await mockSignedInApi(page);
       await page.goto('/');

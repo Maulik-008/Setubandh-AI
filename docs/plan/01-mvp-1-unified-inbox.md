@@ -646,8 +646,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-29 Notifications
 **Build:** notification centre, sound, Web Push (VAPID), preferences, events per Section 4.5, email for channel problems.
 **Acceptance:**
-- [ ] Assigning a conversation pushes a browser notification to the assignee within 3 seconds.
-- [ ] Turning an event off stops it on that channel only.
+- [x] Assigning a conversation pushes a browser notification to the assignee within 3 seconds. (Checked against a fake push service; real FCM/autopush delivery is checked in staging.)
+- [x] Turning an event off stops it on that channel only.
 
 #### M1-30 Admin lite
 **Build:** admin auth realm with mandatory TOTP; screens in Section 4.6; every action audited with reason.

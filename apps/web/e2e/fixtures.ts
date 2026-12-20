@@ -244,6 +244,54 @@ export async function mockSignedInApi(
       json(options.home ?? { metrics: null, waiting: { total: 0, items: [] }, checklist: null }),
     ),
   );
+  // M1-29: three notifications (two unread) and the owner's default switches.
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const conv = conversations[0]!.id;
+  await page.route('**/v1/notifications', (route) =>
+    route.fulfill(
+      json({
+        items: [
+          {
+            id: '01900000-0000-7000-8000-00000000f001',
+            type: 'assigned',
+            data: { conversationId: conv, actorName: 'Rohan Gupta', contactName: 'Meera Iyer' },
+            readAt: null,
+            createdAt: minutesAgo(4),
+          },
+          {
+            id: '01900000-0000-7000-8000-00000000f002',
+            type: 'new_conversation',
+            data: { conversationId: conv, contactName: 'Arjun Mehta', channelType: 'instagram' },
+            readAt: null,
+            createdAt: minutesAgo(50),
+          },
+          {
+            id: '01900000-0000-7000-8000-00000000f003',
+            type: 'channel_needs_attention',
+            data: { channelName: 'Kesari Threads' },
+            readAt: minutesAgo(600),
+            createdAt: minutesAgo(1500),
+          },
+        ],
+        unreadCount: 2,
+        nextCursor: null,
+      }),
+    ),
+  );
+  await page.route('**/v1/me/notification-preferences', (route) =>
+    route.fulfill(
+      json({
+        preferences: [
+          { event: 'new_conversation', channels: { inApp: true, sound: true, push: false } },
+          { event: 'assigned_message', channels: { inApp: true, sound: false, push: true } },
+          { event: 'assigned', channels: { inApp: true, push: true } },
+          { event: 'mention', channels: { inApp: false, push: true } },
+          { event: 'channel_needs_attention', channels: { inApp: true, push: false, email: true } },
+        ],
+        push: { publicKey: null },
+      }),
+    ),
+  );
   // M1-27: the contact panel of the first conversation.
   await page.route('**/v1/contacts/*', (route) =>
     route.fulfill(
