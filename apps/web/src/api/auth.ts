@@ -4,6 +4,7 @@ import type {
   MeResponse,
   MfaChallengeResponse,
   SessionResponse,
+  SignupConfigResponse,
   SignupRequest,
   TwoFactorLoginRequest,
 } from '@setubandh/shared';
@@ -19,6 +20,8 @@ export const authApi = {
     api<LoginResult>('/v1/auth/login', { method: 'POST', body, workspace: false }),
   loginWithSecondFactor: (body: TwoFactorLoginRequest) =>
     api<SessionResponse>('/v1/auth/login/2fa', { method: 'POST', body, workspace: false }),
+  /** Whether signup needs an invite code (M1-31). */
+  signupConfig: () => api<SignupConfigResponse>('/v1/auth/signup-config', { workspace: false }),
   signup: (body: SignupRequest) =>
     api<void>('/v1/auth/signup', { method: 'POST', body, workspace: false }),
   verifyEmail: (token: string) =>

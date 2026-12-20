@@ -23,6 +23,7 @@ import {
   useResendInvitation,
   useRevokeInvitation,
   useTransferOwnership,
+  useWorkspaceLimits,
 } from '../../api/settings';
 import { ApiError } from '../../api/client';
 import { useSession } from '../../auth/SessionProvider';
@@ -46,11 +47,7 @@ export function MembersSettingsPage() {
         description={t('settings.members.lead')}
         actions={
           <Can permission="members.manage">
-            <Button
-              variant="primary"
-              label={t('settings.members.invite')}
-              onClick={() => setIsInviting(true)}
-            />
+            <InviteControl onInvite={() => setIsInviting(true)} />
           </Can>
         }
       >
@@ -63,6 +60,36 @@ export function MembersSettingsPage() {
         <TransferOwnershipSection />
       </Can>
       <InviteDialog isOpen={isInviting} onOpenChange={setIsInviting} />
+    </Stack>
+  );
+}
+
+/** Invite, with the seat count; disabled with the reason once every seat is taken (M1-31). */
+function InviteControl({ onInvite }: { onInvite: () => void }) {
+  const { t } = useTranslation();
+  const limits = useWorkspaceLimits().data;
+  const full = limits !== undefined && limits.usage.members >= limits.limits.members;
+  const reason = full
+    ? t('settings.members.seatsFull', { count: limits.limits.members })
+    : undefined;
+  return (
+    <Stack gap={2} align="end">
+      <Button
+        variant="primary"
+        label={t('settings.members.invite')}
+        isDisabled={full}
+        tooltip={reason}
+        onClick={onInvite}
+      />
+      {limits ? (
+        <Text color="secondary" size="sm" role="status">
+          {reason ??
+            t('settings.members.seats', {
+              used: limits.usage.members,
+              count: limits.limits.members,
+            })}
+        </Text>
+      ) : null}
     </Stack>
   );
 }

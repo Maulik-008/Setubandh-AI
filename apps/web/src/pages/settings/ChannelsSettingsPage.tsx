@@ -8,12 +8,13 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
-import { BETA_CHANNEL_LIMITS, type ChannelResponse } from '@setubandh/shared';
+import type { ChannelResponse } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
 import { Radio } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChannels, useDisconnectChannel } from '../../api/channels';
+import { useWorkspaceLimits } from '../../api/settings';
 import { ApiError } from '../../api/client';
 import { useSession } from '../../auth/SessionProvider';
 import { usePageTitle } from '../../components/usePageTitle';
@@ -37,6 +38,8 @@ export function ChannelsSettingsPage() {
   const { state } = useSession();
   const canManage = useCan('channels.manage');
   const channels = useChannels();
+  // The server refuses over the limit; until the limits load, nothing is disabled here (M1-31).
+  const limits = useWorkspaceLimits().data?.limits;
   const [notice, setNotice] = useState<ConnectNotice | null>(null);
   const [facebookNotice, setFacebookNotice] = useState<FacebookNotice | null>(null);
   const [disconnecting, setDisconnecting] = useState<ChannelResponse | null>(null);
@@ -51,7 +54,7 @@ export function ChannelsSettingsPage() {
   const whatsappCount = list.filter(
     (c) => c.type === 'whatsapp' && c.status !== 'disconnected',
   ).length;
-  const limit = BETA_CHANNEL_LIMITS.whatsapp;
+  const limit = limits?.whatsapp ?? Infinity;
   const disabledReason = !canManage
     ? t('settings.channels.noPermission')
     : !verified
@@ -63,16 +66,17 @@ export function ChannelsSettingsPage() {
   const activeOf = (type: 'messenger' | 'instagram') =>
     list.filter((c) => c.type === type && c.status !== 'disconnected').length;
   const metaFull =
-    activeOf('messenger') >= BETA_CHANNEL_LIMITS.messenger &&
-    activeOf('instagram') >= BETA_CHANNEL_LIMITS.instagram;
+    limits !== undefined &&
+    activeOf('messenger') >= limits.messenger &&
+    activeOf('instagram') >= limits.instagram;
   const facebookDisabledReason = !canManage
     ? t('settings.channels.noPermission')
     : !verified
       ? t('settings.channels.verifyFirst')
       : metaFull
         ? t('settings.channels.facebook.limitReached', {
-            pages: BETA_CHANNEL_LIMITS.messenger,
-            accounts: BETA_CHANNEL_LIMITS.instagram,
+            pages: limits?.messenger,
+            accounts: limits?.instagram,
           })
         : undefined;
 

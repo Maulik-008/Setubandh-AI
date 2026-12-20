@@ -141,6 +141,58 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
     expect(body.timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
+  it('asks for the invite code while signup is by invitation, prefilled from the link (M1-31)', async () => {
+    mockSession(false);
+    let body: Record<string, unknown> = {};
+    worker.use(
+      http.get('/v1/auth/signup-config', () => HttpResponse.json({ mode: 'invite_code' })),
+      http.post('/v1/auth/signup', async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ status: 'accepted' }, { status: 202 });
+      }),
+    );
+    renderApp('/signup?code=ABCD-EFGH-JKMN');
+    const code = await screen.findByRole('textbox', { name: /^Invite code/ });
+    expect(code).toHaveValue('ABCD-EFGH-JKMN');
+    expect(
+      screen.getByText(
+        'Signup is by invitation during the private beta. Use the code we sent you.',
+      ),
+    ).toBeVisible();
+    await fill(/^Your name/, 'Asha');
+    await fill(/^Work email/, 'asha@example.com');
+    await fill(/^Password/, 'a long enough password');
+    await fill(/^Business name/, 'Kesari Threads');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByRole('heading', { name: 'Check your inbox' })).toBeVisible();
+    expect(body.inviteCode).toBe('ABCDEFGHJKMN');
+  });
+
+  it('shows the invite code refusal under the field, even when the form did not ask for one', async () => {
+    mockSession(false);
+    worker.use(
+      http.post('/v1/auth/signup', () =>
+        apiError(
+          403,
+          'INVITE_CODE_REQUIRED',
+          'Signup is by invitation during the private beta. Enter the invite code you were given.',
+        ),
+      ),
+    );
+    renderApp('/signup');
+    await fill(/^Your name/, 'Asha');
+    expect(screen.queryByRole('textbox', { name: /^Invite code/ })).toBeNull();
+    await fill(/^Work email/, 'asha@example.com');
+    await fill(/^Password/, 'a long enough password');
+    await fill(/^Business name/, 'Kesari Threads');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    const code = await screen.findByRole('textbox', { name: /^Invite code/ });
+    expect(code).toHaveAccessibleDescription(
+      expect.stringContaining('Enter the invite code you were given.'),
+    );
+    expect(code).toHaveFocus();
+  });
+
   it('puts a breached-password rejection on the password field', async () => {
     mockSession(false);
     worker.use(

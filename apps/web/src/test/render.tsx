@@ -38,6 +38,8 @@ export function mockSession(signedIn: boolean | ReturnType<typeof sessionBody>) 
         ? HttpResponse.json(signedIn === true ? sessionBody() : signedIn)
         : apiError(401, 'SESSION_REVOKED', 'Your session has ended.'),
     ),
+    // Signup is open unless a test says otherwise (M1-31).
+    http.get('/v1/auth/signup-config', () => HttpResponse.json({ mode: 'open' })),
   );
 }
 
@@ -155,6 +157,13 @@ export function mockWorkspaces(
           { id: WS_B, name: 'Second Shop', role: 'agent' },
         ],
         lastWorkspaceId: WS_A,
+      }),
+    ),
+    // Beta limits (M1-31) with only the owner; limit tests override this.
+    http.get('/v1/workspace/limits', () =>
+      HttpResponse.json({
+        limits: { members: 5, whatsapp: 1, messenger: 2, instagram: 2, historyMonths: 12 },
+        usage: { members: 1, whatsapp: 0, messenger: 0, instagram: 0 },
       }),
     ),
     // No channels yet (the sidebar asks on every screen); channel tests override this.

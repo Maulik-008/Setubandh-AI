@@ -9,6 +9,7 @@ import type {
   TwoFactorSetupResponse,
   UpdateMeRequest,
   UpdateWorkspaceRequest,
+  WorkspaceLimitsResponse,
   WorkspaceResponse,
 } from '@setubandh/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -41,7 +42,17 @@ export function useInvitations(enabled: boolean) {
   });
 }
 
-/** Mutations that change members or invitations refresh both lists. */
+/** Beta limits and what counts towards them (M1-31). */
+export function useWorkspaceLimits() {
+  const key = useWorkspaceKey('limits');
+  return useQuery({
+    queryKey: key,
+    queryFn: () => api<WorkspaceLimitsResponse>('/v1/workspace/limits'),
+    enabled: key[0] !== null,
+  });
+}
+
+/** Mutations that change members or invitations refresh both lists and the seat count. */
 function useMembersMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
   const queryClient = useQueryClient();
   const { active } = useWorkspace();
@@ -50,6 +61,7 @@ function useMembersMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: [active?.id, 'members'] });
       await queryClient.invalidateQueries({ queryKey: [active?.id, 'invitations'] });
+      await queryClient.invalidateQueries({ queryKey: [active?.id, 'limits'] });
     },
   });
 }

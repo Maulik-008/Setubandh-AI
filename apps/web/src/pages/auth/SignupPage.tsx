@@ -5,9 +5,11 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { signupRequestSchema, type SignupRequest } from '@setubandh/shared';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 import { authApi } from '../../api/auth';
 import { ApiError } from '../../api/client';
 import { FormError } from '../../components/FormError';
@@ -20,9 +22,22 @@ export function SignupPage() {
   usePageTitle(t('auth.signup.title'));
   const [error, setError] = useState<unknown>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const codeFromLink = params.get('code') ?? '';
+  // Invite-only during the private pilot (M1-31). If the mode is unknown or changes under us, the
+  // API's refusal shows the field too.
+  const config = useQuery({ queryKey: ['signup-config'], queryFn: authApi.signupConfig });
+  const [codeRequired, setCodeRequired] = useState(false);
+  const askForCode = codeRequired || codeFromLink !== '' || config.data?.mode === 'invite_code';
   const form = useForm<SignupRequest>({
     resolver: zodResolver(signupRequestSchema),
-    defaultValues: { name: '', email: '', password: '', workspaceName: '' },
+    defaultValues: {
+      name: '',
+      email: '',
+      password: '',
+      workspaceName: '',
+      inviteCode: codeFromLink,
+    },
   });
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -37,7 +52,10 @@ export function SignupPage() {
     } catch (e) {
       if (e instanceof ApiError && e.fields.password)
         form.setError('password', { message: e.fields.password });
-      else setError(e);
+      else if (e instanceof ApiError && e.code === 'INVITE_CODE_REQUIRED') {
+        setCodeRequired(true);
+        form.setError('inviteCode', { message: e.message });
+      } else setError(e);
     }
   });
 
@@ -80,6 +98,17 @@ export function SignupPage() {
             label={t('fields.businessName')}
             autoComplete="organization"
           />
+          {askForCode ? (
+            <TextField
+              control={form.control}
+              name="inviteCode"
+              label={t('fields.inviteCode')}
+              description={t('auth.signup.inviteCodeHelp')}
+              autoComplete="off"
+              // When the refusal is what brings the field, take the person straight to it.
+              hasAutoFocus={codeRequired}
+            />
+          ) : null}
           <Button
             type="submit"
             variant="primary"

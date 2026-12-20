@@ -148,6 +148,43 @@ describe('settings (real Chromium, MSW-mocked API)', () => {
     expect(await findVisibleText('Invitation sent to meera@example.com.')).toBeVisible();
   });
 
+  it('shows the seats used, and explains instead of inviting once every seat is taken (M1-31)', async () => {
+    mockWorkspaces();
+    mockMembersApi();
+    const limits = (members: number) =>
+      HttpResponse.json({
+        limits: { members: 5, whatsapp: 1, messenger: 2, instagram: 2, historyMonths: 12 },
+        usage: { members, whatsapp: 0, messenger: 0, instagram: 0 },
+      });
+    worker.use(http.get('/v1/workspace/limits', () => limits(3)));
+    renderApp('/settings/members');
+    expect(await findVisibleText('3 of 5 members, counting pending invitations.')).toBeVisible();
+    expect(await findVisibleByRole('button', 'Invite member')).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('the Invite button is off with the reason when the workspace is full (M1-31)', async () => {
+    mockWorkspaces();
+    mockMembersApi();
+    worker.use(
+      http.get('/v1/workspace/limits', () =>
+        HttpResponse.json({
+          limits: { members: 5, whatsapp: 1, messenger: 2, instagram: 2, historyMonths: 12 },
+          usage: { members: 5, whatsapp: 0, messenger: 0, instagram: 0 },
+        }),
+      ),
+    );
+    renderApp('/settings/members');
+    expect(await findVisibleText(/allows 5 members per workspace during the beta/)).toBeVisible();
+    // Astryx keeps a disabled button focusable (aria-disabled) so its tooltip can still be read.
+    expect(await findVisibleByRole('button', 'Invite member')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
   it('the Owner changes a role and removes a member after confirming', async () => {
     mockWorkspaces();
     const calls = mockMembersApi();

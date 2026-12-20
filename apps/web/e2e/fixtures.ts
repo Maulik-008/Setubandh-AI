@@ -403,6 +403,15 @@ export async function mockSignedInApi(
       }),
     ),
   );
+  await page.route('**/v1/workspace/limits', (route) =>
+    route.fulfill(
+      json({
+        limits: { members: 5, whatsapp: 1, messenger: 2, instagram: 2, historyMonths: 12 },
+        usage: { members: 4, whatsapp: 0, messenger: 0, instagram: 0 },
+      }),
+    ),
+  );
+  await page.route('**/v1/auth/signup-config', (route) => route.fulfill(json({ mode: 'open' })));
   await page.route('**/v1/workspace', (route) => {
     const ws = route.request().headers()['x-workspace-id'];
     const isA = ws === WS_A;

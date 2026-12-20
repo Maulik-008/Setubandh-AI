@@ -104,6 +104,18 @@ export const tenantDetail = (overrides: Partial<AdminTenantDetail> = {}): AdminT
   ],
   channels: [CHANNEL],
   recentActions: [AUDIT_ENTRY],
+  limits: [
+    { key: 'members', plan: 5, override: null, effective: 5 },
+    {
+      key: 'whatsapp',
+      plan: 1,
+      override: { value: 2, reason: 'Two stores', expiresAt: '2027-03-01T00:00:00.000Z' },
+      effective: 2,
+    },
+    { key: 'messenger', plan: 2, override: null, effective: 2 },
+    { key: 'instagram', plan: 2, override: null, effective: 2 },
+    { key: 'historyMonths', plan: 12, override: null, effective: 12 },
+  ],
   ...overrides,
 });
 

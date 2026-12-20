@@ -10,6 +10,7 @@
     "retry": "Try again"
   },
   "fields": {
+    "inviteCode": "Invite code",
     "email": "Email",
     "workEmail": "Work email",
     "password": "Password",
@@ -46,7 +47,8 @@
       "lead": "One inbox for WhatsApp, Instagram and Messenger. Free during the beta.",
       "submit": "Create account",
       "haveAccount": "Already have an account?",
-      "signIn": "Sign in"
+      "signIn": "Sign in",
+      "inviteCodeHelp": "Signup is by invitation during the private beta. Use the code we sent you."
     },
     "checkInbox": {
       "title": "Check your inbox",
@@ -484,7 +486,11 @@
       "removeLead": "They lose access to this workspace on their next action. Their past replies stay in the history.",
       "removeConfirm": "Remove member",
       "removed": "{{name}} was removed.",
-      "roleChanged": "{{name}} is now {{role}}."
+      "roleChanged": "{{name}} is now {{role}}.",
+      "seats_one": "{{used}} of {{count}} member, counting pending invitations.",
+      "seats_other": "{{used}} of {{count}} members, counting pending invitations.",
+      "seatsFull_one": "Your plan allows {{count}} member per workspace during the beta. Remove a member or revoke an invitation to invite someone new.",
+      "seatsFull_other": "Your plan allows {{count}} members per workspace during the beta. Remove a member or revoke an invitation to invite someone new."
     },
     "invitations": {
       "title": "Pending invitations",

@@ -242,6 +242,28 @@ describe('Settings › Channels: connect WhatsApp (M1-16)', () => {
       expectDisabled(await connectButton());
       expect(await findVisibleText(/allows 1 WhatsApp number per workspace/)).toBeVisible();
     });
+
+    it('the limit comes from the workspace limits, so an admin override shows (M1-31)', async () => {
+      mockSession(true);
+      mockWorkspaces();
+      mockChannelsApi({
+        channels: [
+          CHANNEL,
+          { ...CHANNEL, id: `${CHANNEL.id.slice(0, -1)}9`, name: 'Second store' },
+        ],
+      });
+      worker.use(
+        http.get('/v1/workspace/limits', () =>
+          HttpResponse.json({
+            limits: { members: 5, whatsapp: 2, messenger: 2, instagram: 2, historyMonths: 12 },
+            usage: { members: 1, whatsapp: 2, messenger: 0, instagram: 0 },
+          }),
+        ),
+      );
+      renderApp('/settings/channels');
+      expectDisabled(await connectButton());
+      expect(await findVisibleText(/allows 2 WhatsApp numbers per workspace/)).toBeVisible();
+    });
   });
 
   it('offers a retry when the channels cannot be loaded', async () => {
