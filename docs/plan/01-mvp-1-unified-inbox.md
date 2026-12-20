@@ -635,7 +635,7 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-27 Contact panel
 **Build:** contact panel and drawer: editable name, identifiers, tags, first seen, past conversations of the same contact.
 **Acceptance:**
-- [ ] Editing the name updates the list and thread header live.
+- [x] Editing the name updates the list and thread header live.
 
 #### M1-28 Home
 **Build:** `metrics.home` 5-minute rollup; `GET /home/summary`; Home screen per Section 4.3 including empty state and checklist.

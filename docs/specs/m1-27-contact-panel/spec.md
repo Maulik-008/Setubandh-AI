@@ -1,6 +1,6 @@
 # M1-27: Contact panel
 
-Status: in progress
+Status: built
 
 References:
 - plan §4.4 "Contact panel", §4.4 layout (300 px rail at 2xl, drawer below), §9 ticket M1-27
@@ -96,3 +96,13 @@ Also:
 ## Not verifiable here
 
 Nothing in this ticket depends on Meta: the profile data it shows was stored by M1-18 and M1-25.
+
+## Test evidence
+
+- API integration: `apps/api/test/contacts.int.test.ts` (6 tests) and the cross-tenant fixtures for `GET` and `PATCH /v1/contacts/:id` in `apps/api/test/isolation.int.test.ts` pass; shared schema unit tests in `packages/shared/test/contacts.test.ts` (3) pass.
+- Browser: `apps/web/src/pages/app/contact.browser.test.tsx` (8 tests): name saved on submit (empty name refused without a disabled button), header, list row and panel refresh; a `conversation.updated` event refetches the panel; tags added and removed; read-only for a role without `contacts.edit`; current conversation marked; rail only at 2xl, drawer below; retry after a failed load; 404 says the details are not available.
+- e2e: `e2e/app.spec.ts` "the contact panel is axe clean as the 2xl rail and as the drawer" passes in light and dark.
+- Sandbox: renaming in one tab updated the other tab's header in 35 to 44 ms and the list row; tags were stored; no console errors. Screenshots checked at 1600 (rail, light and dark), 1280 (drawer) and 375 (phone drawer).
+- The composer's saved-reply chips now show only when the composer box is 36rem or wider (a container query), measured in the sandbox: at 1440 the box is about 640 px and the chips sit under a one-line placeholder; at 1280 and beside the rail it is 410 to 510 px, where the placeholder wraps, so the chips stay hidden and `/` still opens saved replies.
+
+Known gap, not changed here: on the first socket connect, an event that arrives between the first fetch and the room join is missed (the client refetches only on reconnect). This matches the documented realtime contract (no delivery guarantee).
