@@ -13,7 +13,51 @@ const CONNECTED = {
   verifiedName: 'Kesari Threads',
   quality: 'GREEN',
   tier: 'TIER_1K',
+  username: null,
   connectedAt: '2026-12-15T09:00:00.000Z',
+};
+
+/** M1-24: a Page and its Instagram account. */
+const META_CHANNELS = [
+  {
+    ...CONNECTED,
+    id: '01900000-0000-7000-8000-0000000001e1',
+    type: 'messenger',
+    name: 'Kesari Boutique',
+    displayNumber: null,
+    verifiedName: null,
+    quality: null,
+    tier: null,
+  },
+  {
+    ...CONNECTED,
+    id: '01900000-0000-7000-8000-0000000002e1',
+    type: 'instagram',
+    name: '@kesari.boutique',
+    displayNumber: null,
+    verifiedName: null,
+    quality: null,
+    tier: null,
+    username: 'kesari.boutique',
+  },
+];
+
+const PICKER = {
+  sessionId: 'sess_abcdefghijklmnopqrstuv',
+  pages: [
+    {
+      pageId: '108000000000001',
+      name: 'Kesari Boutique',
+      state: 'available',
+      instagram: { accountId: '178000000000001', username: 'kesari.boutique', state: 'available' },
+    },
+    {
+      pageId: '108000000000002',
+      name: 'Kesari Cafe',
+      state: 'connected_elsewhere',
+      instagram: null,
+    },
+  ],
 };
 
 const STATES: {
@@ -31,6 +75,11 @@ const STATES: {
     name: 'connected number with the payment reminder',
     options: { channels: [CONNECTED] },
     expectText: 'Add a payment method in WhatsApp Manager.',
+  },
+  {
+    name: 'connected Page and Instagram account (M1-24)',
+    options: { channels: META_CHANNELS },
+    expectText: 'Facebook Messenger',
   },
 ];
 
@@ -59,6 +108,40 @@ for (const colorScheme of COLOR_SCHEMES) {
         }
       }
     });
+  });
+}
+
+for (const colorScheme of COLOR_SCHEMES) {
+  test(`AC: the Page picker is axe clean in ${colorScheme} mode (M1-24)`, async ({
+    page,
+    expectAccessible,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once per mode');
+    await page.emulateMedia({ colorScheme });
+    await mockSignedInApi(page);
+    // Facebook Login answers with a code; the API answers with the Pages.
+    await page.route('https://connect.facebook.net/**', (route) =>
+      route.fulfill({
+        contentType: 'application/javascript',
+        body: "window.FB = { init() {}, login(cb) { cb({ authResponse: { code: 'e2e-code' } }); } }; window.fbAsyncInit && window.fbAsyncInit();",
+      }),
+    );
+    await page.route('**/v1/channels/facebook/pages', (route) =>
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify(PICKER) }),
+    );
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/settings/channels');
+      const button = page.getByRole('button', { name: 'Connect Facebook and Instagram' }).first();
+      await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+      await button.click();
+      const dialog = page.getByRole('dialog', { name: 'Choose what to connect' });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByText('No Instagram professional account is linked to this Page'),
+      ).toBeVisible();
+      await expectAccessible();
+    }
   });
 }
 

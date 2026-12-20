@@ -16,6 +16,7 @@ import { useSession } from '../../auth/SessionProvider';
 import { usePageTitle } from '../../components/usePageTitle';
 import { useCan } from '../../workspace/WorkspaceProvider';
 import { ChannelCard } from './ChannelCard';
+import { ConnectFacebook, type FacebookNotice } from './ConnectFacebook';
 import { ConnectWhatsapp, type ConnectNotice } from './ConnectWhatsapp';
 import { SettingsSection } from './SettingsSection';
 
@@ -23,8 +24,9 @@ import { SettingsSection } from './SettingsSection';
 export const WHATSAPP_MANAGER_URL = 'https://business.facebook.com/wa/manage/home/';
 
 /**
- * Settings › Channels (M1-16; plan §4.2). Connect WhatsApp through Embedded Signup, see the
- * connected numbers. Facebook and Instagram arrive with M1-24, disconnect and health with M1-26.
+ * Settings › Channels (M1-16, M1-24; plan §4.2). Connect WhatsApp through Embedded Signup and
+ * Facebook Pages with their Instagram accounts through Facebook Login; see the connected
+ * channels. Disconnect and health arrive with M1-26.
  */
 export function ChannelsSettingsPage() {
   const { t } = useTranslation();
@@ -33,6 +35,7 @@ export function ChannelsSettingsPage() {
   const canManage = useCan('channels.manage');
   const channels = useChannels();
   const [notice, setNotice] = useState<ConnectNotice | null>(null);
+  const [facebookNotice, setFacebookNotice] = useState<FacebookNotice | null>(null);
 
   const verified = state.status === 'signedIn' && state.user.emailVerified;
   const list = channels.data?.channels ?? [];
@@ -48,13 +51,43 @@ export function ChannelsSettingsPage() {
         ? t('settings.channels.limitReached', { count: limit })
         : undefined;
 
+  const activeOf = (type: 'messenger' | 'instagram') =>
+    list.filter((c) => c.type === type && c.status !== 'disconnected').length;
+  const metaFull =
+    activeOf('messenger') >= BETA_CHANNEL_LIMITS.messenger &&
+    activeOf('instagram') >= BETA_CHANNEL_LIMITS.instagram;
+  const facebookDisabledReason = !canManage
+    ? t('settings.channels.noPermission')
+    : !verified
+      ? t('settings.channels.verifyFirst')
+      : metaFull
+        ? t('settings.channels.facebook.limitReached', {
+            pages: BETA_CHANNEL_LIMITS.messenger,
+            accounts: BETA_CHANNEL_LIMITS.instagram,
+          })
+        : undefined;
+
+  // One notice at a time: starting either connect clears the other's.
+  const showNotice = (n: ConnectNotice | null) => {
+    setFacebookNotice(null);
+    setNotice(n);
+  };
+  const showFacebookNotice = (n: FacebookNotice | null) => {
+    setNotice(null);
+    setFacebookNotice(n);
+  };
+
   const connectControl = (variant: 'primary' | 'secondary') => (
-    <ConnectWhatsapp disabledReason={disabledReason} variant={variant} onNotice={setNotice} />
+    <Stack direction="horizontal" gap={4} align="start" wrap="wrap">
+      <ConnectWhatsapp disabledReason={disabledReason} variant={variant} onNotice={showNotice} />
+      <ConnectFacebook disabledReason={facebookDisabledReason} onNotice={showFacebookNotice} />
+    </Stack>
   );
 
   return (
     <SettingsSection title={t('settings.channels.title')} description={t('settings.channels.lead')}>
       <NoticeBanner notice={notice} />
+      <FacebookNoticeBanner notice={facebookNotice} />
       {channels.isPending ? (
         <Skeleton height={120} />
       ) : channels.isError ? (
@@ -124,6 +157,28 @@ function PaymentReminder() {
       </Link>
     </Banner>
   );
+}
+
+function FacebookNoticeBanner({ notice }: { notice: FacebookNotice | null }) {
+  const { t } = useTranslation();
+  if (!notice) return null;
+  if (notice.kind === 'success') {
+    return (
+      <Banner
+        status="success"
+        title={t('settings.channels.facebook.connected', {
+          count: notice.channels.length,
+          names: new Intl.ListFormat(undefined, { type: 'conjunction' }).format(
+            notice.channels.map((c) => c.name),
+          ),
+        })}
+      />
+    );
+  }
+  if (notice.kind === 'cancelled') {
+    return <Banner status="info" title={t('settings.channels.cancelled')} />;
+  }
+  return <Banner status="error" title={notice.message} />;
 }
 
 function NoticeBanner({ notice }: { notice: ConnectNotice | null }) {

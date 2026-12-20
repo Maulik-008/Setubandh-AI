@@ -197,6 +197,17 @@ export async function mockSignedInApi(
       }),
     ),
   );
+  // M1-24: the Facebook Login config for Pages and Instagram.
+  await page.route('**/v1/channels/facebook/config', (route) =>
+    route.fulfill(
+      json({
+        appId: '1234567890',
+        configId: '555000111',
+        graphVersion: 'v24.0',
+        sdkUrl: 'https://connect.facebook.net/en_US/sdk.js',
+      }),
+    ),
+  );
   // M1-19: no API server behind the preview, so the realtime socket is closed at once.
   await page.routeWebSocket(/\/socket\.io\//, (ws) => ws.close());
   // M1-20: a few conversations, so the inbox sweep checks real rows.

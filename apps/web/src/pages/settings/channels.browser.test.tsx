@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -25,6 +25,7 @@ const CHANNEL = {
   verifiedName: 'Kesari Threads',
   quality: 'GREEN',
   tier: 'TIER_1K',
+  username: null,
   connectedAt: '2026-12-15T09:00:00.000Z',
 };
 const CONFIG = {
@@ -33,6 +34,8 @@ const CONFIG = {
   graphVersion: 'v24.0',
   sdkUrl: 'https://connect.facebook.net/en_US/sdk.js',
 };
+
+const FBL_CONFIG_ID = '555000111';
 
 /** A stand-in for the Facebook JS SDK: records calls and lets the test finish or cancel. */
 function stubFacebookSdk() {
@@ -71,6 +74,9 @@ function mockChannelsApi(options: { channels?: object[]; connect?: 'ok' | 'fail'
       calls.configs++;
       return HttpResponse.json(CONFIG);
     }),
+    http.get('/v1/channels/facebook/config', () =>
+      HttpResponse.json({ ...CONFIG, configId: FBL_CONFIG_ID }),
+    ),
     http.post('/v1/channels/whatsapp/embedded-signup', async ({ request }) => {
       calls.connects.push(await request.json());
       if (options.connect === 'fail') {
@@ -241,5 +247,176 @@ describe('Settings › Channels: connect WhatsApp (M1-16)', () => {
     renderApp('/settings/channels');
     expect(await findVisibleText('Channels could not be loaded.')).toBeVisible();
     expect(await findVisibleByRole('button', 'Try again')).toBeVisible();
+  });
+});
+
+// M1-24: Facebook Pages and Instagram through Facebook Login.
+const BOUTIQUE = { pageId: '108000000000001', name: 'Kesari Boutique' };
+const CAFE = { pageId: '108000000000002', name: 'Kesari Cafe' };
+const PICKER = {
+  sessionId: 'sess_abcdefghijklmnopqrstuv',
+  pages: [
+    {
+      ...BOUTIQUE,
+      state: 'available',
+      instagram: { accountId: '178000000000001', username: 'kesari.boutique', state: 'available' },
+    },
+    { ...CAFE, state: 'connected_elsewhere', instagram: null },
+  ],
+};
+const channelOf = (type: string, name: string, username: string | null = null) => ({
+  ...CHANNEL,
+  id: `01900000-0000-7000-8000-0000000${type === 'messenger' ? '001' : '002'}e1`,
+  type,
+  name,
+  displayNumber: null,
+  verifiedName: null,
+  quality: null,
+  tier: null,
+  username,
+});
+
+function mockFacebookApi(options: { connect?: 'ok' | 'fail' } = {}) {
+  const calls = { pages: [] as unknown[], connects: [] as unknown[] };
+  let list: object[] = [];
+  worker.use(
+    http.get('/v1/channels', () => HttpResponse.json({ channels: list })),
+    http.get('/v1/channels/whatsapp/config', () => HttpResponse.json(CONFIG)),
+    http.get('/v1/channels/facebook/config', () =>
+      HttpResponse.json({ ...CONFIG, configId: FBL_CONFIG_ID }),
+    ),
+    http.post('/v1/channels/facebook/pages', async ({ request }) => {
+      calls.pages.push(await request.json());
+      return HttpResponse.json(PICKER);
+    }),
+    http.post('/v1/channels/facebook/connect', async ({ request }) => {
+      calls.connects.push(await request.json());
+      if (options.connect === 'fail') {
+        return apiError(409, 'CONFLICT', 'This Page is already connected to a workspace.');
+      }
+      list = [
+        channelOf('messenger', BOUTIQUE.name),
+        channelOf('instagram', '@kesari.boutique', 'kesari.boutique'),
+      ];
+      return HttpResponse.json({ channels: list }, { status: 201 });
+    }),
+  );
+  return calls;
+}
+
+const facebookButton = () => findVisibleByRole('button', 'Connect Facebook and Instagram');
+
+describe('Settings › Channels: connect Facebook and Instagram (M1-24)', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+  });
+  afterEach(() => {
+    delete window.FB;
+  });
+
+  it('AC: logs in, lists the Pages, connects a Page and its Instagram account', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    const calls = mockFacebookApi();
+    const fb = stubFacebookSdk();
+    renderApp('/settings/channels');
+
+    const button = await facebookButton();
+    await waitFor(() => expectEnabled(button));
+    await userEvent.click(button);
+    expect(fb.logins.at(-1)).toEqual({
+      config_id: FBL_CONFIG_ID,
+      response_type: 'code',
+      override_default_response_type: true,
+    });
+    fb.callback!({ status: 'connected', authResponse: { code: 'fb-login-code' } });
+    await waitFor(() => expect(calls.pages).toEqual([{ code: 'fb-login-code' }]));
+
+    const dialog = await findVisibleByRole('dialog', 'Choose what to connect');
+    expect(dialog).toBeVisible();
+    // The Page connected elsewhere is shown, but cannot be picked.
+    const messengers = screen.getAllByRole('checkbox', { name: 'Messenger' });
+    expect(messengers).toHaveLength(2);
+    // Astryx keeps disabled controls focusable (aria-disabled) so the reason can be read.
+    expect(messengers[1]).toHaveAttribute('aria-disabled', 'true');
+    expect(within(dialog).getAllByText('Connected to another workspace').length).toBeGreaterThan(0);
+
+    // Nothing chosen: the button still works and says what to do.
+    await userEvent.click(await findVisibleByRole('button', 'Connect'));
+    expect(await findVisibleText('Choose at least one Page or Instagram account.')).toBeVisible();
+    expect(calls.connects).toEqual([]);
+
+    await userEvent.click(messengers[0]!);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Instagram @kesari.boutique' }));
+    await userEvent.click(await findVisibleByRole('button', 'Connect'));
+    await waitFor(() =>
+      expect(calls.connects).toEqual([
+        {
+          sessionId: PICKER.sessionId,
+          pageIds: [BOUTIQUE.pageId],
+          instagramAccountIds: ['178000000000001'],
+        },
+      ]),
+    );
+    expect(
+      await findVisibleText(
+        'Kesari Boutique and @kesari.boutique are connected. New messages will appear in the inbox.',
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await findVisibleText('Facebook Messenger')).toBeVisible();
+    expect(await findVisibleText('Instagram')).toBeVisible();
+  });
+
+  it('AC: a Page without an Instagram professional account shows how to fix it, not an error', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    mockFacebookApi();
+    const fb = stubFacebookSdk();
+    renderApp('/settings/channels');
+    const button = await facebookButton();
+    await waitFor(() => expectEnabled(button));
+    await userEvent.click(button);
+    fb.callback!({ status: 'connected', authResponse: { code: 'fb-login-code' } });
+    expect(
+      await findVisibleText('No Instagram professional account is linked to this Page'),
+    ).toBeVisible();
+    expect(await findVisibleText(/switch to a professional account/)).toBeVisible();
+    expect(await findVisibleByRole('link', /link Instagram to a Page/)).toHaveAttribute(
+      'target',
+      '_blank',
+    );
+    // Astryx keeps an empty live region mounted; no alert says anything.
+    expect(screen.queryAllByRole('alert').filter((e) => e.textContent?.trim())).toEqual([]);
+  });
+
+  it("shows the API's reason inside the dialog when connecting fails", async () => {
+    mockSession(true);
+    mockWorkspaces();
+    mockFacebookApi({ connect: 'fail' });
+    const fb = stubFacebookSdk();
+    renderApp('/settings/channels');
+    const button = await facebookButton();
+    await waitFor(() => expectEnabled(button));
+    await userEvent.click(button);
+    fb.callback!({ status: 'connected', authResponse: { code: 'fb-login-code' } });
+    await userEvent.click((await screen.findAllByRole('checkbox', { name: 'Messenger' }))[0]!);
+    await userEvent.click(await findVisibleByRole('button', 'Connect'));
+    expect(await findVisibleText('This Page is already connected to a workspace.')).toBeVisible();
+    expect(screen.getByRole('dialog')).toBeVisible();
+  });
+
+  it('AC: cancelling Facebook Login sends nothing and says nothing changed', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    const calls = mockFacebookApi();
+    const fb = stubFacebookSdk();
+    renderApp('/settings/channels');
+    const button = await facebookButton();
+    await waitFor(() => expectEnabled(button));
+    await userEvent.click(button);
+    fb.callback!({ status: 'unknown', authResponse: null });
+    expect(await findVisibleText('Connection cancelled. Nothing was changed.')).toBeVisible();
+    expect(calls.pages).toEqual([]);
   });
 });

@@ -175,3 +175,24 @@ export function launchEmbeddedSignup(
     );
   });
 }
+
+export type FacebookLoginResult = { kind: 'code'; code: string } | { kind: 'cancelled' };
+
+/**
+ * Facebook Login for Business for Pages and Instagram (M1-24): only the authorization code comes
+ * back; the API exchanges it and lists the Pages. Call from the click itself so the popup opens.
+ */
+export function launchFacebookLogin(
+  sdk: FacebookSdk,
+  configId: string,
+): Promise<FacebookLoginResult> {
+  return new Promise((resolve) => {
+    sdk.login(
+      (response) => {
+        const code = response.authResponse?.code;
+        resolve(code ? { kind: 'code', code } : { kind: 'cancelled' });
+      },
+      { config_id: configId, response_type: 'code', override_default_response_type: true },
+    );
+  });
+}

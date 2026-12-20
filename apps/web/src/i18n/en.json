@@ -475,7 +475,37 @@
       "verifiedName": "Display name",
       "paymentTitle": "Add a payment method in WhatsApp Manager.",
       "paymentLead": "Meta bills message fees to your WhatsApp Business Account.",
-      "paymentLink": "Open WhatsApp Manager"
+      "paymentLink": "Open WhatsApp Manager",
+      "kind": {
+        "whatsapp": "WhatsApp",
+        "messenger": "Facebook Messenger",
+        "instagram": "Instagram"
+      },
+      "facebook": {
+        "connect": "Connect Facebook and Instagram",
+        "loadingPages": "Reading your Pages…",
+        "pickTitle": "Choose what to connect",
+        "pickLead": "Messages to the Pages and Instagram accounts you choose will arrive in the shared inbox.",
+        "messenger": "Messenger",
+        "instagram": "Instagram @{{username}}",
+        "state": {
+          "connected_here": "Already connected to this workspace",
+          "connected_elsewhere": "Connected to another workspace"
+        },
+        "noInstagramTitle": "No Instagram professional account is linked to this Page",
+        "noInstagramLead": "A personal Instagram account cannot be connected. To add Instagram:",
+        "fix1": "In the Instagram app, open Settings, then Account type and tools, and switch to a professional account.",
+        "fix2": "On Facebook, open the Page’s settings, then Linked accounts, and connect that Instagram account.",
+        "fix3": "Come back here and connect again.",
+        "fixHelp": "Meta’s help: link Instagram to a Page",
+        "noPagesTitle": "Facebook found no Pages you can connect",
+        "noPagesLead": "You need full control of a Page, or its Messages task. Connect again and allow every Page in the popup.",
+        "chooseOne": "Choose at least one Page or Instagram account.",
+        "connectChosen": "Connect",
+        "connected_one": "{{names}} is connected. New messages will appear in the inbox.",
+        "connected_other": "{{names}} are connected. New messages will appear in the inbox.",
+        "limitReached": "Your plan allows {{pages}} Facebook Pages and {{accounts}} Instagram accounts per workspace during the beta."
+      }
     },
     "savedReplies": {
       "title": "Saved replies",
