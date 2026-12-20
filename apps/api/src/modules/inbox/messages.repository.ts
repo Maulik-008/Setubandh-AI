@@ -148,6 +148,25 @@ export class MessagesRepository {
     });
   }
 
+  /** The content of a failed outbound message of this conversation, to check before a retry. */
+  async failedContent(viewer: InboxViewer, conversationId: string, messageId: string) {
+    const [row] = await this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
+      tx
+        .select({ content: messages.content })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.id, messageId),
+            eq(messages.conversationId, conversationId),
+            eq(messages.direction, 'out'),
+            eq(messages.status, 'failed'),
+          ),
+        )
+        .limit(1),
+    );
+    return row?.content;
+  }
+
   /**
    * Puts a failed outbound message back in the queue state. Undefined when it is not a failed
    * outbound message of this conversation.

@@ -322,4 +322,246 @@ describe('messages: replying (M1-21)', () => {
     expect((await retry(randomUUID())).statusCode).toBe(404);
     expect((await retry(messageId, ws.viewer)).statusCode).toBe(403);
   });
+
+  describe('the 24-hour window and templates (M1-22)', () => {
+    const closed = async (channelId = channel) =>
+      (
+        await seedConversation(t.db.adminUrl, ws.id, {
+          channelId,
+          texts: ['Thanks, will order later'],
+          lastActivityAt: new Date(Date.now() - 30 * 60 * 60 * 1000),
+          windowExpiresAt: new Date(Date.now() - 6 * 60 * 60 * 1000),
+        })
+      ).conversationId;
+    const seedTemplate = async (
+      name: string,
+      components: object[],
+      options: { status?: string; channelId?: string } = {},
+    ) => {
+      const [row] = await q<{ id: string }>(
+        `INSERT INTO wa_templates (id, tenant_id, channel_id, name, language, category, status, components)
+         VALUES ($6, $1, $2, $3, 'en', 'UTILITY', $4, $5) RETURNING id`,
+        [
+          ws.id,
+          options.channelId ?? channel,
+          name,
+          options.status ?? 'APPROVED',
+          JSON.stringify(components),
+          randomUUID(),
+        ],
+      );
+      return row!.id;
+    };
+    const orderUpdate = [
+      { type: 'BODY', text: 'Hi {{1}}, your order {{2}} is on its way.' },
+      { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Track order' }] },
+    ];
+    let templateId: string;
+
+    beforeAll(async () => {
+      templateId = await seedTemplate('order_update', orderUpdate);
+    });
+
+    it('AC: free text and files are refused outside the window with CONVERSATION_WINDOW_CLOSED, storing nothing', async () => {
+      const conversationId = await closed();
+      const before = queue.jobs.length;
+      const text = await send(conversationId, { text: 'Are you still there?' });
+      expect(text.statusCode, text.body).toBe(409);
+      expect(text.json().error).toMatchObject({
+        code: 'CONVERSATION_WINDOW_CLOSED',
+        message: 'The 24-hour window is closed. Send an approved template to restart the chat.',
+      });
+      const fileId = await upload('photo.png', 'image/png', Buffer.from('png'));
+      await complete(fileId);
+      const file = await send(conversationId, { fileId });
+      expect(file.json().error.code).toBe('CONVERSATION_WINDOW_CLOSED');
+      expect(queue.jobs.length).toBe(before);
+      const [{ n }] = (await q<{ n: string }>(
+        `SELECT count(*) AS n FROM messages WHERE conversation_id = $1 AND direction = 'out'`,
+        [conversationId],
+      )) as [{ n: string }];
+      expect(Number(n)).toBe(0);
+    });
+
+    it('refuses free text before the customer has written at all', async () => {
+      const { conversationId } = await seedConversation(t.db.adminUrl, ws.id, {
+        channelId: channel,
+        windowExpiresAt: null,
+      });
+      expect((await send(conversationId, { text: 'Hi' })).json().error.code).toBe(
+        'CONVERSATION_WINDOW_CLOSED',
+      );
+    });
+
+    it('AC: an approved template with variables is stored as a template, queued, and previewed', async () => {
+      const conversationId = await closed();
+      const before = queue.jobs.length;
+      const res = await send(conversationId, {
+        template: { id: templateId, variables: ['Riya', 'A-104'] },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const message = threadMessageSchema.parse(res.json());
+      expect(message).toMatchObject({
+        direction: 'out',
+        status: 'queued',
+        content: {
+          type: 'template',
+          name: 'order_update',
+          language: 'en',
+          text: 'Hi Riya, your order A-104 is on its way.',
+          variables: ['Riya', 'A-104'],
+        },
+      });
+      expect(queue.jobs.slice(before).map((j) => j.messageId)).toEqual([message.id]);
+      const [row] = await q<{ last_message_preview: string; type: string }>(
+        `SELECT c.last_message_preview, m.type FROM conversations c
+           JOIN messages m ON m.conversation_id = c.id WHERE c.id = $1 AND m.id = $2`,
+        [conversationId, message.id],
+      );
+      expect(row).toEqual({
+        last_message_preview: 'Hi Riya, your order A-104 is on its way.',
+        type: 'template',
+      });
+    });
+
+    it('also sends a template while the window is open', async () => {
+      const res = await send(await newConversation(), {
+        template: { id: templateId, variables: ['Riya', 'A-1'] },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+    });
+
+    it('refuses a template with the wrong values, not approved, of another number, or needing a file', async () => {
+      const conversationId = await closed();
+      const field = async (payload: object) => {
+        const res = await send(conversationId, payload);
+        expect(res.statusCode, res.body).toBe(422);
+        return res.json().error.details.fields.template as string;
+      };
+      expect(await field({ template: { id: templateId, variables: ['Riya'] } })).toBe(
+        'This template needs 2 values.',
+      );
+      const pending = await seedTemplate('festive_offer', [{ type: 'BODY', text: 'Sale!' }], {
+        status: 'PENDING',
+      });
+      expect(await field({ template: { id: pending } })).toMatch(/not approved/);
+      const other = await seedChannel(t.db.adminUrl, ws.id, 'Second number');
+      const elsewhere = await seedTemplate('hello', [{ type: 'BODY', text: 'Hello' }], {
+        channelId: other,
+      });
+      expect(await field({ template: { id: elsewhere } })).toMatch(/this conversation/);
+      expect(await field({ template: { id: randomUUID() } })).toMatch(/this conversation/);
+      const media = await seedTemplate('catalogue', [
+        { type: 'HEADER', format: 'IMAGE' },
+        { type: 'BODY', text: 'New arrivals' },
+      ]);
+      expect(await field({ template: { id: media } })).toMatch(/file, code or link/);
+    });
+
+    it('refuses free text on a closed Instagram conversation with the plan sentence', async () => {
+      const instagram = await seedChannel(t.db.adminUrl, ws.id, 'Insta');
+      await q(`UPDATE channels SET type = 'instagram' WHERE id = $1`, [instagram]);
+      const conversationId = await closed(instagram);
+      const res = await send(conversationId, { text: 'Hi' });
+      expect(res.json().error).toMatchObject({
+        code: 'CONVERSATION_WINDOW_CLOSED',
+        message:
+          'The customer has to write first. Replies are allowed for 24 hours after their last message.',
+      });
+      expect(
+        (await send(conversationId, { template: { id: templateId } })).json().error.details.fields
+          .template,
+      ).toBe('Templates can only be sent on WhatsApp.');
+      const templates = await call(
+        'GET',
+        `/v1/conversations/${conversationId}/templates`,
+        ws.owner,
+        {
+          workspaceId: ws.id,
+        },
+      );
+      expect(templates.json()).toEqual({ data: [] });
+    });
+
+    it('AC: retrying a failed text outside the window is refused; a failed template may be retried', async () => {
+      const conversationId = await closed();
+      const retry = (id: string) =>
+        call('POST', `/v1/conversations/${conversationId}/messages/${id}/retry`, ws.owner, {
+          workspaceId: ws.id,
+        });
+      const { messageId: text } = await seedMessage(t.db.adminUrl, ws.id, {
+        conversationId,
+        channelId: channel,
+        direction: 'out',
+        content: { type: 'text', text: 'Late answer' },
+        status: 'failed',
+      });
+      expect((await retry(text)).json().error.code).toBe('CONVERSATION_WINDOW_CLOSED');
+      const { messageId: template } = await seedMessage(t.db.adminUrl, ws.id, {
+        conversationId,
+        channelId: channel,
+        direction: 'out',
+        content: {
+          type: 'template',
+          name: 'order_update',
+          language: 'en',
+          text: 'Hi Riya',
+          variables: ['Riya', 'A-1'],
+        },
+        status: 'failed',
+      });
+      expect((await retry(template)).statusCode).toBe(200);
+    });
+
+    it('lists the approved templates of the conversation with variables and whether they can be sent', async () => {
+      const conversationId = await closed();
+      const res = await call('GET', `/v1/conversations/${conversationId}/templates`, ws.agent, {
+        workspaceId: ws.id,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const data = res.json<{ data: { name: string }[] }>().data;
+      expect(data.map((d) => d.name)).toEqual(['catalogue', 'order_update']);
+      expect(data.find((d) => d.name === 'order_update')).toEqual({
+        id: templateId,
+        name: 'order_update',
+        language: 'en',
+        category: 'UTILITY',
+        status: 'APPROVED',
+        text: 'Hi {{1}}, your order {{2}} is on its way.',
+        placeholders: [
+          { part: 'body', key: '1' },
+          { part: 'body', key: '2' },
+        ],
+        components: [{ type: 'BODY', text: 'Hi {{1}}, your order {{2}} is on its way.' }],
+        unsendableReason: null,
+      });
+      expect(data.find((d) => d.name === 'catalogue')).toMatchObject({
+        unsendableReason: expect.stringMatching(/file, code or link/),
+      });
+      expect(
+        (
+          await call('GET', `/v1/conversations/${conversationId}/templates`, ws.viewer, {
+            workspaceId: ws.id,
+          })
+        ).statusCode,
+      ).toBe(403);
+      expect(
+        (
+          await call('GET', `/v1/conversations/${randomUUID()}/templates`, ws.owner, {
+            workspaceId: ws.id,
+          })
+        ).statusCode,
+      ).toBe(404);
+    });
+
+    it('shows the window end on list rows', async () => {
+      const conversationId = await closed();
+      const row = await call('GET', `/v1/conversations/${conversationId}`, ws.owner, {
+        workspaceId: ws.id,
+      });
+      expect(
+        new Date(row.json<{ windowExpiresAt: string }>().windowExpiresAt).getTime(),
+      ).toBeLessThan(Date.now());
+    });
+  });
 });

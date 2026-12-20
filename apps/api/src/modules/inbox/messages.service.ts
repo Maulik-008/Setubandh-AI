@@ -1,7 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   AppError,
+  canSendFreeform,
+  channelHasTemplates,
   mediaKindFor,
+  renderTemplate,
+  templatePlaceholders,
+  templateUnsendableReason,
+  type ChannelType,
   type NormalisedContent,
   type SendMessageRequest,
   type ThreadMessage,
@@ -12,6 +18,18 @@ import { ConversationsRepository, type InboxViewer } from './conversations.repos
 import { ConversationsService } from './conversations.service';
 import { MessagesRepository, type OutboundFile } from './messages.repository';
 import { OUTBOUND_QUEUE_TOKEN, type OutboundQueue } from './outbound.queue';
+import { TemplatesRepository } from './templates.repository';
+
+/** Messenger and Instagram have no template to restart a chat in MVP 1 (plan §4.4). */
+const NO_TEMPLATE_WINDOW_MESSAGE =
+  'The customer has to write first. Replies are allowed for 24 hours after their last message.';
+
+function windowClosed(channelType: ChannelType): AppError {
+  return new AppError(
+    'CONVERSATION_WINDOW_CLOSED',
+    channelHasTemplates(channelType) ? {} : { message: NO_TEMPLATE_WINDOW_MESSAGE },
+  );
+}
 
 /**
  * Replies from the team (M1-21; FR-INBOX-12, 13). The API stores the message as `queued` and
@@ -27,6 +45,7 @@ export class MessagesService {
     private readonly conversations: ConversationsService,
     private readonly files: FilesService,
     private readonly events: AppEventsPublisher,
+    private readonly templates: TemplatesRepository,
     @Inject(OUTBOUND_QUEUE_TOKEN) private readonly queue: OutboundQueue,
   ) {}
 
@@ -36,16 +55,25 @@ export class MessagesService {
     key: string,
     input: SendMessageRequest,
   ): Promise<{ message: ThreadMessage; replayed: boolean }> {
-    if (!(await this.conversationsRepo.findOne(viewer, conversationId))) {
-      throw new AppError('NOT_FOUND');
-    }
+    const conversation = await this.conversationsRepo.findOne(viewer, conversationId);
+    if (!conversation) throw new AppError('NOT_FOUND');
     const channel = await this.repo.channelOf(viewer, conversationId);
     if (!channel) throw new AppError('NOT_FOUND');
     if (channel.channelStatus === 'disconnected') throw new AppError('CHANNEL_DISCONNECTED');
 
     let file: OutboundFile | undefined;
     let content: NormalisedContent;
-    if (input.fileId) {
+    if (input.template) {
+      content = await this.templateContent(
+        viewer,
+        channel.channelId,
+        conversation.channelType,
+        input.template,
+      );
+    } else if (!canSendFreeform(conversation)) {
+      // The rule the UI follows too (M1-22): no free text or files outside the window.
+      throw windowClosed(conversation.channelType);
+    } else if (input.fileId) {
       const ready = await this.files.readyFile(viewer.tenantId, viewer.userId, input.fileId);
       const kind = mediaKindFor(ready.mime);
       if (kind === 'audio' && input.text) {
@@ -89,11 +117,14 @@ export class MessagesService {
     conversationId: string,
     messageId: string,
   ): Promise<ThreadMessage> {
-    if (!(await this.conversationsRepo.findOne(viewer, conversationId))) {
-      throw new AppError('NOT_FOUND');
-    }
+    const conversation = await this.conversationsRepo.findOne(viewer, conversationId);
+    if (!conversation) throw new AppError('NOT_FOUND');
     const channel = await this.repo.channelOf(viewer, conversationId);
     if (channel?.channelStatus === 'disconnected') throw new AppError('CHANNEL_DISCONNECTED');
+    const failed = await this.repo.failedContent(viewer, conversationId, messageId);
+    if (failed && failed.type !== 'template' && !canSendFreeform(conversation)) {
+      throw windowClosed(conversation.channelType);
+    }
     const requeued = await this.repo.requeue(viewer, conversationId, messageId);
     if (!requeued) {
       // Missing, or not a failed outbound message: tell which.
@@ -106,6 +137,42 @@ export class MessagesService {
       replayed: false,
     });
     return this.conversations.message(viewer, conversationId, messageId);
+  }
+
+  /** The thread copy of an approved template with its variables filled in (FR-TPL-04). */
+  private async templateContent(
+    viewer: InboxViewer,
+    channelId: string,
+    channelType: ChannelType,
+    request: { id: string; variables: string[] },
+  ): Promise<NormalisedContent> {
+    const invalid = (message: string) =>
+      new AppError('VALIDATION_FAILED', { details: { fields: { template: message } } });
+    if (!channelHasTemplates(channelType)) {
+      throw invalid('Templates can only be sent on WhatsApp.');
+    }
+    const template = await this.templates.find(viewer, request.id);
+    if (!template || template.channelId !== channelId) {
+      throw invalid('Choose a template of this conversation’s WhatsApp number.');
+    }
+    if (template.status !== 'APPROVED') {
+      throw invalid('This template is not approved by Meta, so it cannot be sent.');
+    }
+    const unsendable = templateUnsendableReason(template);
+    if (unsendable) throw invalid(unsendable);
+    const expected = templatePlaceholders(template).length;
+    if (request.variables.length !== expected) {
+      throw invalid(
+        expected === 1 ? 'This template needs 1 value.' : `This template needs ${expected} values.`,
+      );
+    }
+    return {
+      type: 'template',
+      name: template.name,
+      language: template.language,
+      text: renderTemplate(template, request.variables),
+      variables: request.variables,
+    };
   }
 
   private async dispatch(

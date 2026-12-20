@@ -90,6 +90,7 @@ const LIST_COLUMNS = {
   lastActivityAt: conversations.lastActivityAt,
   cursorAt: sql<string>`${conversations.lastActivityAt}::text`,
   unreadCount: conversations.unreadCount,
+  windowExpiresAt: conversations.windowExpiresAt,
   channelId: channels.id,
   channelType: channels.type,
   channelName: channels.name,

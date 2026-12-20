@@ -57,6 +57,7 @@ function toItem(r: ListRow, names: Map<string, string>): ConversationListItem {
     lastMessagePreview: r.lastMessagePreview,
     lastActivityAt: r.lastActivityAt.toISOString(),
     unreadCount: r.unreadCount,
+    windowExpiresAt: r.windowExpiresAt?.toISOString() ?? null,
   };
 }
 

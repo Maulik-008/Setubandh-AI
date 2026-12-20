@@ -82,6 +82,8 @@ export interface SeedConversationOptions {
   status?: 'open' | 'resolved';
   lastActivityAt?: Date;
   unreadCount?: number;
+  /** Defaults to 24 hours after the last message, as the worker sets it (M1-22). */
+  windowExpiresAt?: Date | null;
 }
 
 /** A WhatsApp channel for a workspace, inserted as admin (M1-16 creates them in production). */
@@ -115,8 +117,10 @@ export async function seedConversation(
   await adminQuery(
     adminUrl,
     `INSERT INTO conversations (id, tenant_id, channel_id, contact_id, assignee_membership_id, status,
-       last_activity_at, last_inbound_at, last_message_preview, unread_count, resolved_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, CASE WHEN $6 = 'resolved' THEN $7::timestamptz END)`,
+       last_activity_at, last_inbound_at, last_message_preview, unread_count, resolved_at,
+       window_expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, CASE WHEN $6 = 'resolved' THEN $7::timestamptz END,
+       $10)`,
     [
       conversationId,
       tenantId,
@@ -127,6 +131,9 @@ export async function seedConversation(
       at,
       texts.at(-1) ?? null,
       options.unreadCount ?? texts.length,
+      options.windowExpiresAt === undefined
+        ? new Date(at.getTime() + 24 * 60 * 60 * 1000)
+        : options.windowExpiresAt,
     ],
   );
   for (const [i, text] of texts.entries()) {

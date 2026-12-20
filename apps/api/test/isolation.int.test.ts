@@ -54,6 +54,7 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
     headers: { 'idempotency-key': randomUUID() },
   }),
   'GET /v1/conversations/:id/notes': (a) => ({ params: { id: a.conversationId } }),
+  'GET /v1/conversations/:id/templates': (a) => ({ params: { id: a.conversationId } }),
   'POST /v1/conversations/:id/notes': (a) => ({
     params: { id: a.conversationId },
     body: { body: 'Note from B' },

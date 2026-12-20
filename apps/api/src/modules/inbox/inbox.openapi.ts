@@ -8,6 +8,7 @@ import {
   conversationListResponseSchema,
   conversationParamsSchema,
   createNoteRequestSchema,
+  inboxTemplateListResponseSchema,
   noteListResponseSchema,
   noteSchema,
   messageListQuerySchema,
@@ -130,4 +131,14 @@ registerRoute({
     body: { content: { 'application/json': { schema: createNoteRequestSchema } } },
   },
   responses: { 201: { description: 'Note', ...json(noteSchema) } },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/v1/conversations/{id}/templates',
+  tags: ['inbox'],
+  summary:
+    "Approved WhatsApp templates of the conversation's channel, with their variables and whether the inbox can send them (M1-22)",
+  request: { headers: workspaceHeader, params: conversationParamsSchema },
+  responses: { 200: { description: 'Templates', ...json(inboxTemplateListResponseSchema) } },
 });
