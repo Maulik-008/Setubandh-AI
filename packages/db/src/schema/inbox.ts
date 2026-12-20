@@ -205,3 +205,24 @@ export const attachments = pgTable(
     check('attachments_status_check', oneOf('status', ATTACHMENT_STATUSES)),
   ],
 );
+
+/**
+ * `Idempotency-Key` of message sends (M1-21; requirements §12.1): the same key from the same
+ * member within 24 hours returns the first message instead of sending twice. Written in the same
+ * transaction as the message; an older row is taken over by the next send with that key.
+ */
+export const messageIdempotencyKeys = pgTable(
+  'message_idempotency_keys',
+  {
+    tenantId: tenantId(),
+    membershipId: uuid('membership_id').notNull(),
+    key: text('key').notNull(),
+    messageId: uuid('message_id').notNull(),
+    messageCreatedAt: timestamp('message_created_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.membershipId, t.key] }),
+    index('message_idempotency_keys_created_idx').on(t.createdAt),
+  ],
+);

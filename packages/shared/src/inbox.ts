@@ -209,3 +209,46 @@ export const messageListResponseSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 export type MessageListResponse = z.infer<typeof messageListResponseSchema>;
+
+// --- Sending (M1-21; requirements FR-INBOX-13, §12.1) --------------------------------------------
+
+/** WhatsApp's text limit; captions are cut by the channel at 1,024 (§10.5). */
+export const MESSAGE_TEXT_MAX = 4096;
+export const MESSAGE_CAPTION_MAX = 1024;
+
+/** `Idempotency-Key` header: required on every send (§12.1). */
+export const idempotencyKeySchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,100}$/, 'Use 8 to 100 letters, digits, "-" or "_".');
+
+/** How an uploaded file is sent, by its type. */
+export function mediaKindFor(mime: string): 'image' | 'video' | 'audio' | 'document' {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+/** `POST /v1/conversations/:id/messages`: text, a file (from `POST /v1/files/upload-url`), or both. */
+export const sendMessageRequestSchema = z
+  .object({
+    text: z
+      .string()
+      .trim()
+      .max(MESSAGE_TEXT_MAX)
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+    fileId: z.uuid().optional(),
+  })
+  .strict()
+  .refine((v) => v.text !== undefined || v.fileId !== undefined, {
+    message: 'Write a message or attach a file.',
+    path: ['text'],
+  })
+  .refine((v) => !v.fileId || !v.text || v.text.length <= MESSAGE_CAPTION_MAX, {
+    message: `A caption can be up to ${MESSAGE_CAPTION_MAX} characters.`,
+    path: ['text'],
+  });
+export type SendMessageRequest = z.infer<typeof sendMessageRequestSchema>;
+
+export const messageParamsSchema = z.object({ id: z.uuid(), messageId: z.uuid() }).strict();

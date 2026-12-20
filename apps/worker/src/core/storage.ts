@@ -1,4 +1,4 @@
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { ENV, type AppEnv } from './env';
 
@@ -6,8 +6,8 @@ import { ENV, type AppEnv } from './env';
 export const tenantPrefix = (tenantId: string) => `tenants/${tenantId}/`;
 
 /**
- * The worker's object storage (R2 in production, SeaweedFS locally; ADR 0011). It only writes,
- * and refuses any key outside the workspace's prefix. Signing URLs stays in the API.
+ * The worker's object storage (R2 in production, SeaweedFS locally; ADR 0011). It refuses any
+ * key outside the workspace's prefix. Signing URLs stays in the API.
  */
 @Injectable()
 export class ObjectStorage implements OnApplicationShutdown {
@@ -27,10 +27,22 @@ export class ObjectStorage implements OnApplicationShutdown {
     return this.client;
   }
 
-  async put(tenantId: string, key: string, bytes: Buffer, mime: string): Promise<void> {
+  private check(tenantId: string, key: string) {
     if (!key.startsWith(tenantPrefix(tenantId)) || key.includes('..')) {
       throw new Error('Refusing a storage key outside the workspace prefix');
     }
+  }
+
+  /** The bytes of an object, e.g. a file the team attached to a reply (M1-21). */
+  async get(tenantId: string, key: string): Promise<Uint8Array> {
+    this.check(tenantId, key);
+    const res = await this.s3.send(new GetObjectCommand({ Bucket: this.env.S3_BUCKET, Key: key }));
+    if (!res.Body) throw new Error('Empty object');
+    return res.Body.transformToByteArray();
+  }
+
+  async put(tenantId: string, key: string, bytes: Buffer, mime: string): Promise<void> {
+    this.check(tenantId, key);
     await this.s3.send(
       new PutObjectCommand({
         Bucket: this.env.S3_BUCKET,

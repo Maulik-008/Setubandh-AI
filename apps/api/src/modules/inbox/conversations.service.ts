@@ -8,6 +8,7 @@ import {
   type ConversationListResponse,
   type MessageListQuery,
   type MessageListResponse,
+  type ThreadMessage,
 } from '@setubandh/shared';
 import { AppEventsPublisher } from '../../core/valkey';
 import { MembershipService } from '../tenancy';
@@ -106,10 +107,30 @@ export class ConversationsService {
   ): Promise<MessageListResponse> {
     if (!(await this.repo.findOne(viewer, conversationId))) throw new AppError('NOT_FOUND');
     const after = query.cursor ? decodeCursor(query.cursor) : undefined;
-    const rows = await this.repo.messages(viewer, conversationId, {
+    return this.threadPage(viewer, conversationId, {
       limit: query.limit,
       after: after && { sentAt: after.at, id: after.id },
     });
+  }
+
+  /** One message as the thread shows it (the send response). */
+  async message(
+    viewer: InboxViewer,
+    conversationId: string,
+    messageId: string,
+  ): Promise<ThreadMessage> {
+    const page = await this.threadPage(viewer, conversationId, { limit: 1, onlyId: messageId });
+    const found = page.data[0];
+    if (!found) throw new AppError('NOT_FOUND');
+    return found;
+  }
+
+  private async threadPage(
+    viewer: InboxViewer,
+    conversationId: string,
+    query: Parameters<ConversationsRepository['messages']>[2],
+  ): Promise<MessageListResponse> {
+    const rows = await this.repo.messages(viewer, conversationId, query);
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
     const names = await this.memberships.names(viewer.tenantId, [

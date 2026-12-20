@@ -13,7 +13,12 @@ import {
   type SandboxPhone,
   type WebhookEnvelope,
 } from '@setubandh/meta-sandbox';
-import { APP_EVENTS_CHANNEL, MEDIA_QUEUE, META_EVENT_JOB } from '@setubandh/shared';
+import {
+  APP_EVENTS_CHANNEL,
+  MEDIA_QUEUE,
+  MESSAGE_SEND_JOB,
+  META_EVENT_JOB,
+} from '@setubandh/shared';
 import { adminQuery, createTestDatabase, testEnv, type TestDatabase } from '@setubandh/testing';
 import { Queue, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -21,7 +26,9 @@ import { uuidv7 } from 'uuidv7';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { ENV } from '../src/core/env';
+import { ObjectStorage } from '../src/core/storage';
 import { attachmentKey } from '../src/modules/media';
+import { MessageSendProcessor } from '../src/modules/outbound';
 import { MEDIA_SWEEP_JOB, PlatformProcessor } from '../src/modules/platform';
 import { MetaEventProcessor, StatusTargetMissingError } from '../src/modules/webhooks';
 
@@ -510,6 +517,204 @@ describe('inbound pipeline (M1-18)', () => {
       expect((await objectBytes(row!.storage_key!)).bytes.equals(png)).toBe(true);
       // Nothing left to sweep.
       expect(await sweep()).toMatchObject({ found: 0, queued: 0 });
+    });
+  });
+
+  describe('outbound send (M1-21)', () => {
+    let sender: MessageSendProcessor;
+    beforeAll(() => {
+      sender = app.get(MessageSendProcessor);
+    });
+
+    const queued = async (
+      content: Record<string, unknown> = { type: 'text', text: 'Yes, it is in stock' },
+      file?: { key: string; mime: string; filename: string; bytes: Buffer },
+    ) => {
+      const customer = newCustomer();
+      await run(text(customer, 'Do you have it?'));
+      const [conversation] = await conversationsOf(customer.waId);
+      const id = uuidv7();
+      const createdAt = new Date();
+      await q(
+        `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, status, sent_at, created_at)
+         VALUES ($1, $2, $3, $4, 'out', 'agent', $5, $6, 'queued', now(), $7)`,
+        [id, tenant, conversation!.id, channel, content.type, JSON.stringify(content), createdAt],
+      );
+      if (file) {
+        await app.get(ObjectStorage).put(tenant, file.key, file.bytes, file.mime);
+        await q(
+          `INSERT INTO attachments (id, tenant_id, message_id, message_created_at, channel_id, kind, mime, size_bytes, storage_key, filename, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ready')`,
+          [
+            uuidv7(),
+            tenant,
+            id,
+            createdAt,
+            channel,
+            content.type,
+            file.mime,
+            file.bytes.byteLength,
+            file.key,
+            file.filename,
+          ],
+        );
+      }
+      return { id, createdAt, conversationId: conversation!.id, waId: customer.waId };
+    };
+    const sendJob = (m: { id: string; createdAt: Date }, attemptsMade = 0) =>
+      ({
+        id: m.id,
+        name: MESSAGE_SEND_JOB,
+        data: { tenantId: tenant, messageId: m.id, messageCreatedAt: m.createdAt.toISOString() },
+        attemptsMade,
+        opts: { attempts: 5 },
+      }) as unknown as Job;
+    const row = async (id: string) =>
+      (
+        await q<{
+          status: string;
+          external_id: string | null;
+          error_code: string | null;
+          error_text: string | null;
+        }>(`SELECT status, external_id, error_code, error_text FROM messages WHERE id = $1`, [id])
+      )[0]!;
+
+    it('AC: a reply reaches the customer, records the WhatsApp id and ticks to sent', async () => {
+      const m = await queued();
+      const outcome = await sender.process(sendJob(m));
+      expect(outcome).toMatchObject({
+        status: 'sent',
+        externalId: expect.stringMatching(/^wamid\./),
+      });
+      const after = await row(m.id);
+      expect(after).toMatchObject({ status: 'sent', error_code: null });
+      // The fake Meta holds the message, addressed to the customer.
+      const delivered = sandbox.state.data.messages.find((x) => x.id === after.external_id);
+      expect(delivered).toMatchObject({
+        direction: 'out',
+        customer: m.waId,
+        text: 'Yes, it is in stock',
+      });
+      const [link] = await q<{ message_id: string }>(
+        `SELECT message_id FROM message_external_ids WHERE external_id = $1`,
+        [after.external_id],
+      );
+      expect(link!.message_id).toBe(m.id);
+      const event = await waitFor(
+        () => Promise.resolve(published.find((e) => e.messageId === m.id && e.status === 'sent')),
+        Boolean,
+      );
+      expect(event).toEqual({
+        type: 'message.status',
+        tenantId: tenant,
+        conversationId: m.conversationId,
+        messageId: m.id,
+        status: 'sent',
+      });
+
+      // Meta's status webhooks then move it on: delivered, read.
+      for (const s of ['delivered', 'read'] as const) {
+        await run(
+          statusPayload({
+            phone,
+            messageId: after.external_id!,
+            recipient: m.waId,
+            status: s,
+            at: nextAt(),
+          }),
+        );
+        expect((await row(m.id)).status).toBe(s);
+      }
+    });
+
+    it('is idempotent: a job run twice sends once', async () => {
+      const m = await queued();
+      const before = sandbox.state.data.messages.length;
+      await sender.process(sendJob(m));
+      expect(await sender.process(sendJob(m, 1))).toEqual({
+        status: 'skipped',
+        reason: 'not_queued',
+      });
+      expect(sandbox.state.data.messages.length).toBe(before + 1);
+    });
+
+    it('uploads an attached file to Meta and sends it with its caption and filename', async () => {
+      const bytes = samplePng(3);
+      const m = await queued(
+        {
+          type: 'document',
+          media: { id: uuidv7() },
+          filename: 'invoice.png',
+          caption: 'Your invoice',
+        },
+        {
+          key: `tenants/${tenant}/uploads/${uuidv7()}`,
+          mime: 'image/png',
+          filename: 'invoice.png',
+          bytes,
+        },
+      );
+      expect(await sender.process(sendJob(m))).toMatchObject({ status: 'sent' });
+      const { external_id } = await row(m.id);
+      const sent = sandbox.state.data.messages.find((x) => x.id === external_id)!;
+      expect(sent).toMatchObject({ type: 'document', text: 'Your invoice' });
+      expect(sent.raw).toMatchObject({
+        document: { filename: 'invoice.png', caption: 'Your invoice' },
+      });
+      const media = sandbox.state.media(sent.mediaId!);
+      expect(media?.size).toBe(bytes.byteLength);
+    });
+
+    it('AC: a refused send is marked failed with the reason, at once when retrying cannot help', async () => {
+      const m = await queued();
+      sandbox.state.data.failNextSendCode = 131047;
+      expect(await sender.process(sendJob(m))).toEqual({ status: 'failed', code: '131047' });
+      const after = await row(m.id);
+      expect(after.status).toBe('failed');
+      expect(after.error_code).toBe('131047');
+      expect(after.error_text).toMatch(/24 hours/);
+      await waitFor(
+        () => Promise.resolve(published.find((e) => e.messageId === m.id && e.status === 'failed')),
+        Boolean,
+      );
+    });
+
+    it('retries a rate-limited send, then fails it on the last attempt', async () => {
+      const m = await queued();
+      sandbox.state.data.failNextSendCode = 131056;
+      await expect(sender.process(sendJob(m, 0))).rejects.toThrow();
+      expect((await row(m.id)).status).toBe('queued');
+      sandbox.state.data.failNextSendCode = 131056;
+      expect(await sender.process(sendJob(m, 4))).toEqual({ status: 'failed', code: '131056' });
+    });
+
+    it('fails without calling Meta when the channel is disconnected', async () => {
+      const m = await queued();
+      const before = sandbox.state.data.messages.length;
+      await q(`UPDATE channels SET status = 'disconnected' WHERE id = $1`, [channel]);
+      try {
+        expect(await sender.process(sendJob(m))).toEqual({
+          status: 'failed',
+          code: 'channel_disconnected',
+        });
+      } finally {
+        await q(`UPDATE channels SET status = 'connected' WHERE id = $1`, [channel]);
+      }
+      expect(sandbox.state.data.messages.length).toBe(before);
+    });
+
+    it('skips a job whose message is gone, and refuses a malformed job', async () => {
+      expect(await sender.process(sendJob({ id: uuidv7(), createdAt: new Date() }))).toEqual({
+        status: 'skipped',
+        reason: 'missing',
+      });
+      await expect(
+        sender.process({
+          id: 'x',
+          name: MESSAGE_SEND_JOB,
+          data: { tenantId: 'nope' },
+        } as unknown as Job),
+      ).rejects.toThrow(/Invalid message.send job/);
     });
   });
 

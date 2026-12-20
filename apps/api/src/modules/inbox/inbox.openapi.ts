@@ -8,6 +8,9 @@ import {
   conversationListResponseSchema,
   conversationParamsSchema,
   messageListQuerySchema,
+  messageParamsSchema,
+  sendMessageRequestSchema,
+  threadMessageSchema,
   messageListResponseSchema,
   z,
 } from '@setubandh/shared';
@@ -75,4 +78,30 @@ registerRoute({
     query: messageListQuerySchema,
   },
   responses: { 200: { description: 'One page', ...json(messageListResponseSchema) } },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/v1/conversations/{id}/messages',
+  tags: ['inbox'],
+  summary:
+    'Reply with text and/or an uploaded file. Stored as queued and sent by the worker; the same Idempotency-Key within 24 hours returns the first message (200)',
+  request: {
+    headers: workspaceHeader.extend({ 'idempotency-key': z.string().min(8).max(100) }),
+    params: conversationParamsSchema,
+    body: { content: { 'application/json': { schema: sendMessageRequestSchema } } },
+  },
+  responses: {
+    201: { description: 'Queued', ...json(threadMessageSchema) },
+    200: { description: 'Already sent with this key', ...json(threadMessageSchema) },
+  },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/v1/conversations/{id}/messages/{messageId}/retry',
+  tags: ['inbox'],
+  summary: 'Send a failed message again; 409 when it has not failed',
+  request: { headers: workspaceHeader, params: messageParamsSchema },
+  responses: { 200: { description: 'Queued again', ...json(threadMessageSchema) } },
 });

@@ -198,7 +198,26 @@
         "button": "Tapped a button",
         "list": "Picked from a list"
       },
-      "tapped": "Tapped a quick reply"
+      "tapped": "Tapped a quick reply",
+      "retry": "Retry",
+      "retryFailed": "Could not send again: {{reason}}"
+    },
+    "composer": {
+      "label": "Reply to {{name}}",
+      "placeholder": "Write a reply. Enter sends, Shift+Enter adds a line.",
+      "attach": "Attach a file",
+      "emoji": "Insert emoji",
+      "emojiPicker": "Emoji",
+      "removeFile": "Remove {{name}}",
+      "uploading": "Uploading {{name}}",
+      "attached": "Attached file",
+      "send": "Send",
+      "sent": "Reply queued",
+      "sendFailed": "The reply was not sent: {{reason}} Your text is kept, so you can send it again.",
+      "uploadFailed": "{{name}} could not be attached: {{reason}}",
+      "oneFile": "Attach one file at a time.",
+      "tooLong": "Shorten the reply to {{max}} characters.",
+      "readOnly": "You can read this conversation. Replying needs the \"Reply\" permission."
     }
   },
   "notFound": {

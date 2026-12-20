@@ -5,6 +5,8 @@ import type {
   ConversationListResponse,
   ConversationView,
   MessageListResponse,
+  ThreadMessage,
+  UploadUrlResponse,
 } from '@setubandh/shared';
 import {
   useInfiniteQuery,
@@ -15,7 +17,7 @@ import {
 } from '@tanstack/react-query';
 import { inboxKeys } from '../realtime/bind';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
-import { api } from './client';
+import { api, ApiError } from './client';
 
 // The inbox list (M1-20). Every key starts with [workspaceId, 'conversations'], which realtime
 // events mark stale (M1-19).
@@ -146,4 +148,103 @@ export function useAttachmentUrl(attachmentId: string | null) {
     gcTime: 4 * 60_000,
     refetchOnWindowFocus: false,
   });
+}
+
+// Replies (M1-21 slice 2). -------------------------------------------------------------------
+
+/** Puts a message into the open thread's newest page, replacing an older copy of it. */
+function upsertThreadMessage(
+  data: InfiniteData<MessageListResponse> | undefined,
+  message: ThreadMessage,
+): InfiniteData<MessageListResponse> | undefined {
+  if (!data) return data;
+  const exists = data.pages.some((page) => page.data.some((m) => m.id === message.id));
+  return {
+    ...data,
+    pages: data.pages.map((page, index) => {
+      if (exists)
+        return { ...page, data: page.data.map((m) => (m.id === message.id ? message : m)) };
+      return index === 0 ? { ...page, data: [message, ...page.data] } : page;
+    }),
+  };
+}
+
+export interface SendInput {
+  text?: string;
+  fileId?: string;
+  /** One key per message the agent means to send; reused when the same send is tried again. */
+  idempotencyKey: string;
+}
+
+/** Sends a reply. The thread shows it (queued) as soon as the server has stored it. */
+export function useSendMessage(conversationId: string) {
+  const { active } = useWorkspace();
+  const queryClient = useQueryClient();
+  const workspaceId = active?.id ?? '';
+  return useMutation({
+    mutationFn: ({ idempotencyKey, ...body }: SendInput) =>
+      api<ThreadMessage>(`/v1/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        body,
+        headers: { 'idempotency-key': idempotencyKey },
+      }),
+    onSuccess: (message) => {
+      queryClient.setQueryData<InfiniteData<MessageListResponse>>(
+        inboxKeys.thread(workspaceId, conversationId),
+        (data) => upsertThreadMessage(data, message),
+      );
+      void queryClient.invalidateQueries({
+        queryKey: [...inboxKeys.conversations(workspaceId), 'list'],
+      });
+    },
+  });
+}
+
+/** Sends a failed message again. */
+export function useRetryMessage(conversationId: string) {
+  const { active } = useWorkspace();
+  const queryClient = useQueryClient();
+  const workspaceId = active?.id ?? '';
+  return useMutation({
+    mutationFn: (messageId: string) =>
+      api<ThreadMessage>(`/v1/conversations/${conversationId}/messages/${messageId}/retry`, {
+        method: 'POST',
+      }),
+    onSuccess: (message) => {
+      queryClient.setQueryData<InfiniteData<MessageListResponse>>(
+        inboxKeys.thread(workspaceId, conversationId),
+        (data) => upsertThreadMessage(data, message),
+      );
+    },
+  });
+}
+
+/** Uploads a file for a reply: ask for a signed URL, PUT the bytes, then mark it complete. */
+export async function uploadAttachment(file: File, signal?: AbortSignal): Promise<string> {
+  const ticket = await api<UploadUrlResponse>('/v1/files/upload-url', {
+    method: 'POST',
+    body: {
+      purpose: 'attachment',
+      filename: file.name,
+      mime: file.type || 'application/octet-stream',
+      sizeBytes: file.size,
+    },
+    signal,
+  });
+  let put: Response;
+  try {
+    put = await fetch(ticket.uploadUrl, {
+      method: 'PUT',
+      headers: ticket.headers,
+      body: file,
+      signal,
+    });
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw error;
+    throw new ApiError('NETWORK', 'The file could not be uploaded. Check your connection.', 0);
+  }
+  if (!put.ok)
+    throw new ApiError('UPLOAD_FAILED', 'The file could not be uploaded. Try again.', put.status);
+  await api<unknown>(`/v1/files/${ticket.fileId}/complete`, { method: 'POST', signal });
+  return ticket.fileId;
 }

@@ -1,0 +1,261 @@
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Inject, Logger } from '@nestjs/common';
+import {
+  ChannelSendError,
+  GraphClient,
+  openWhatsappCredentials,
+  toChannelSendError,
+  WhatsAppSender,
+  type SecretBox,
+} from '@setubandh/channels';
+import {
+  and,
+  attachments,
+  channels,
+  contactIdentities,
+  conversations,
+  eq,
+  messageExternalIds,
+  messages,
+  sql,
+  type Database,
+} from '@setubandh/db';
+import {
+  MESSAGE_SEND_JOB,
+  messageSendJobSchema,
+  OUTBOUND_QUEUE,
+  type MessageSendJob,
+} from '@setubandh/shared';
+import { UnrecoverableError, type Job } from 'bullmq';
+import { DATABASE } from '../../core/database';
+import { AppEvents } from '../../core/events';
+import { ObjectStorage } from '../../core/storage';
+import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
+
+export type MessageSendOutcome =
+  | { status: 'sent'; externalId: string }
+  | { status: 'failed'; code: string }
+  | { status: 'skipped'; reason: 'missing' | 'not_queued' };
+
+/** A send that cannot succeed by retrying, with the reason shown under the message. */
+class FinalFailure extends Error {
+  constructor(
+    readonly code: string,
+    readonly text: string,
+  ) {
+    super(code);
+  }
+}
+
+/**
+ * `message.send` (M1-21): sends a queued agent message through the channel, then records the
+ * channel's message id (so status webhooks find it) and moves it to `sent`. A refused send is
+ * retried as Meta's error table says (§10.5), then marked `failed` with the reason in plain words.
+ * Idempotent: only a `queued` message is sent. Logs carry ids only (rule 7).
+ */
+@Processor(OUTBOUND_QUEUE)
+export class MessageSendProcessor extends WorkerHost {
+  private readonly logger = new Logger(MessageSendProcessor.name);
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(GRAPH_CLIENT) private readonly graph: GraphClient,
+    @Inject(SECRET_BOX) private readonly box: SecretBox,
+    private readonly storage: ObjectStorage,
+    private readonly events: AppEvents,
+  ) {
+    super();
+  }
+
+  async process(job: Job): Promise<MessageSendOutcome> {
+    if (job.name !== MESSAGE_SEND_JOB) throw new UnrecoverableError(`Unknown job: ${job.name}`);
+    const parsed = messageSendJobSchema.safeParse(job.data);
+    if (!parsed.success) throw new UnrecoverableError('Invalid message.send job');
+    const data = parsed.data;
+    const createdAt = new Date(data.messageCreatedAt);
+
+    const row = await this.load(data, createdAt);
+    if (!row) return { status: 'skipped', reason: 'missing' };
+    if (row.status !== 'queued') return { status: 'skipped', reason: 'not_queued' };
+
+    try {
+      if (row.channelStatus === 'disconnected') {
+        throw new FinalFailure(
+          'channel_disconnected',
+          'The channel was disconnected. Reconnect it in Settings › Channels, then send again.',
+        );
+      }
+      if (!row.recipient) {
+        throw new FinalFailure('no_recipient', 'This customer has no WhatsApp number to reply to.');
+      }
+      const { accessToken } = openWhatsappCredentials(this.box, row.credentials);
+      const sender = new WhatsAppSender(this.graph, {
+        phoneNumberId: row.phoneNumberId,
+        accessToken,
+      });
+      const content = row.content;
+      let result: { externalId: string };
+      if (content.type === 'text') {
+        result = await sender.sendText(row.recipient, content.text);
+      } else if (
+        content.type === 'image' ||
+        content.type === 'video' ||
+        content.type === 'audio' ||
+        content.type === 'document'
+      ) {
+        if (!row.storageKey || !row.mime) {
+          throw new FinalFailure('file_missing', 'The attached file is no longer available.');
+        }
+        const bytes = await this.storage.get(data.tenantId, row.storageKey);
+        result = await sender.sendMedia(row.recipient, {
+          kind: content.type,
+          bytes,
+          mime: row.mime,
+          filename: row.filename ?? undefined,
+          caption: 'caption' in content ? (content.caption ?? undefined) : undefined,
+        });
+      } else {
+        throw new FinalFailure('unsupported', 'This kind of message cannot be sent yet.');
+      }
+      await this.markSent(data, createdAt, row.channelId, result.externalId);
+      await this.publish(data, row.conversationId, 'sent');
+      this.logger.log(
+        { jobId: job.id, tenantId: data.tenantId, messageId: data.messageId },
+        'Message sent',
+      );
+      return { status: 'sent', externalId: result.externalId };
+    } catch (error) {
+      const failure = this.classify(error, job);
+      if (!failure) {
+        this.logger.warn(
+          {
+            jobId: job.id,
+            tenantId: data.tenantId,
+            messageId: data.messageId,
+            attempt: job.attemptsMade + 1,
+          },
+          'Send failed; retrying',
+        );
+        throw error;
+      }
+      await this.markFailed(data, createdAt, failure.code, failure.text);
+      await this.publish(data, row.conversationId, 'failed');
+      this.logger.warn(
+        { jobId: job.id, tenantId: data.tenantId, messageId: data.messageId, code: failure.code },
+        'Message failed',
+      );
+      return { status: 'failed', code: failure.code };
+    }
+  }
+
+  /** Null to retry; otherwise the failure to record now. */
+  private classify(error: unknown, job: Job): { code: string; text: string } | null {
+    if (error instanceof FinalFailure) return { code: error.code, text: error.text };
+    const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
+    const sendError: ChannelSendError = toChannelSendError(error);
+    const mapped = sendError.error;
+    const retry =
+      mapped.retry === 'backoff' || mapped.retry === 'later'
+        ? !lastAttempt
+        : mapped.retry === 'once'
+          ? job.attemptsMade === 0 && !lastAttempt
+          : false;
+    if (retry) return null;
+    return { code: String(mapped.code), text: mapped.message };
+  }
+
+  private async load(data: MessageSendJob, createdAt: Date) {
+    return this.db.withTenant(data.tenantId, null, async (tx) => {
+      const [found] = await tx
+        .select({
+          status: messages.status,
+          content: messages.content,
+          conversationId: messages.conversationId,
+          channelId: messages.channelId,
+          channelStatus: channels.status,
+          phoneNumberId: channels.externalId,
+          credentials: channels.credentialsEnc,
+          contactId: conversations.contactId,
+          storageKey: attachments.storageKey,
+          mime: attachments.mime,
+          filename: attachments.filename,
+        })
+        .from(messages)
+        .innerJoin(channels, eq(channels.id, messages.channelId))
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+        .leftJoin(
+          attachments,
+          and(
+            eq(attachments.messageId, messages.id),
+            eq(attachments.messageCreatedAt, messages.createdAt),
+          ),
+        )
+        .where(and(eq(messages.id, data.messageId), eq(messages.createdAt, createdAt)))
+        .limit(1);
+      if (!found) return undefined;
+      // The customer's id on this channel (the WhatsApp wa_id).
+      const [identity] = await tx
+        .select({ externalId: contactIdentities.externalId })
+        .from(contactIdentities)
+        .where(
+          and(
+            eq(contactIdentities.contactId, found.contactId),
+            eq(contactIdentities.channelId, found.channelId),
+          ),
+        )
+        .limit(1);
+      return { ...found, recipient: identity?.externalId ?? null };
+    });
+  }
+
+  private markSent(data: MessageSendJob, createdAt: Date, channelId: string, externalId: string) {
+    return this.db.withTenant(data.tenantId, null, async (tx) => {
+      // Status webhooks find the message through this row (they may arrive before it: M1-18).
+      await tx
+        .insert(messageExternalIds)
+        .values({
+          tenantId: data.tenantId,
+          channelId,
+          externalId,
+          messageId: data.messageId,
+          messageCreatedAt: createdAt,
+        })
+        .onConflictDoNothing();
+      await tx
+        .update(messages)
+        .set({ status: 'sent', externalId, updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(messages.id, data.messageId),
+            eq(messages.createdAt, createdAt),
+            eq(messages.status, 'queued'),
+          ),
+        );
+    });
+  }
+
+  private markFailed(data: MessageSendJob, createdAt: Date, code: string, text: string) {
+    return this.db.withTenant(data.tenantId, null, (tx) =>
+      tx
+        .update(messages)
+        .set({ status: 'failed', errorCode: code, errorText: text, updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(messages.id, data.messageId),
+            eq(messages.createdAt, createdAt),
+            eq(messages.status, 'queued'),
+          ),
+        ),
+    );
+  }
+
+  private publish(data: MessageSendJob, conversationId: string, status: 'sent' | 'failed') {
+    return this.events.publish({
+      type: 'message.status',
+      tenantId: data.tenantId,
+      conversationId,
+      messageId: data.messageId,
+      status,
+    });
+  }
+}

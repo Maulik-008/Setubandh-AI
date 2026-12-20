@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../api/client';
 import { useConversation } from '../../../api/inbox';
 import { channelHue } from './ConversationRow';
+import { Can } from '../../../workspace/WorkspaceProvider';
+import { Composer } from './thread/Composer';
 import { Thread } from './thread/Thread';
 
 /**
@@ -93,6 +95,20 @@ export function ConversationPane({
         conversationId={selectedId}
         contactName={conversation?.contact.name ?? t('inbox.pane.customer')}
       />
+      <Can
+        permission="inbox.reply"
+        fallback={
+          <span className="block border-t border-border px-6 py-3 text-sm text-secondary">
+            {t('inbox.composer.readOnly')}
+          </span>
+        }
+      >
+        <Composer
+          key={selectedId}
+          conversationId={selectedId}
+          contactName={conversation?.contact.name ?? t('inbox.pane.customer')}
+        />
+      </Can>
     </span>
   );
 }

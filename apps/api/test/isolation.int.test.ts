@@ -23,13 +23,18 @@ interface Tenant {
   fileId: string; // a file (pending: B must not even learn it exists)
   attachmentId: string; // media of an inbound message (M1-18)
   conversationId: string; // its conversation (M1-20)
+  messageId: string; // that inbound message (M1-21)
 }
 
 /**
  * Per route: path parameters and a valid body, both pointing at tenant A's data. Called in
  * tenant B, every one must answer 404 (B cannot reach A's resource even with its exact id).
  */
-type Fixture = (a: Tenant) => { params?: Record<string, string>; body?: object };
+type Fixture = (a: Tenant) => {
+  params?: Record<string, string>;
+  body?: object;
+  headers?: Record<string, string>;
+};
 const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
   'PATCH /v1/members/:id': (a) => ({ params: { id: a.memberId }, body: { role: 'admin' } }),
   'DELETE /v1/members/:id': (a) => ({ params: { id: a.memberId } }),
@@ -42,6 +47,14 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
   'POST /v1/conversations/:id/read': (a) => ({ params: { id: a.conversationId } }),
   'GET /v1/conversations/:id': (a) => ({ params: { id: a.conversationId } }),
   'GET /v1/conversations/:id/messages': (a) => ({ params: { id: a.conversationId } }),
+  'POST /v1/conversations/:id/messages': (a) => ({
+    params: { id: a.conversationId },
+    body: { text: 'Hello from B' },
+    headers: { 'idempotency-key': randomUUID() },
+  }),
+  'POST /v1/conversations/:id/messages/:messageId/retry': (a) => ({
+    params: { id: a.conversationId, messageId: a.messageId },
+  }),
 };
 
 const key = (r: RouteInfo) => `${r.method} ${r.path}`;
@@ -61,12 +74,14 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
     actor: Actor | null,
     ws: string | null,
     payload?: object,
+    extraHeaders: Record<string, string> = {},
   ) =>
     t.app.inject({
       method: method as 'GET',
       url,
       payload,
       headers: {
+        ...extraHeaders,
         'x-forwarded-for': ip(),
         ...(actor ? { authorization: `Bearer ${actor.token}` } : {}),
         ...(ws ? { 'x-workspace-id': ws } : {}),
@@ -123,8 +138,20 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
         sizeBytes: 10,
       })
     ).json<{ fileId: string }>().fileId;
-    const { attachmentId, conversationId } = await seedAttachment(t.db.adminUrl, workspaceId);
-    return { owner, workspaceId, memberId, invitationId, fileId, attachmentId, conversationId };
+    const { attachmentId, conversationId, messageId } = await seedAttachment(
+      t.db.adminUrl,
+      workspaceId,
+    );
+    return {
+      owner,
+      workspaceId,
+      memberId,
+      invitationId,
+      fileId,
+      attachmentId,
+      conversationId,
+      messageId,
+    };
   }
 
   beforeAll(async () => {
@@ -155,8 +182,15 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
     for (const route of targeted) {
       const fixture = CROSS_TENANT_FIXTURES[key(route)];
       expect(fixture, `add a fixture for "${key(route)}" to CROSS_TENANT_FIXTURES`).toBeDefined();
-      const { params, body } = fixture!(a);
-      const res = await call(route.method, fill(route.path, params), b.owner, b.workspaceId, body);
+      const { params, body, headers } = fixture!(a);
+      const res = await call(
+        route.method,
+        fill(route.path, params),
+        b.owner,
+        b.workspaceId,
+        body,
+        headers,
+      );
       expect(res.statusCode, `${key(route)}: ${res.body}`).toBe(404);
     }
     // A's data is untouched.
@@ -178,6 +212,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       a.fileId,
       a.attachmentId,
       a.conversationId,
+      a.messageId,
       a.owner.userId,
       a.owner.email,
     ];

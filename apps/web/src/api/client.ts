@@ -86,6 +86,8 @@ export interface RequestOptions {
   /** Send X-Workspace-Id (default true when a workspace is active). */
   workspace?: boolean;
   signal?: AbortSignal;
+  /** Extra request headers, e.g. Idempotency-Key (M1-21). */
+  headers?: Record<string, string>;
 }
 
 export async function api<T>(
@@ -93,7 +95,7 @@ export async function api<T>(
   options: RequestOptions = {},
   retried = false,
 ): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...options.headers };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
   if (options.workspace !== false && workspaceId) headers['x-workspace-id'] = workspaceId;

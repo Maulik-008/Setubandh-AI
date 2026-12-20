@@ -8,6 +8,7 @@ import { StorageModule } from './core/storage';
 import { EmailModule } from './modules/email';
 import { ExampleModule } from './modules/example';
 import { MediaModule } from './modules/media';
+import { OutboundModule } from './modules/outbound';
 import { PlatformModule } from './modules/platform';
 import { WebhooksModule } from './modules/webhooks';
 
@@ -24,6 +25,7 @@ import { WebhooksModule } from './modules/webhooks';
     EmailModule,
     WebhooksModule,
     MediaModule,
+    OutboundModule,
     ExampleModule,
   ],
 })

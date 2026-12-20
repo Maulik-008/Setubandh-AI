@@ -92,6 +92,21 @@ export class FilesService {
     return toDto(ready!);
   }
 
+  /** An uploaded file the composer attaches (M1-21): it must have finished uploading. */
+  async readyFile(tenantId: string, userId: string, fileId: string) {
+    const file = await this.repo.find(tenantId, userId, fileId);
+    if (!file) throw new AppError('NOT_FOUND');
+    if (file.status !== 'ready') {
+      throw new AppError('CONFLICT', { message: 'This file has not finished uploading.' });
+    }
+    return {
+      storageKey: file.storageKey,
+      filename: file.filename,
+      mime: file.mime,
+      sizeBytes: file.sizeBytes,
+    };
+  }
+
   async download(tenantId: string, userId: string, fileId: string): Promise<DownloadUrlResponse> {
     const file = await this.repo.find(tenantId, userId, fileId);
     if (!file) throw new AppError('NOT_FOUND');

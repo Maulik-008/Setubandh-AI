@@ -233,7 +233,7 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       });
       return;
     }
-    if (event.type === 'message.received') {
+    if (event.type === 'message.received' || event.type === 'message.created') {
       target.emit('message.created', {
         workspaceId: event.tenantId,
         conversationId: event.conversationId,

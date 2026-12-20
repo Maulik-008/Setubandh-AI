@@ -48,6 +48,10 @@ export const ERROR_CODES = {
     status: 502,
     message: 'Meta could not finish connecting the channel. Nothing was saved; try again.',
   },
+  CHANNEL_DISCONNECTED: {
+    status: 409,
+    message: 'This channel is disconnected. Reconnect it in Settings › Channels, then send again.',
+  },
   MEDIA_NOT_READY: {
     status: 409,
     message: 'This file is still being downloaded from the channel, or the download failed.',

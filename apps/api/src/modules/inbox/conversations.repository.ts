@@ -159,7 +159,7 @@ export class ConversationsRepository {
   messages(
     viewer: InboxViewer,
     conversationId: string,
-    page: { limit: number; after?: { sentAt: string; id: string } },
+    page: { limit: number; after?: { sentAt: string; id: string }; onlyId?: string },
   ) {
     return this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
       tx
@@ -191,6 +191,7 @@ export class ConversationsRepository {
         .where(
           and(
             eq(messages.conversationId, conversationId),
+            page.onlyId ? eq(messages.id, page.onlyId) : undefined,
             page.after
               ? sql`(${messages.sentAt}, ${messages.id}) < (${page.after.sentAt}::timestamptz, ${page.after.id}::uuid)`
               : undefined,

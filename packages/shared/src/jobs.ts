@@ -50,6 +50,19 @@ export const mediaDownloadJobSchema = z
   .strict();
 export type MediaDownloadJob = z.infer<typeof mediaDownloadJobSchema>;
 
+/**
+ * Outbound messages (M1-21): the API stores the message as `queued`, the worker sends it through
+ * the channel. The job id is the message id; the worker skips any message no longer queued, so a
+ * repeated job never sends twice.
+ */
+export const OUTBOUND_QUEUE = 'outbound';
+export const MESSAGE_SEND_JOB = 'message.send';
+
+export const messageSendJobSchema = z
+  .object({ tenantId: z.uuid(), messageId: z.uuid(), messageCreatedAt: z.iso.datetime() })
+  .strict();
+export type MessageSendJob = z.infer<typeof messageSendJobSchema>;
+
 /** Largest media file the worker copies (WhatsApp's own limit for documents is 100 MB). */
 export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
 
@@ -64,6 +77,15 @@ export const appEventSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('message.received'),
+      tenantId: z.uuid(),
+      conversationId: z.uuid(),
+      messageId: z.uuid(),
+    })
+    .strict(),
+  // The team stored a message (M1-21): other open inboxes and threads show it.
+  z
+    .object({
+      type: z.literal('message.created'),
       tenantId: z.uuid(),
       conversationId: z.uuid(),
       messageId: z.uuid(),

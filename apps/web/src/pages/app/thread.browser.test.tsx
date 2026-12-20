@@ -308,3 +308,205 @@ describe('the thread (M1-21)', () => {
     expect(await within(await thread()).findByText('Back again')).toBeVisible();
   });
 });
+
+// Slice 2: the composer and Retry. -------------------------------------------------------------
+
+interface SendLog {
+  sends: { key: string | null; body: Record<string, unknown> }[];
+  retries: string[];
+  uploads: string[];
+}
+
+/** POST …/messages answers with the stored (queued) message; `fail` makes the next N fail. */
+function mockSending(options: { fail?: number } = {}): SendLog {
+  const log: SendLog = { sends: [], retries: [], uploads: [] };
+  let failures = options.fail ?? 0;
+  worker.use(
+    http.post(`/v1/conversations/${CONVERSATION_ID}/messages`, async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      log.sends.push({ key: request.headers.get('idempotency-key'), body });
+      if (failures > 0) {
+        failures -= 1;
+        return apiError(503, 'UNAVAILABLE', 'The service is busy.');
+      }
+      const content: ThreadMessage['content'] = body.fileId
+        ? {
+            type: 'document',
+            media: media('application/pdf'),
+            caption: (body.text as string | undefined) ?? null,
+            filename: 'catalogue.pdf',
+          }
+        : { type: 'text', text: body.text as string };
+      return HttpResponse.json(
+        message(content, {
+          direction: 'out',
+          senderType: 'agent',
+          sender: { membershipId: id(0xf2), name: 'Owner' },
+          status: 'queued',
+          sentAt: new Date().toISOString(),
+          attachment: body.fileId ? ready('application/pdf', 'catalogue.pdf') : null,
+        }),
+        { status: 201 },
+      );
+    }),
+    http.post(`/v1/conversations/${CONVERSATION_ID}/messages/:messageId/retry`, ({ params }) => {
+      log.retries.push(params.messageId as string);
+      const failed = everyType().at(-1)!;
+      return HttpResponse.json({ ...failed, status: 'queued', error: null });
+    }),
+    http.post('/v1/files/upload-url', async ({ request }) => {
+      log.uploads.push(`ticket ${((await request.json()) as { filename: string }).filename}`);
+      return HttpResponse.json(
+        {
+          fileId: id(0xf11e),
+          uploadUrl: 'https://s3.test/tenants/a/attachment/file',
+          headers: { 'content-type': 'application/pdf' },
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        },
+        { status: 201 },
+      );
+    }),
+    http.put('https://s3.test/*', () => {
+      log.uploads.push('put');
+      return new HttpResponse(null, { status: 200 });
+    }),
+    http.post('/v1/files/:id/complete', () => {
+      log.uploads.push('complete');
+      return HttpResponse.json({ id: id(0xf11e) });
+    }),
+  );
+  return log;
+}
+
+const isOff = (el: HTMLElement) =>
+  el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
+const replyBox = () => screen.findByRole('textbox', { name: 'Reply to Meera Iyer' });
+
+describe('the composer (M1-21)', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+    mockSession(true);
+    mockWorkspaces();
+  });
+
+  it('AC: Enter sends the reply with an Idempotency-Key, Shift+Enter adds a line, and it shows queued', async () => {
+    mockThread(everyType());
+    const log = mockSending();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const box = await replyBox();
+    await userEvent.click(box);
+    await userEvent.keyboard('Yes, size M is ready.');
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+    await userEvent.keyboard('Shall I pack it?');
+    await userEvent.keyboard('{Enter}');
+
+    await waitFor(() => expect(log.sends).toHaveLength(1));
+    expect(log.sends[0]!.body).toEqual({ text: 'Yes, size M is ready.\nShall I pack it?' });
+    expect(log.sends[0]!.key).toMatch(/^[A-Za-z0-9_-]{8,100}$/);
+    const view = within(await thread());
+    const sent = await view.findByText(/Shall I pack it\?/);
+    expect(sent).toBeVisible();
+    expect((await items()).at(-1)).toHaveTextContent('Queued');
+    await waitFor(() => expect(box.textContent).toBe(''));
+  });
+
+  it('keeps the draft when a send fails, and sending again reuses the same key', async () => {
+    mockThread(everyType());
+    const log = mockSending({ fail: 1 });
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const box = await replyBox();
+    await userEvent.click(box);
+    await userEvent.keyboard('Order confirmed{Enter}');
+    expect(await screen.findByText(/The reply was not sent: The service is busy\./)).toBeVisible();
+    expect(box.textContent).toBe('Order confirmed');
+    await userEvent.click(screen.getByRole('button', { name: /send/i }));
+    await waitFor(() => expect(log.sends).toHaveLength(2));
+    expect(log.sends[1]!.key).toBe(log.sends[0]!.key);
+    await waitFor(() => expect(box.textContent).toBe(''));
+
+    // The next message is a new one: a new key.
+    await userEvent.keyboard('Thanks{Enter}');
+    await waitFor(() => expect(log.sends).toHaveLength(3));
+    expect(log.sends[2]!.key).not.toBe(log.sends[0]!.key);
+  });
+
+  it('does not send an empty reply', async () => {
+    mockThread(everyType());
+    const log = mockSending();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await userEvent.click(await replyBox());
+    await userEvent.keyboard('   {Enter}');
+    expect(isOff(screen.getByRole('button', { name: /send/i }))).toBe(true);
+    expect(log.sends).toHaveLength(0);
+  });
+
+  it('AC: attaches a file (upload, PUT, complete) and sends it with a caption', async () => {
+    mockThread(everyType());
+    const log = mockSending();
+    const { container } = renderApp(`/inbox/${CONVERSATION_ID}`);
+    await replyBox();
+    const input = container.ownerDocument.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await userEvent.upload(
+      input,
+      new File(['%PDF-1.7'], 'catalogue.pdf', { type: 'application/pdf' }),
+    );
+    await waitFor(() => expect(log.uploads).toEqual(['ticket catalogue.pdf', 'put', 'complete']));
+    expect(await screen.findByText('catalogue.pdf')).toBeVisible();
+    expect(isOff(screen.getByRole('button', { name: 'Attach a file' }))).toBe(true);
+    await userEvent.click(await replyBox());
+    await userEvent.keyboard('Our catalogue{Enter}');
+    await waitFor(() => expect(log.sends).toHaveLength(1));
+    expect(log.sends[0]!.body).toEqual({ text: 'Our catalogue', fileId: id(0xf11e) });
+    await waitFor(() =>
+      expect(isOff(screen.getByRole('button', { name: 'Attach a file' }))).toBe(false),
+    );
+  });
+
+  it('inserts an emoji from the picker', async () => {
+    mockThread(everyType());
+    mockSending();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const box = await replyBox();
+    await userEvent.click(screen.getByRole('button', { name: 'Insert emoji' }));
+    await userEvent.click(await screen.findByRole('button', { name: '🙏' }));
+    await waitFor(() => expect(box.textContent).toBe('🙏'));
+  });
+
+  it('AC: Retry sends a failed message again', async () => {
+    mockThread(everyType());
+    const log = mockSending();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    await userEvent.click(await view.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(log.retries).toEqual([everyType().at(-1)!.id]));
+    await waitFor(() =>
+      expect(within(view.getAllByRole('listitem').at(-1)!).getByText('Queued')).toBeInTheDocument(),
+    );
+    expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('a member without "Reply" reads the thread with no composer and no Retry', async () => {
+    mockThread(everyType());
+    worker.use(
+      http.get('/v1/workspace', () =>
+        HttpResponse.json({
+          id: WS_A,
+          name: 'Kesari Threads',
+          timezone: 'Asia/Kolkata',
+          country: 'IN',
+          currency: 'INR',
+          agentsSeeAllConversations: false,
+          role: 'viewer',
+          permissions: [],
+          availability: 'offline',
+        }),
+      ),
+    );
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    await view.findByText('Here is a code: FESTIVE10');
+    expect(await screen.findByText(/Replying needs the "Reply" permission/)).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: /Reply to/ })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});

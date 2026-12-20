@@ -134,6 +134,13 @@
       "when": 1797692397622,
       "tag": "0018_inbox_list",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797759893698,
+      "tag": "0019_message_idempotency",
+      "breakpoints": true
     }
   ]
 }

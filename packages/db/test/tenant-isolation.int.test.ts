@@ -200,6 +200,8 @@ const PLATFORM_TABLES_WITH_TENANT_ID = [
 
 /** One row for tenant `t` in each tenant table, inserted as admin. A new table needs an entry. */
 const SEED_ROW: Record<string, (t: string) => string> = {
+  message_idempotency_keys: (t) =>
+    `INSERT INTO message_idempotency_keys (tenant_id, membership_id, key, message_id, message_created_at) VALUES ('${t}', '${uuidv7()}', 'seed-${uuidv7()}', '${uuidv7()}', now())`,
   rls_probe: (t) =>
     `INSERT INTO rls_probe (id, tenant_id, body) VALUES ('${uuidv7()}', '${t}', 'seed')`,
   files: (t) =>

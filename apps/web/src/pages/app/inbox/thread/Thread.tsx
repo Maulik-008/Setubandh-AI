@@ -2,10 +2,13 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import type { ThreadMessage } from '@setubandh/shared';
+import { LineIcon } from '@setubandh/ui';
+import { RotateCcw } from 'lucide-react';
 import { Fragment, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../../api/client';
-import { useThread } from '../../../../api/inbox';
+import { useRetryMessage, useThread } from '../../../../api/inbox';
+import { useCan } from '../../../../workspace/WorkspaceProvider';
 import { MessageItem } from './MessageItem';
 
 /** Within this many pixels of the end counts as "reading the latest". */
@@ -42,6 +45,7 @@ interface Props {
 export function Thread({ conversationId, contactName }: Props) {
   const { t, i18n } = useTranslation();
   const query = useThread(conversationId);
+  const canReply = useCan('inbox.reply');
   const messages = useMemo<ThreadMessage[]>(
     () => (query.data?.pages.flatMap((p) => p.data) ?? []).slice().reverse(),
     [query.data],
@@ -60,10 +64,24 @@ export function Thread({ conversationId, contactName }: Props) {
       restore.current = null;
       return;
     }
-    const newest = messages.at(-1)?.id;
-    if (newest !== lastId.current && atEnd.current) el.scrollTop = el.scrollHeight;
-    lastId.current = newest;
+    const newest = messages.at(-1);
+    // Follow new messages at the end; a reply just sent always comes into view.
+    const ownReply = newest?.direction === 'out' && newest.status === 'queued';
+    if (newest?.id !== lastId.current && (atEnd.current || ownReply))
+      el.scrollTop = el.scrollHeight;
+    lastId.current = newest?.id;
   }, [messages]);
+
+  // When the pane changes size (the composer appears or grows), stay at the end if reading there.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [query.isPending, query.isError]);
 
   const loadEarlier = () => {
     const el = scrollRef.current;
@@ -147,7 +165,15 @@ export function Thread({ conversationId, contactName }: Props) {
                   </li>
                 ) : null}
                 <li>
-                  <MessageItem message={message} contactName={contactName} />
+                  <MessageItem
+                    message={message}
+                    contactName={contactName}
+                    failedAction={
+                      canReply && message.direction === 'out' && message.status === 'failed' ? (
+                        <RetryButton conversationId={conversationId} messageId={message.id} />
+                      ) : undefined
+                    }
+                  />
                 </li>
               </Fragment>
             );
@@ -155,5 +181,30 @@ export function Thread({ conversationId, contactName }: Props) {
         </ol>
       </span>
     </section>
+  );
+}
+
+/** Sends a failed reply again (FR-INBOX-12). */
+function RetryButton({ conversationId, messageId }: { conversationId: string; messageId: string }) {
+  const { t } = useTranslation();
+  const retry = useRetryMessage(conversationId);
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Button
+        size="sm"
+        label={t('inbox.thread.retry')}
+        icon={<LineIcon icon={RotateCcw} />}
+        isLoading={retry.isPending}
+        onClick={() => retry.mutate(messageId)}
+      />
+      {retry.isError ? (
+        <span role="alert">
+          {t('inbox.thread.retryFailed', {
+            reason:
+              retry.error instanceof ApiError ? retry.error.message : t('inbox.thread.loadFailed'),
+          })}
+        </span>
+      ) : null}
+    </span>
   );
 }
