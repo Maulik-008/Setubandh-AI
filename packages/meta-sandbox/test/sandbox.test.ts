@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   ChannelSendError,
+  downloadMetaCdnMedia,
   exchangeCode,
   exchangeLongLivedUserToken,
   getPhoneNumberDetails,
@@ -10,7 +11,10 @@ import {
   listManagedPages,
   listMessageTemplates,
   MetaApiError,
+  MetaMessagingSender,
   PAGE_SUBSCRIBED_FIELDS,
+  parseInstagramWebhook,
+  parseMessengerWebhook,
   parseWhatsAppWebhook,
   registerPhoneNumber,
   subscribeApp,
@@ -18,7 +22,7 @@ import {
   WhatsAppSender,
 } from '@setubandh/channels';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { startMetaSandbox, type MetaSandbox } from '../src/index';
+import { scopedId, startMetaSandbox, type MetaSandbox } from '../src/index';
 
 // The sandbox is only useful if the app's real Meta code works against it unchanged, so this
 // drives it with the production onboarding functions, sender and webhook parser.
@@ -308,6 +312,228 @@ describe('Meta sandbox: messages', () => {
       .flatMap((e) => (e.kind === 'message' ? [e.externalId] : []));
     expect(ids).toEqual([first.message.id, first.message.id]);
     expect(sandbox.state.data.messages.filter((m) => m.id === first.message.id)).toHaveLength(1);
+  });
+});
+
+describe('Meta sandbox: Messenger and Instagram (M1-25)', () => {
+  /** Connect the Boutique Page (with its Instagram account) the way the app does. */
+  async function connectPage(): Promise<{
+    pageId: string;
+    igId: string;
+    pageToken: string;
+    cafeId: string;
+  }> {
+    const { code } = (await (
+      await fetch(`${sandbox.url}/dialog/facebook-login`, { method: 'POST' })
+    ).json()) as { code: string };
+    const short = await exchangeCode(graph, { appId: APP_ID, appSecret: APP_SECRET, code });
+    const pages = await listManagedPages(graph, short.accessToken);
+    const boutique = pages.find((p) => p.instagram)!;
+    await subscribePage(graph, boutique.accessToken!, boutique.pageId);
+    received.length = 0;
+    return {
+      pageId: boutique.pageId,
+      igId: boutique.instagram!.accountId,
+      pageToken: boutique.accessToken!,
+      cafeId: pages.find((p) => !p.instagram)!.pageId,
+    };
+  }
+
+  const riya = { waId: '919876543210', name: 'Riya Sharma' };
+
+  /** Bodies for one object: timers from earlier WhatsApp tests can still post statuses. */
+  const page = () => received.filter((r) => (r.body as { object: string }).object === 'page');
+  const ig = () => received.filter((r) => (r.body as { object: string }).object === 'instagram');
+
+  async function waitFor(get: () => Received[], count: number): Promise<void> {
+    for (let i = 0; i < 100 && get().length < count; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  it('delivers signed Messenger and Instagram webhooks that the production parsers understand', async () => {
+    const { pageId, igId } = await connectPage();
+    for (const kind of ['text', 'image', 'voice', 'document', 'unsupported'] as const) {
+      const { status } = await sandbox.sendMessagingInbound({
+        channel: 'messenger',
+        assetId: pageId,
+        customer: riya,
+        kind,
+        text: 'Hi',
+      });
+      expect(status, kind).toBe(200);
+    }
+    const messenger = page().flatMap((r) => parseMessengerWebhook(r.body));
+    expect(messenger.map((e) => (e.kind === 'message' ? e.content.type : e.kind))).toEqual([
+      'text',
+      'image',
+      'audio',
+      'document',
+      'unsupported',
+    ]);
+    expect(messenger[0]).toMatchObject({
+      kind: 'message',
+      channel: 'messenger',
+      assetId: pageId,
+      from: scopedId(pageId, riya.waId),
+      content: { type: 'text', text: 'Hi' },
+    });
+
+    received.length = 0;
+    for (const kind of ['story_reply', 'story_mention', 'share'] as const) {
+      await sandbox.sendMessagingInbound({
+        channel: 'instagram',
+        assetId: igId,
+        customer: riya,
+        kind,
+      });
+    }
+    expect([...page(), ...ig()].every((r) => r.validSignature)).toBe(true);
+    const instagram = ig().flatMap((r) => parseInstagramWebhook(r.body));
+    expect(instagram.map((e) => (e.kind === 'message' ? e.content.type : e.kind))).toEqual([
+      'story_reply',
+      'story_mention',
+      'shared_post',
+    ]);
+    // The same customer has a different scoped id on each account, as on Meta.
+    expect(instagram[0]).toMatchObject({ assetId: igId, from: scopedId(igId, riya.waId) });
+    expect(scopedId(igId, riya.waId)).not.toBe(scopedId(pageId, riya.waId));
+
+    // Media URLs work without a token, like Meta's CDN links, for the production downloader.
+    const mention = instagram[1]!;
+    const url =
+      mention.kind === 'message' && mention.content.type === 'story_mention'
+        ? mention.content.storyUrl!
+        : '';
+    const file = await downloadMetaCdnMedia({ url, maxBytes: 1_000_000 });
+    expect(file.mime).toBe('image/png');
+  });
+
+  it('refuses an unsubscribed Page and kinds the channel does not have', async () => {
+    const { igId, cafeId } = await connectPage();
+    sandbox.state.page(cafeId)!.subscribedFields = [];
+    await expect(
+      sandbox.sendMessagingInbound({
+        channel: 'messenger',
+        assetId: cafeId,
+        customer: riya,
+        kind: 'text',
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      sandbox.sendMessagingInbound({
+        channel: 'instagram',
+        assetId: igId,
+        customer: riya,
+        kind: 'document',
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect([...page(), ...ig()]).toHaveLength(0);
+  });
+
+  it('accepts sends and profile lookups from the production sender, then echoes, delivers and reads', async () => {
+    const { pageId, igId, pageToken } = await connectPage();
+    const psid = scopedId(pageId, riya.waId);
+    const messenger = new MetaMessagingSender(graph, {
+      channel: 'messenger',
+      pageId,
+      accessToken: pageToken,
+    });
+    await expect(messenger.profile(psid)).resolves.toEqual({ name: 'Riya Sharma', username: null });
+    const text = await messenger.sendText(psid, 'Yes, size M is in stock.');
+    const image = await messenger.sendMedia(psid, {
+      kind: 'image',
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      mime: 'image/png',
+      filename: 'photo.png',
+    });
+    await waitFor(page, 4); // two echoes and two deliveries
+    const events = page().flatMap((r) => parseMessengerWebhook(r.body));
+    const echoes = events.filter((e) => e.kind === 'echo');
+    expect(echoes.map((e) => [e.externalId, e.appId])).toEqual([
+      [text.externalId, APP_ID],
+      [image.externalId, APP_ID],
+    ]);
+    expect(events.filter((e) => e.kind === 'delivery').flatMap((e) => e.externalIds)).toEqual([
+      text.externalId,
+      image.externalId,
+    ]);
+    expect(sandbox.state.message(text.externalId)).toMatchObject({
+      channel: 'messenger',
+      direction: 'out',
+      status: 'delivered',
+    });
+
+    received.length = 0;
+    expect(await sandbox.markReadByCustomer(pageId, riya.waId, 'messenger')).toBe(2);
+    const read = page().flatMap((r) => parseMessengerWebhook(r.body));
+    expect(read).toHaveLength(1);
+    expect(read[0]).toMatchObject({ kind: 'read', customer: psid });
+
+    // Instagram: profile with username, no delivery reports, read names the last message.
+    const igsid = scopedId(igId, riya.waId);
+    const instagram = new MetaMessagingSender(graph, {
+      channel: 'instagram',
+      pageId,
+      accessToken: pageToken,
+    });
+    await expect(instagram.profile(igsid)).resolves.toEqual({
+      name: 'Riya Sharma',
+      username: 'riya.sharma',
+    });
+    received.length = 0;
+    const igText = await instagram.sendText(igsid, 'Hello from the boutique');
+    await waitFor(ig, 1);
+    await new Promise((r) => setTimeout(r, 60));
+    const igEvents = ig().flatMap((r) => parseInstagramWebhook(r.body));
+    expect(igEvents.map((e) => e.kind)).toEqual(['echo']);
+    received.length = 0;
+    await sandbox.markReadByCustomer(igId, riya.waId, 'instagram');
+    expect(ig().flatMap((r) => parseInstagramWebhook(r.body))[0]).toMatchObject({
+      kind: 'read',
+      externalId: igText.externalId,
+    });
+
+    // A recipient the Page does not know is refused as Meta does.
+    await expect(messenger.sendText('1234567890123456', 'Hi')).rejects.toBeInstanceOf(
+      ChannelSendError,
+    );
+  });
+
+  it("a reply typed in Meta's own inbox arrives as an echo with no app id", async () => {
+    const { pageId } = await connectPage();
+    const { message, status } = await sandbox.replyFromMetaInbox({
+      channel: 'messenger',
+      assetId: pageId,
+      customer: riya.waId,
+      text: 'Typed in Business Suite',
+    });
+    expect(status).toBe(200);
+    const [event] = page().flatMap((r) => parseMessengerWebhook(r.body));
+    expect(event).toMatchObject({
+      kind: 'echo',
+      externalId: message.id,
+      appId: null,
+      to: scopedId(pageId, riya.waId),
+      content: { type: 'text', text: 'Typed in Business Suite' },
+    });
+  });
+
+  it('fails the next Messenger send with the chosen code, mapped by the production table', async () => {
+    const { pageId, pageToken } = await connectPage();
+    const sender = new MetaMessagingSender(graph, {
+      channel: 'messenger',
+      pageId,
+      accessToken: pageToken,
+    });
+    await fetch(`${sandbox.url}/api/fail-next`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 551 }),
+    });
+    await expect(sender.sendText(scopedId(pageId, riya.waId), 'Hi')).rejects.toMatchObject({
+      error: { code: 551, retry: 'no' },
+    });
   });
 });
 

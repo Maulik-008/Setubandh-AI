@@ -3,6 +3,16 @@ import type { AddressInfo } from 'node:net';
 import { metaSignature } from '@setubandh/channels';
 import { samplePdf, samplePng, sampleWav } from './media';
 import {
+  customerEventPayload,
+  deliveryPayload,
+  echoPayload,
+  messagingMessageId,
+  readPayload,
+  scopedId,
+  type MessagingChannel,
+  type MessagingEnvelope,
+} from './messaging';
+import {
   inboundMessagePayload,
   statusPayload,
   templateStatusPayload,
@@ -11,6 +21,7 @@ import {
 import {
   messageId,
   metaId,
+  type SandboxPage,
   opaqueToken,
   SandboxState,
   type SandboxMessage,
@@ -58,15 +69,72 @@ export interface InboundInput {
   id?: string;
 }
 
+/** What a Messenger or Instagram customer can send in the simulator (M1-25). */
+export type MessagingInboundKind =
+  | 'text'
+  | 'image'
+  | 'voice'
+  | 'document'
+  | 'reaction'
+  | 'story_reply'
+  | 'story_mention'
+  | 'share'
+  | 'unsupported';
+
+export interface MessagingInboundInput {
+  channel: MessagingChannel;
+  /** The Page id (Messenger) or the Instagram account id. */
+  assetId: string;
+  customer: { waId: string; name?: string };
+  kind: MessagingInboundKind;
+  text?: string;
+  emoji?: string;
+  targetId?: string;
+  id?: string;
+}
+
+/** Documents are Messenger only; stories and shared posts are Instagram only. */
+const MESSAGING_KINDS: Record<MessagingChannel, MessagingInboundKind[]> = {
+  messenger: ['text', 'image', 'voice', 'document', 'reaction', 'unsupported'],
+  instagram: [
+    'text',
+    'image',
+    'voice',
+    'reaction',
+    'story_reply',
+    'story_mention',
+    'share',
+    'unsupported',
+  ],
+};
+
 export interface MetaSandbox {
   url: string;
   state: SandboxState;
   /** Send a customer message to the app as Meta would. */
   sendInbound(input: InboundInput): Promise<{ message: SandboxMessage; status: number | null }>;
-  /** Report `read` for every business message the customer has not read yet. */
-  markReadByCustomer(phoneNumberId: string, customer: string): Promise<number>;
+  /** A Messenger or Instagram customer message, as Meta would send it (M1-25). */
+  sendMessagingInbound(
+    input: MessagingInboundInput,
+  ): Promise<{ message: SandboxMessage; status: number | null }>;
+  /** Someone replies in Meta's own inbox: the app hears it only as an echo with no app id. */
+  replyFromMetaInbox(input: {
+    channel: MessagingChannel;
+    assetId: string;
+    customer: string;
+    text: string;
+  }): Promise<{ message: SandboxMessage; status: number | null }>;
+  /**
+   * Report `read` for every business message the customer has not read yet. `channel` defaults
+   * to WhatsApp, where the first argument is the phone number id; otherwise it is the asset id.
+   */
+  markReadByCustomer(
+    phoneNumberId: string,
+    customer: string,
+    channel?: 'whatsapp' | MessagingChannel,
+  ): Promise<number>;
   /** Post any webhook body, signed (tests). */
-  deliver(body: WebhookEnvelope, summary: string): Promise<number | null>;
+  deliver(body: WebhookEnvelope | MessagingEnvelope, summary: string): Promise<number | null>;
   close(): Promise<void>;
 }
 
@@ -92,6 +160,9 @@ const FAILURE_TITLES: Record<number, string> = {
   131048: 'Spam rate limit hit.',
   131056: 'Pair rate limit hit.',
   190: 'Error validating access token: the session has been invalidated.',
+  // Messenger and Instagram (M1-25).
+  10: 'This message is sent outside of allowed window.',
+  551: 'This person is not available right now.',
 };
 
 /** A request field as text: strings and numbers only, anything else is the fallback. */
@@ -132,7 +203,10 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
     timers.add(timer);
   };
 
-  async function deliver(body: WebhookEnvelope, summary: string): Promise<number | null> {
+  async function deliver(
+    body: WebhookEnvelope | MessagingEnvelope,
+    summary: string,
+  ): Promise<number | null> {
     const raw = JSON.stringify(body);
     let status: number | null;
     try {
@@ -151,7 +225,10 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
     }
     state.recordDelivery({
       at: Date.now(),
-      field: body.entry[0]?.changes[0]?.field ?? 'unknown',
+      field:
+        body.object === 'whatsapp_business_account'
+          ? (body.entry[0]?.changes[0]?.field ?? 'unknown')
+          : `${body.object} messaging`,
       status,
       summary,
     });
@@ -317,16 +394,399 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
     return { message, status };
   }
 
-  async function markReadByCustomer(phoneNumberId: string, customer: string): Promise<number> {
+  async function markReadByCustomer(
+    phoneNumberId: string,
+    customer: string,
+    channel: 'whatsapp' | MessagingChannel = 'whatsapp',
+  ): Promise<number> {
     const unread = state.data.messages.filter(
       (m) =>
         m.direction === 'out' &&
+        (m.channel ?? 'whatsapp') === channel &&
         m.phoneNumberId === phoneNumberId &&
         m.customer === customer &&
         (m.status === 'sent' || m.status === 'delivered'),
     );
-    for (const message of unread) await reportStatus(message, 'read');
+    if (channel === 'whatsapp') {
+      for (const message of unread) await reportStatus(message, 'read');
+      return unread.length;
+    }
+    // Messenger and Instagram report one read for the whole chat.
+    const last = unread.at(-1);
+    if (!last) return 0;
+    for (const message of unread) message.status = 'read';
+    state.save();
+    await deliver(
+      readPayload({
+        channel,
+        assetId: phoneNumberId,
+        customerId: scopedId(phoneNumberId, customer),
+        lastId: last.id,
+        at: Date.now(),
+      }),
+      `read by ${customer}`,
+    );
     return unread.length;
+  }
+
+  // --- Messenger and Instagram (M1-25) -----------------------------------------------------
+
+  /** The Page or Instagram account, refused until the app subscribed its Page to webhooks. */
+  function subscribedAsset(channel: MessagingChannel, assetId: string): SandboxPage {
+    const page = state.pageOfAsset(channel, assetId);
+    if (!page) throw new HttpError(404, { error: `Unknown ${channel} account id.` });
+    if (!page.subscribedFields.length) {
+      throw new HttpError(422, {
+        error:
+          'Connect the Page in the app first (Settings, Channels): Meta only sends webhooks to a subscribed Page.',
+      });
+    }
+    return page;
+  }
+
+  function mediaAttachment(
+    type: string,
+    bytes: Buffer,
+    mime: string,
+    filename: string | null,
+  ): { mediaId: string; attachment: Record<string, unknown> } {
+    const media = state.addMedia(bytes, mime, filename);
+    // Like Meta's CDN links: signed URLs that need no token.
+    return {
+      mediaId: media.id,
+      attachment: { type, payload: { url: `${publicUrl}/media/${media.id}` } },
+    };
+  }
+
+  function messagingBody(
+    input: MessagingInboundInput,
+    id: string,
+  ): { type: string; text: string | null; mediaId: string | null; body: Record<string, unknown> } {
+    const text = input.text?.trim() || null;
+    const withAttachment = (
+      type: string,
+      made: { mediaId: string; attachment: Record<string, unknown> },
+    ) => ({
+      type,
+      text: null,
+      mediaId: made.mediaId,
+      body: { message: { mid: id, attachments: [made.attachment] } },
+    });
+    switch (input.kind) {
+      case 'text':
+        return {
+          type: 'text',
+          text: text ?? 'Hello!',
+          mediaId: null,
+          body: {
+            message: {
+              mid: id,
+              text: text ?? 'Hello!',
+              ...(input.targetId ? { reply_to: { mid: input.targetId } } : {}),
+            },
+          },
+        };
+      case 'image':
+        return withAttachment(
+          'image',
+          mediaAttachment('image', samplePng(state.data.media.length), 'image/png', null),
+        );
+      case 'voice':
+        return withAttachment('audio', mediaAttachment('audio', sampleWav(), 'audio/wav', null));
+      case 'document':
+        return withAttachment(
+          'document',
+          mediaAttachment(
+            'file',
+            samplePdf(text ?? 'Sandbox invoice'),
+            'application/pdf',
+            'invoice.pdf',
+          ),
+        );
+      case 'story_mention':
+        return withAttachment(
+          'story_mention',
+          mediaAttachment('story_mention', samplePng(3), 'image/png', null),
+        );
+      case 'share':
+        return {
+          type: 'share',
+          text: null,
+          mediaId: null,
+          body: {
+            message: {
+              mid: id,
+              attachments: [{ type: 'share', payload: { url: `${publicUrl}/posts/${metaId()}` } }],
+            },
+          },
+        };
+      case 'story_reply': {
+        const story = state.addMedia(samplePng(1), 'image/png', null);
+        return {
+          type: 'story_reply',
+          text: text ?? 'Is this still available?',
+          mediaId: story.id,
+          body: {
+            message: {
+              mid: id,
+              text: text ?? 'Is this still available?',
+              reply_to: { story: { url: `${publicUrl}/media/${story.id}`, id: story.id } },
+            },
+          },
+        };
+      }
+      case 'reaction': {
+        if (!input.targetId) throw new HttpError(422, { error: 'A reaction needs targetId.' });
+        const emoji = input.emoji ?? '❤';
+        return {
+          type: 'reaction',
+          text: emoji || null,
+          mediaId: null,
+          body: {
+            reaction: emoji
+              ? { mid: input.targetId, action: 'react', reaction: 'love', emoji }
+              : { mid: input.targetId, action: 'unreact' },
+          },
+        };
+      }
+      case 'unsupported':
+        return {
+          type: 'unsupported',
+          text: null,
+          mediaId: null,
+          body: { message: { mid: id, is_unsupported: true } },
+        };
+    }
+  }
+
+  async function sendMessagingInbound(
+    input: MessagingInboundInput,
+  ): Promise<{ message: SandboxMessage; status: number | null }> {
+    const { channel, assetId } = input;
+    if (channel !== 'messenger' && channel !== 'instagram') {
+      throw new HttpError(422, { error: 'channel must be messenger or instagram.' });
+    }
+    subscribedAsset(channel, assetId);
+    if (!MESSAGING_KINDS[channel].includes(input.kind)) {
+      throw new HttpError(422, { error: `${channel} cannot send ${input.kind}.` });
+    }
+    if (!/^\d{6,15}$/.test(input.customer.waId)) {
+      throw new HttpError(422, { error: 'The customer number must be 6 to 15 digits.' });
+    }
+    const customer = state.customer(input.customer.waId, input.customer.name);
+    const id = input.id ?? messagingMessageId(channel, messageId().slice('wamid.sandbox'.length));
+    const built = messagingBody(input, id);
+    const at = Date.now();
+    const message =
+      state.message(id) ??
+      state.addMessage({
+        id,
+        channel,
+        phoneNumberId: assetId,
+        customer: customer.waId,
+        direction: 'in',
+        type: built.type,
+        text: built.text,
+        mediaId: built.mediaId,
+        status: null,
+        raw: built.body,
+        at,
+      });
+    const status = await deliver(
+      customerEventPayload({
+        channel,
+        assetId,
+        customerId: scopedId(assetId, customer.waId),
+        at,
+        body: built.body,
+      }),
+      `${channel} ${built.type} from ${customer.name}`,
+    );
+    return { message, status };
+  }
+
+  async function replyFromMetaInbox(input: {
+    channel: MessagingChannel;
+    assetId: string;
+    customer: string;
+    text: string;
+  }): Promise<{ message: SandboxMessage; status: number | null }> {
+    subscribedAsset(input.channel, input.assetId);
+    const text = input.text.trim() || 'Replied from the Page inbox';
+    const message = state.addMessage({
+      id: messagingMessageId(input.channel, messageId().slice('wamid.sandbox'.length)),
+      channel: input.channel,
+      phoneNumberId: input.assetId,
+      customer: input.customer,
+      direction: 'out',
+      type: 'text',
+      text,
+      mediaId: null,
+      status: 'sent',
+      raw: { outside: true, text },
+      at: Date.now(),
+    });
+    const status = await deliver(
+      echoPayload({
+        channel: input.channel,
+        assetId: input.assetId,
+        customerId: scopedId(input.assetId, input.customer),
+        id: message.id,
+        at: message.at,
+        appId: null,
+        message: { text },
+      }),
+      `${input.channel} echo from Meta's inbox`,
+    );
+    return { message, status };
+  }
+
+  /** The customer a scoped id stands for on one Page (its Messenger or its Instagram side). */
+  function customerByScopedId(
+    page: SandboxPage,
+    id: string,
+  ): { channel: MessagingChannel; assetId: string; waId: string; name: string } | null {
+    for (const c of state.data.customers) {
+      if (scopedId(page.pageId, c.waId) === id) {
+        return { channel: 'messenger', assetId: page.pageId, waId: c.waId, name: c.name };
+      }
+      if (page.instagram && scopedId(page.instagram.accountId, c.waId) === id) {
+        return {
+          channel: 'instagram',
+          assetId: page.instagram.accountId,
+          waId: c.waId,
+          name: c.name,
+        };
+      }
+    }
+    return null;
+  }
+
+  async function messagingGraph(
+    req: IncomingMessage,
+    page: SandboxPage,
+    id: string,
+    edge: string | undefined,
+    raw: Buffer,
+  ): Promise<unknown> {
+    const method = req.method ?? 'GET';
+    if (method === 'POST' && edge === 'message_attachments' && id === page.pageId) {
+      const form = await new Request('http://sandbox/upload', {
+        method: 'POST',
+        headers: { 'content-type': String(req.headers['content-type'] ?? '') },
+        body: new Uint8Array(raw),
+      })
+        .formData()
+        .catch(() => {
+          throw graphError(400, 100, 'Expected a multipart upload');
+        });
+      const file = form.get('filedata');
+      if (!(file instanceof Blob)) {
+        throw graphError(400, 100, 'The parameter filedata is required.');
+      }
+      const media = state.addMedia(
+        Buffer.from(await file.arrayBuffer()),
+        file.type || 'application/octet-stream',
+        file instanceof File ? file.name : null,
+      );
+      return { attachment_id: media.id };
+    }
+
+    if (method === 'POST' && edge === 'messages' && id === page.pageId) {
+      let body: Record<string, unknown>;
+      try {
+        body = JSON.parse(raw.toString('utf8') || '{}') as Record<string, unknown>;
+      } catch {
+        throw graphError(400, 100, 'Invalid JSON body');
+      }
+      const recipient = str((body.recipient as Record<string, unknown> | undefined)?.id);
+      const to = customerByScopedId(page, recipient);
+      if (!to) throw graphError(400, 100, 'No matching user found');
+      if (state.data.failNextSendCode !== null) {
+        const code = state.data.failNextSendCode;
+        state.data.failNextSendCode = null;
+        state.save();
+        throw graphError(code === 190 ? 401 : 400, code, FAILURE_TITLES[code] ?? 'Sandbox failure');
+      }
+      const part = (body.message ?? {}) as Record<string, unknown>;
+      const attachment = part.attachment as
+        { type?: string; payload?: { attachment_id?: string } } | undefined;
+      const mediaId = attachment?.payload?.attachment_id ?? null;
+      if (mediaId && !state.media(mediaId)) {
+        throw graphError(400, 100, 'The attachment id is not valid.');
+      }
+      const message = state.addMessage({
+        id: messagingMessageId(to.channel, messageId().slice('wamid.sandbox'.length)),
+        channel: to.channel,
+        phoneNumberId: to.assetId,
+        customer: to.waId,
+        direction: 'out',
+        type: attachment ? str(attachment.type, 'file') : 'text',
+        text: typeof part.text === 'string' ? part.text : null,
+        mediaId,
+        status: 'sent',
+        raw: body,
+        at: Date.now(),
+      });
+      // Meta echoes every message the Page sends, then (Messenger only) reports delivery.
+      const echoed = attachment
+        ? {
+            attachments: [
+              { type: attachment.type, payload: { url: `${publicUrl}/media/${mediaId}` } },
+            ],
+          }
+        : { text: message.text };
+      later(delays.sent, () =>
+        deliver(
+          echoPayload({
+            channel: to.channel,
+            assetId: to.assetId,
+            customerId: recipient,
+            id: message.id,
+            at: message.at,
+            appId: options.appId,
+            message: echoed,
+          }),
+          `${to.channel} echo: ${message.id}`,
+        ),
+      );
+      if (to.channel === 'messenger') {
+        later(delays.delivered, async () => {
+          if (message.status === 'sent') message.status = 'delivered';
+          state.save();
+          await deliver(
+            deliveryPayload({
+              assetId: to.assetId,
+              customerId: recipient,
+              ids: [message.id],
+              at: Date.now(),
+            }),
+            `delivered: ${message.id}`,
+          );
+        });
+      }
+      return { recipient_id: recipient, message_id: message.id };
+    }
+
+    if (method === 'GET' && !edge) {
+      const who = customerByScopedId(page, id);
+      if (who) {
+        const [first, ...rest] = who.name.split(' ');
+        return who.channel === 'messenger'
+          ? { id, name: who.name, first_name: first, last_name: rest.join(' ') }
+          : {
+              id,
+              name: who.name,
+              username: who.name
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '.')
+                .replace(/^\.|\.$/g, ''),
+            };
+      }
+    }
+
+    // A Page token reaches only its Page's chats (WhatsApp ids and other objects are refused).
+    throw graphError(403, 200, 'This Page token cannot access that object.');
   }
 
   // --- Graph API --------------------------------------------------------------------------
@@ -442,6 +902,11 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
       page.subscribedFields = (query.get('subscribed_fields') ?? '').split(',').filter(Boolean);
       state.save();
       return { success: true };
+    }
+    if (caller.kind === 'page' && id) {
+      const page = state.page(caller.pageId);
+      if (!page) throw graphError(403, 200, 'This Page token no longer works.');
+      return messagingGraph(req, page, id, edge, raw);
     }
 
     const { wabaId } = businessToken(req, query);
@@ -593,16 +1058,34 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
       return { ...state.data, codes: undefined, tokens: undefined };
     }
     if (method === 'POST' && path === 'inbound') {
-      const input = body() as unknown as InboundInput;
+      const input = body() as unknown as InboundInput & Partial<MessagingInboundInput>;
       if (!input.customer || typeof input.customer.waId !== 'string') {
         throw new HttpError(422, { error: 'customer.waId is required.' });
+      }
+      if (input.channel === 'messenger' || input.channel === 'instagram') {
+        return sendMessagingInbound(input as MessagingInboundInput);
       }
       return sendInbound(input);
     }
     if (method === 'POST' && path === 'read') {
       const input = body();
-      const count = await markReadByCustomer(String(input.phoneNumberId), String(input.customer));
+      const channel =
+        input.channel === 'messenger' || input.channel === 'instagram' ? input.channel : 'whatsapp';
+      const assetId = str(channel === 'whatsapp' ? input.phoneNumberId : input.assetId);
+      const count = await markReadByCustomer(assetId, str(input.customer), channel);
       return { read: count };
+    }
+    if (method === 'POST' && path === 'page-reply') {
+      const input = body();
+      if (input.channel !== 'messenger' && input.channel !== 'instagram') {
+        throw new HttpError(422, { error: 'channel must be messenger or instagram.' });
+      }
+      return replyFromMetaInbox({
+        channel: input.channel,
+        assetId: str(input.assetId),
+        customer: str(input.customer),
+        text: str(input.text),
+      });
     }
     if (method === 'POST' && path === 'fail-next') {
       const code = body().code;
@@ -759,6 +1242,15 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
             return send(res, 200, facebookLoginPage(state.data.pages), html);
           }
           if (path === '/') return send(res, 200, simulatorPage(), html);
+          // Where a shared Instagram post links to (M1-25).
+          if (/^\/posts\/\d+$/.test(path)) {
+            return send(
+              res,
+              200,
+              '<!doctype html><title>Sandbox post</title><p>A shared post (sandbox).</p>',
+              html,
+            );
+          }
         }
         throw new HttpError(404, { error: 'Not found' });
       } catch (error) {
@@ -778,6 +1270,8 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
     url: publicUrl,
     state,
     sendInbound,
+    sendMessagingInbound,
+    replyFromMetaInbox,
     markReadByCustomer,
     deliver,
     close: () =>

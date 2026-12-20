@@ -46,11 +46,19 @@ export interface SandboxTemplate {
 export type SandboxDirection = 'in' | 'out';
 export type SandboxStatus = 'sent' | 'delivered' | 'read' | 'failed';
 
+export type SandboxChannel = 'whatsapp' | 'messenger' | 'instagram';
+
 export interface SandboxMessage {
-  /** Meta's message id (`wamid.…`). */
+  /** Meta's message id (`wamid.…`, or a Messenger/Instagram mid). */
   id: string;
+  /** Absent on messages saved before M1-25, which are all WhatsApp. */
+  channel?: SandboxChannel;
+  /**
+   * The business account the message belongs to: the phone number id on WhatsApp, the Page id on
+   * Messenger, the Instagram account id on Instagram (M1-25).
+   */
   phoneNumberId: string;
-  /** The customer's WhatsApp id (digits). */
+  /** The sandbox customer (their WhatsApp-style digits; Messenger and Instagram scope it per account). */
   customer: string;
   direction: SandboxDirection;
   type: string;
@@ -216,6 +224,13 @@ export class SandboxState {
 
   page(pageId: string): SandboxPage | undefined {
     return this.data.pages.find((p) => p.pageId === pageId);
+  }
+
+  /** The Page a Messenger Page id or an Instagram account id belongs to (M1-25). */
+  pageOfAsset(channel: 'messenger' | 'instagram', assetId: string): SandboxPage | undefined {
+    return this.data.pages.find((p) =>
+      channel === 'messenger' ? p.pageId === assetId : p.instagram?.accountId === assetId,
+    );
   }
 
   phone(phoneNumberId: string): SandboxPhone | undefined {

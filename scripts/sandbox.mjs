@@ -263,7 +263,7 @@ try {
       '\x1b[1mSandbox ready\x1b[0m (no Meta account or real keys used)',
       `  App                 ${SANDBOX_ENV.APP_URL}`,
       `  Sign in             ${DEMO_USERS.owner.email} / ${DEMO_USERS.owner.password} (${owner})`,
-      `  WhatsApp simulator  http://localhost:${SANDBOX_PORTS.meta}/`,
+      `  Customer simulator  http://localhost:${SANDBOX_PORTS.meta}/`,
       `  Emails (Mailpit)    http://localhost:${SANDBOX_PORTS.mailpit}/`,
       `  API docs            ${SANDBOX_ENV.API_URL}/v1/docs`,
       '',

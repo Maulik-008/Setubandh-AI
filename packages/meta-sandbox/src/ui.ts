@@ -181,11 +181,11 @@ export function embeddedSignupPage(): string {
 </body></html>`;
 }
 
-/** The phone simulator: be the customer, send messages, watch the business reply. */
+/** The customer simulator: be the customer on any channel, send messages, watch the business reply. */
 export function simulatorPage(): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sandbox: WhatsApp simulator</title>
+<title>Sandbox: customer simulator</title>
 <style>${STYLE}
   header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
   header p { margin: 0; color: var(--muted); }
@@ -210,10 +210,10 @@ export function simulatorPage(): string {
   @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; height: auto; } }
 </style></head>
 <body>
-<header><span class="badge">Sandbox, not Meta</span><h1>WhatsApp simulator</h1><p>Be the customer. Messages go to the app as signed Meta webhooks.</p></header>
+<header><span class="badge">Sandbox, not Meta</span><h1>Customer simulator</h1><p>Be the customer on WhatsApp, Messenger or Instagram. Messages go to the app as signed Meta webhooks.</p></header>
 <div class="layout">
   <section class="panel" aria-labelledby="numbers-h">
-    <h2 id="numbers-h">Business numbers</h2>
+    <h2 id="numbers-h">Business accounts</h2>
     <ul class="list" id="phones"></ul>
     <h2>Customers</h2>
     <ul class="list" id="customers"></ul>
@@ -225,19 +225,16 @@ export function simulatorPage(): string {
   </section>
   <section class="panel chat" aria-labelledby="chat-h">
     <h2 id="chat-h">Conversation</h2>
-    <div class="thread" id="thread" aria-live="polite"><div class="empty">Connect a number in the app (Settings, Channels), then pick it here.</div></div>
+    <div class="thread" id="thread" aria-live="polite"><div class="empty">Connect a channel in the app (Settings, Channels), then pick it here.</div></div>
     <form class="composer" id="composer">
-      <select id="kind" aria-label="Message type">
-        <option value="text">Text</option><option value="image">Image</option><option value="voice">Voice note</option>
-        <option value="document">Document</option><option value="location">Location</option>
-        <option value="reaction">Reaction 👍</option><option value="unsupported">Unsupported</option>
-      </select>
+      <select id="kind" aria-label="Message type"></select>
       <input id="text" placeholder="Type a message as the customer" aria-label="Message text">
       <button class="primary" type="submit" id="send">Send</button>
     </form>
     <div class="row">
       <button type="button" id="read">Customer reads replies</button>
       <button type="button" id="duplicate">Redeliver last message</button>
+      <button type="button" id="pageReply" hidden>Reply from Meta's inbox</button>
     </div>
   </section>
   <section class="panel" aria-labelledby="tools-h">
@@ -246,14 +243,16 @@ export function simulatorPage(): string {
     <div class="row">
       <select id="fail" style="flex:1">
         <option value="">No failure</option>
-        <option value="131047">131047 window closed</option>
-        <option value="131026">131026 undeliverable</option>
-        <option value="131048">131048 spam rate limit</option>
-        <option value="131056">131056 pair rate limit</option>
+        <option value="131047">131047 window closed (WhatsApp)</option>
+        <option value="131026">131026 undeliverable (WhatsApp)</option>
+        <option value="131048">131048 spam rate limit (WhatsApp)</option>
+        <option value="131056">131056 pair rate limit (WhatsApp)</option>
+        <option value="10">10 outside the window (Messenger, Instagram)</option>
+        <option value="551">551 person unavailable (Messenger, Instagram)</option>
         <option value="190">190 token expired</option>
       </select>
     </div>
-    <div class="row">
+    <div class="row" id="qualityRow">
       <button type="button" data-quality="YELLOW">Quality: yellow</button>
       <button type="button" data-quality="RED">Quality: red</button>
       <button type="button" data-quality="GREEN">Quality: green</button>
@@ -264,12 +263,20 @@ export function simulatorPage(): string {
   </section>
 </div>
 <script>
-  var data = null, phoneId = localStorage.getItem('sb.phone'), customerId = localStorage.getItem('sb.customer');
-  var lastInbound = null;
+  // An account is { channel, id, label }: a WhatsApp number, a Messenger Page or an Instagram account.
+  var KINDS = {
+    whatsapp: [['text','Text'],['image','Image'],['voice','Voice note'],['document','Document'],['location','Location'],['reaction','Reaction 👍'],['unsupported','Unsupported']],
+    messenger: [['text','Text'],['image','Image'],['voice','Voice note'],['document','File'],['reaction','Reaction ❤'],['unsupported','Unsupported']],
+    instagram: [['text','Text'],['image','Image'],['voice','Voice note'],['story_reply','Story reply'],['story_mention','Story mention'],['share','Shared post'],['reaction','Reaction ❤'],['unsupported','Unsupported']]
+  };
+  var CHANNEL_NAME = { whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram' };
+  var data = null, accountKey = localStorage.getItem('sb.account'), customerId = localStorage.getItem('sb.customer');
+  var lastInbound = null, kindsFor = null;
   function $(id) { return document.getElementById(id); }
   function api(path, body) {
     return fetch('/api/' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); });
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.error && typeof j.error === 'string') alert(j.error); return j; });
   }
   function el(tag, attrs, text) {
     var node = document.createElement(tag);
@@ -278,17 +285,33 @@ export function simulatorPage(): string {
     return node;
   }
   function time(at) { return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+  function accounts() {
+    var list = data.phones.map(function (p) {
+      return { channel: 'whatsapp', id: p.phoneNumberId, label: p.verifiedName + ' · ' + p.displayNumber,
+        detail: (p.registered ? 'registered' : 'not registered') + ' · ' + (p.subscribed ? 'subscribed' : 'not subscribed') + ' · ' + p.quality };
+    });
+    data.pages.filter(function (p) { return p.subscribedFields.length; }).forEach(function (p) {
+      list.push({ channel: 'messenger', id: p.pageId, label: p.name, detail: 'Messenger Page' });
+      if (p.instagram) list.push({ channel: 'instagram', id: p.instagram.accountId, label: '@' + p.instagram.username, detail: 'Instagram account of ' + p.name });
+    });
+    return list;
+  }
+  function current() {
+    var list = accounts();
+    return list.find(function (a) { return a.channel + ':' + a.id === accountKey; }) || list[0] || null;
+  }
   function render() {
     if (!data) return;
-    if (!phoneId && data.phones[0]) phoneId = data.phones[0].phoneNumberId;
+    var account = current();
     if (!customerId && data.customers[0]) customerId = data.customers[0].waId;
     var phones = $('phones'); phones.replaceChildren();
-    if (!data.phones.length) phones.append(el('li', { class: 'small' }, 'No numbers yet. Connect WhatsApp in the app.'));
-    data.phones.forEach(function (p) {
-      var b = el('button', { type: 'button', 'aria-pressed': String(p.phoneNumberId === phoneId) });
-      b.append(el('div', {}, p.verifiedName + ' · ' + p.displayNumber));
-      b.append(el('div', { class: 'small' }, (p.registered ? 'registered' : 'not registered') + ' · ' + (p.subscribed ? 'subscribed' : 'not subscribed') + ' · ' + p.quality));
-      b.onclick = function () { phoneId = p.phoneNumberId; localStorage.setItem('sb.phone', phoneId); render(); };
+    var list = accounts();
+    if (!list.length) phones.append(el('li', { class: 'small' }, 'Nothing connected yet. Connect WhatsApp, a Facebook Page or Instagram in the app.'));
+    list.forEach(function (a) {
+      var b = el('button', { type: 'button', 'aria-pressed': String(account && a.channel === account.channel && a.id === account.id) });
+      b.append(el('div', {}, CHANNEL_NAME[a.channel] + ' · ' + a.label));
+      b.append(el('div', { class: 'small' }, a.detail));
+      b.onclick = function () { accountKey = a.channel + ':' + a.id; localStorage.setItem('sb.account', accountKey); render(); };
       var li = el('li'); li.append(b); phones.append(li);
     });
     var customers = $('customers'); customers.replaceChildren();
@@ -297,21 +320,30 @@ export function simulatorPage(): string {
       b.onclick = function () { customerId = c.waId; localStorage.setItem('sb.customer', customerId); render(); };
       var li = el('li'); li.append(b); customers.append(li);
     });
+    var channel = account ? account.channel : 'whatsapp';
+    if (kindsFor !== channel) {
+      var kind = $('kind'); kind.replaceChildren();
+      KINDS[channel].forEach(function (k) { kind.append(el('option', { value: k[0] }, k[1])); });
+      kindsFor = channel;
+    }
+    $('pageReply').hidden = channel === 'whatsapp';
+    $('qualityRow').hidden = channel !== 'whatsapp';
     var thread = $('thread'); var atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
     thread.replaceChildren();
-    var messages = data.messages.filter(function (m) { return m.phoneNumberId === phoneId && m.customer === customerId; });
+    var messages = account ? data.messages.filter(function (m) { return (m.channel || 'whatsapp') === account.channel && m.phoneNumberId === account.id && m.customer === customerId; }) : [];
     lastInbound = null;
-    if (!phoneId) thread.append(el('div', { class: 'empty' }, 'Connect a number in the app (Settings, Channels), then pick it here.'));
+    if (!account) thread.append(el('div', { class: 'empty' }, 'Connect a channel in the app (Settings, Channels), then pick it here.'));
     else if (!messages.length) thread.append(el('div', { class: 'empty' }, 'No messages yet. Send one as the customer.'));
     messages.forEach(function (m) {
       if (m.direction === 'in') lastInbound = m;
       var b = el('div', { class: 'bubble ' + m.direction, 'data-testid': 'bubble-' + m.direction });
-      if (m.type === 'image' && m.mediaId) b.append(el('img', { src: '/media/' + m.mediaId, alt: 'Image' }));
+      if ((m.type === 'image' || m.type === 'story_mention' || m.type === 'story_reply') && m.mediaId) b.append(el('img', { src: '/media/' + m.mediaId, alt: m.type === 'image' ? 'Image' : 'Story' }));
       if (m.type === 'audio' && m.mediaId) b.append(el('audio', { src: '/media/' + m.mediaId, controls: '' }));
-      if (m.type === 'document' && m.mediaId) { var a = el('a', { href: '/media/' + m.mediaId, target: '_blank' }, 'Document'); b.append(a); }
-      var label = m.text || (m.type === 'reaction' ? 'Reaction removed' : (m.type === 'text' ? '' : '[' + m.type + ']'));
+      if ((m.type === 'document' || m.type === 'file') && m.mediaId) { var a = el('a', { href: '/media/' + m.mediaId, target: '_blank' }, 'Document'); b.append(a); }
+      var label = m.text || (m.type === 'reaction' ? 'Reaction removed' : (m.type === 'text' ? '' : '[' + m.type.replace('_', ' ') + ']'));
       if (label) b.append(el('div', {}, label));
-      b.append(el('div', { class: 'meta' }, time(m.at) + (m.direction === 'out' ? ' · ' + (m.status || 'accepted') : '')));
+      var outside = m.raw && m.raw.outside ? " · from Meta's inbox" : '';
+      b.append(el('div', { class: 'meta' }, time(m.at) + (m.direction === 'out' ? ' · ' + (m.status || 'accepted') + outside : '')));
       thread.append(b);
     });
     if (atBottom) thread.scrollTop = thread.scrollHeight;
@@ -324,42 +356,54 @@ export function simulatorPage(): string {
       tr.append(el('td', { class: d.status && d.status < 300 ? 'ok' : 'bad' }, d.status ? String(d.status) : 'unreachable'));
       rows.append(tr);
     });
-    $('send').disabled = !phoneId || !customerId;
+    $('send').disabled = !account || !customerId;
+  }
+  function target(account) {
+    return account.channel === 'whatsapp' ? { phoneNumberId: account.id } : { channel: account.channel, assetId: account.id };
   }
   function refresh() { return api('state').then(function (s) { data = s; render(); }); }
   $('composer').addEventListener('submit', function (e) {
     e.preventDefault();
+    var account = current(); if (!account) return;
     var customer = data.customers.find(function (c) { return c.waId === customerId; });
-    var kind = $('kind').value, body = { phoneNumberId: phoneId, customer: customer, kind: kind, text: $('text').value };
+    var kind = $('kind').value, body = Object.assign(target(account), { customer: customer, kind: kind, text: $('text').value });
     if (kind === 'reaction') {
       // React to the business's last reply, or else to the last message in the chat.
-      var chat = data.messages.filter(function (m) { return m.phoneNumberId === phoneId && m.customer === customerId && m.type !== 'reaction'; });
-      var target = chat.filter(function (m) { return m.direction === 'out'; }).pop() || chat.pop();
-      if (!target) { alert('Send a message first: a reaction needs a message to react to.'); return; }
-      body.targetId = target.id; body.emoji = '👍';
+      var chat = data.messages.filter(function (m) { return (m.channel || 'whatsapp') === account.channel && m.phoneNumberId === account.id && m.customer === customerId && m.type !== 'reaction'; });
+      var last = chat.filter(function (m) { return m.direction === 'out'; }).pop() || chat.pop();
+      if (!last) { alert('Send a message first: a reaction needs a message to react to.'); return; }
+      body.targetId = last.id; body.emoji = account.channel === 'whatsapp' ? '👍' : '❤';
     }
     api('inbound', body).then(function () { $('text').value = ''; refresh(); });
   });
-  $('read').onclick = function () { api('read', { phoneNumberId: phoneId, customer: customerId }).then(refresh); };
+  $('read').onclick = function () {
+    var account = current(); if (!account) return;
+    api('read', Object.assign(target(account), { customer: customerId })).then(refresh);
+  };
+  $('pageReply').onclick = function () {
+    var account = current(); if (!account || account.channel === 'whatsapp') return;
+    api('page-reply', { channel: account.channel, assetId: account.id, customer: customerId, text: $('text').value }).then(function () { $('text').value = ''; refresh(); });
+  };
   $('duplicate').onclick = function () {
-    if (!lastInbound) return;
+    var account = current(); if (!lastInbound || !account) return;
     var customer = data.customers.find(function (c) { return c.waId === customerId; });
-    api('inbound', { phoneNumberId: phoneId, customer: customer, kind: lastInbound.type === 'audio' ? 'voice' : lastInbound.type, text: lastInbound.text || '', id: lastInbound.id }).then(refresh);
+    var kind = lastInbound.type === 'audio' ? 'voice' : lastInbound.type;
+    api('inbound', Object.assign(target(account), { customer: customer, kind: kind, text: lastInbound.text || '', id: lastInbound.id })).then(refresh);
   };
   $('fail').onchange = function () { api('fail-next', { code: $('fail').value ? Number($('fail').value) : null }).then(refresh); };
   document.querySelectorAll('[data-quality]').forEach(function (b) {
-    b.onclick = function () { api('quality', { phoneNumberId: phoneId, quality: b.getAttribute('data-quality') }).then(refresh); };
+    b.onclick = function () { var account = current(); if (!account || account.channel !== 'whatsapp') return; api('quality', { phoneNumberId: account.id, quality: b.getAttribute('data-quality') }).then(refresh); };
   });
   $('newCustomer').addEventListener('submit', function (e) {
     e.preventDefault();
     var number = $('ncNumber').value.replace(/\\D/g, '');
     if (!number) return;
     api('customers', { waId: number, name: $('ncName').value }).then(function (c) {
-      if (!c.waId) { alert(c.error || 'Could not add the customer.'); return; }
+      if (!c.waId) return;
       customerId = c.waId; localStorage.setItem('sb.customer', c.waId); $('ncName').value = ''; $('ncNumber').value = ''; refresh();
     });
   });
-  $('reset').onclick = function () { if (confirm('Forget every number, message and webhook?')) api('reset', {}).then(function () { phoneId = null; customerId = null; localStorage.clear(); refresh(); }); };
+  $('reset').onclick = function () { if (confirm('Forget every number, message and webhook?')) api('reset', {}).then(function () { accountKey = null; customerId = null; localStorage.clear(); refresh(); }); };
   refresh(); setInterval(refresh, 1500);
 </script>
 </body></html>`;
