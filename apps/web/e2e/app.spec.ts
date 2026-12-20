@@ -69,7 +69,8 @@ for (const colorScheme of COLOR_SCHEMES) {
     }, testInfo) => {
       test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
       await mockSignedInApi(page);
-      await page.setViewportSize({ width: 1280, height: 900 });
+      // The chips need a composer at least 36rem wide: at 1440 the thread pane is about 640 px.
+      await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto('/inbox/01900000-0000-7000-8000-00000000c000');
       const box = page.getByRole('combobox', { name: 'Reply to Meera Iyer' });
       await expect(page.getByRole('group', { name: 'Saved replies' })).toBeVisible();
