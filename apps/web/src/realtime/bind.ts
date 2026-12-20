@@ -1,4 +1,9 @@
-import type { ClientToServerEvents, RealtimeAck, ServerToClientEvents } from '@setubandh/shared';
+import type {
+  ClientToServerEvents,
+  NotificationCreatedEvent,
+  RealtimeAck,
+  ServerToClientEvents,
+} from '@setubandh/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import type { Socket } from 'socket.io-client';
 import type { PresenceStore } from './presence';
@@ -23,6 +28,12 @@ export const inboxKeys = {
   channels: (workspaceId: string) => [workspaceId, 'channels'] as const,
 };
 
+/** The bell and the switches (M1-29). Not under `conversations`: inbox events leave them alone. */
+export const notificationKeys = {
+  list: (workspaceId: string) => [workspaceId, 'notifications'] as const,
+  preferences: (workspaceId: string) => [workspaceId, 'notification-preferences'] as const,
+};
+
 interface BindOptions {
   queryClient: QueryClient;
   /** The active workspace at the moment an event arrives. */
@@ -33,6 +44,8 @@ interface BindOptions {
   retryDelayMs?: number;
   /** Who else is in the open thread (M1-23). */
   presence?: PresenceStore;
+  /** A notification for me arrived (M1-29): the provider plays the sound when it is on. */
+  onNotification?: (event: NotificationCreatedEvent) => void;
 }
 
 /**
@@ -148,6 +161,13 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
   };
   socket.on('presence.viewers', onViewers);
   socket.on('presence.typing', onTyping);
+  // A notification for me (M1-29): the bell refetches, the provider may play the sound.
+  const onNotification: ServerToClientEvents['notification.created'] = (event) => {
+    if (event.workspaceId !== workspace()) return;
+    void queryClient.invalidateQueries({ queryKey: notificationKeys.list(event.workspaceId) });
+    options.onNotification?.(event);
+  };
+  socket.on('notification.created', onNotification);
 
   return {
     join,
@@ -181,6 +201,7 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
       socket.off('channel.health', onChannelHealth);
       socket.off('presence.viewers', onViewers);
       socket.off('presence.typing', onTyping);
+      socket.off('notification.created', onNotification);
     },
   };
 }

@@ -1,8 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { use, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { NotificationPreferencesResponse } from '@setubandh/shared';
 import { refreshSession, session } from '../api/client';
+import { notificationSound } from '../notifications/sound';
 import { useWorkspace } from '../workspace/WorkspaceProvider';
-import { bindRealtime } from './bind';
+import { bindRealtime, notificationKeys } from './bind';
 import { RealtimeConnectContext } from './connect';
 import { PresenceStore } from './presence';
 import { RealtimeRoomsContext, type RealtimeRooms } from './presenceContext';
@@ -34,6 +36,15 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       workspace: () => session.workspace(),
       refresh: () => refreshSession().then((s) => s !== null),
       presence,
+      // The sound plays with the in-app notification when its switch is on (M1-29). The
+      // switches are loaded by the bell; until then nothing plays.
+      onNotification: (event) => {
+        const prefs = queryClient.getQueryData<NotificationPreferencesResponse>(
+          notificationKeys.preferences(event.workspaceId),
+        );
+        const row = prefs?.preferences.find((p) => p.event === event.type);
+        if (row?.channels.sound === true && row.channels.inApp === true) notificationSound.play();
+      },
     });
     return () => {
       binding.current?.unbind();

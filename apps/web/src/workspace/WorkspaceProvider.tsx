@@ -47,7 +47,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     queryKey: WORKSPACES_KEY,
     queryFn: () => api<WorkspaceListResponse>('/v1/workspaces', { workspace: false }),
   });
-  const [chosenId, setChosenId] = useState<string | null>(null);
+  // A link from a browser push names its workspace (`?workspace=`, M1-29); it wins when it is
+  // one of mine.
+  const [chosenId, setChosenId] = useState<string | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : new URLSearchParams(window.location.search).get('workspace'),
+  );
   const workspaces = useMemo(() => list.data?.workspaces ?? [], [list.data]);
   const isMine = (id: string | null | undefined) => !!id && workspaces.some((w) => w.id === id);
   const activeId = isMine(chosenId)
