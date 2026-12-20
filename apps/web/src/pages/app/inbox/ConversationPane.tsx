@@ -14,7 +14,7 @@ import { ApiError } from '../../../api/client';
 import { useConversation } from '../../../api/inbox';
 import { ContactPanel } from './contact/ContactPanel';
 import { channelHue } from './ConversationRow';
-import { Can } from '../../../workspace/WorkspaceProvider';
+import { Can, useWorkspace } from '../../../workspace/WorkspaceProvider';
 import { Composer } from './thread/Composer';
 import { OwnershipBar } from './thread/OwnershipBar';
 import { PresenceLine } from './thread/PresenceLine';
@@ -35,6 +35,7 @@ export function ConversationPane({
 }) {
   const { t } = useTranslation();
   const query = useConversation(selectedId);
+  const isSuspended = useWorkspace().current?.status === 'suspended';
   const conversation = query.data;
   const [isContactOpen, setContactOpen] = useState(false);
   const messagingWindow = useWindow(
@@ -152,7 +153,14 @@ export function ConversationPane({
           </span>
         }
       >
-        {conversation?.channel.status === 'disconnected' ? (
+        {isSuspended ? (
+          // M1-30: a suspended workspace reads and receives, but sends nothing.
+          <span role="status" className="block border-t border-border px-6 py-3">
+            <Text color="secondary" size="sm">
+              {t('inbox.composer.workspaceSuspended')}
+            </Text>
+          </span>
+        ) : conversation?.channel.status === 'disconnected' ? (
           // M1-26: history stays readable, but nothing can be sent until the channel is back.
           <span
             role="status"

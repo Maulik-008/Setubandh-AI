@@ -285,7 +285,8 @@
       "reply": "Reply",
       "note": "Note",
       "channelDisconnected": "This channel is disconnected, so replies cannot be sent.",
-      "channelDisconnectedLink": "Reconnect it in Settings › Channels"
+      "channelDisconnectedLink": "Reconnect it in Settings › Channels",
+      "workspaceSuspended": "This workspace is suspended, so messages cannot be sent. Contact support."
     },
     "notes": {
       "label": "Note by {{name}}",

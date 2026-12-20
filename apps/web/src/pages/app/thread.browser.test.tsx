@@ -556,6 +556,36 @@ describe('the composer (M1-21)', () => {
     expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
+  it('AC (M1-30): a suspended workspace keeps the history and shows a notice instead of the composer', async () => {
+    mockThread(everyType());
+    worker.use(
+      http.get('/v1/workspace', () =>
+        HttpResponse.json({
+          id: WS_A,
+          name: 'Kesari Threads',
+          timezone: 'Asia/Kolkata',
+          country: 'IN',
+          currency: 'INR',
+          agentsSeeAllConversations: false,
+          assignOnReply: true,
+          status: 'suspended',
+          role: 'owner',
+          permissions: ['inbox.view', 'inbox.reply'],
+          availability: 'online',
+        }),
+      ),
+    );
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    await view.findByText('Here is a code: FESTIVE10');
+    expect(
+      await screen.findByText(
+        'This workspace is suspended, so messages cannot be sent. Contact support.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: /Reply to/ })).toBeNull();
+  });
+
   it('AC (M1-26): a disconnected channel keeps the history and shows a notice instead of the composer', async () => {
     mockThread(everyType());
     const disconnected = {

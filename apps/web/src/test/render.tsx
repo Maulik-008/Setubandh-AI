@@ -185,6 +185,7 @@ export function mockWorkspaces(
         currency: 'INR',
         agentsSeeAllConversations: false,
         assignOnReply: true,
+        status: 'active',
         membershipId: isA ? ME_A : ME_B,
         role,
         permissions: role === 'agent' ? AGENT_PERMISSIONS : OWNER_PERMISSIONS,

@@ -415,6 +415,7 @@ export async function mockSignedInApi(
         currency: 'INR',
         agentsSeeAllConversations: false,
         assignOnReply: true,
+        status: 'active',
         membershipId: isA ? ME_A : ME_B,
         role: isA ? 'owner' : 'agent',
         permissions: isA
