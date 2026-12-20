@@ -140,6 +140,10 @@ for (const colorScheme of COLOR_SCHEMES) {
       await expect(
         dialog.getByText('No Instagram professional account is linked to this Page'),
       ).toBeVisible();
+      // Measure contrast once the dialog has finished fading in, not mid-animation.
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map((animation) => animation.finished)),
+      );
       await expectAccessible();
     }
   });

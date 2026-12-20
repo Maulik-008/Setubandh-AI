@@ -14,9 +14,7 @@
           },
           "timestamp": 1765800000000,
           "delivery": {
-            "mids": [
-              "m_earlier-page-message"
-            ],
+            "mids": ["m_earlier-page-message"],
             "watermark": 1765800000000
           }
         }

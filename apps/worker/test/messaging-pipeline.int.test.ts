@@ -274,8 +274,8 @@ describe('Messenger and Instagram pipeline (M1-25)', () => {
          WHERE m.conversation_id = $1`,
         [conversation!.id],
       );
-      expect(attachment!.status).toBe('pending');
-      // The app's own media worker may get there first; either way the file ends up stored.
+      // The app's own media worker may already have stored it; either way the file ends up stored.
+      expect(['pending', 'ready']).toContain(attachment!.status);
       const outcome = await app.get(MediaDownloadProcessor).process({
         id: attachment!.id,
         name: MEDIA_DOWNLOAD_JOB,
