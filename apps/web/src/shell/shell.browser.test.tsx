@@ -155,6 +155,7 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
           country: 'IN',
           currency: 'INR',
           agentsSeeAllConversations: false,
+          assignOnReply: true,
           role: 'agent',
           permissions: [],
           availability: 'offline',

@@ -12,6 +12,7 @@ import {
   MapPin,
   MousePointerClick,
 } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useAttachmentUrl } from '../../../../api/inbox';
 
@@ -191,6 +192,9 @@ export function MessageContent({ message }: { message: ThreadMessage }) {
           <span className="whitespace-pre-wrap break-words">{content.text}</span>
         </span>
       );
+    case 'system':
+      // M1-23: assignment and status changes, one quiet line in the middle of the thread.
+      return <>{systemText(content, t)}</>;
     case 'unsupported':
       return (
         <span className={NOTICE}>
@@ -198,5 +202,29 @@ export function MessageContent({ message }: { message: ThreadMessage }) {
           {UNSUPPORTED_MESSAGE_TEXT}
         </span>
       );
+  }
+}
+
+type SystemContent = Extract<ThreadMessage['content'], { type: 'system' }>;
+
+/** "Asha assigned this to Ravi", "Asha took the conversation", "Reopened by a new message"... */
+export function systemText(c: SystemContent, t: TFunction): string {
+  const actor = c.actorName ?? '';
+  const assignee = c.assigneeName ?? '';
+  switch (c.event) {
+    case 'assigned':
+      return actor === assignee
+        ? t('inbox.system.took', { actor })
+        : t('inbox.system.assigned', { actor, assignee });
+    case 'unassigned':
+      return actor === assignee
+        ? t('inbox.system.released', { actor })
+        : t('inbox.system.unassigned', { actor, assignee });
+    case 'resolved':
+      return t('inbox.system.resolved', { actor });
+    case 'reopened':
+      return c.actorName
+        ? t('inbox.system.reopened', { actor })
+        : t('inbox.system.reopenedByCustomer');
   }
 }

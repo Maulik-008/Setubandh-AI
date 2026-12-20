@@ -102,6 +102,7 @@ export class WorkspacesService {
       currency: tenant.currency,
       agentsSeeAllConversations: tenant.agentsSeeAllConversations,
       assignOnReply: tenant.assignOnReply,
+      membershipId: ws.membershipId,
       role: ws.role,
       // Recomputed so a settings change shows up in the same response.
       permissions: permissionsFor(ws.role, tenant),

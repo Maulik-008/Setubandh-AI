@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../../api/client';
 import { uploadAttachment, useCreateNote, useSendMessage } from '../../../../api/inbox';
+import { useTypingSignal } from '../../../../realtime/presenceContext';
 import { useSavedReplies } from '../../../../api/savedReplies';
 import { useMembers } from '../../../../api/settings';
 import { useSession } from '../../../../auth/SessionProvider';
@@ -118,6 +119,7 @@ export function Composer({
 }) {
   const { t } = useTranslation();
   const send = useSendMessage(conversationId);
+  const signalTyping = useTypingSignal(conversationId);
   const createNote = useCreateNote(conversationId);
   const members = useMembers();
   const savedReplies = useSavedReplies();
@@ -202,6 +204,7 @@ export function Composer({
 
   // A changed draft is a different message: it gets a new key.
   const edit = (value: string) => {
+    if (value.length > 0) signalTyping(); // presence (M1-23): reply or note
     setText(value);
     key.current = null;
     setError(null);

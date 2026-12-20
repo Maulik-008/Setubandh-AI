@@ -43,6 +43,7 @@ With the sandbox running, drive it with Playwright (`playwright-cli` skill, or a
 - Send a message in the simulator. A `webhook_events` row appears with the workspace's `tenant_id`.
 - (M1-18) Send text, an image, a voice note and a document, then **Redeliver last message**. The worker stores one contact, one open conversation and one message each (the redelivery adds nothing). Each attachment turns `ready` within seconds, and `GET /v1/attachments/:id` returns a signed URL that plays or shows the file. A reaction updates the conversation preview ("Reacted 👍") without adding to the unread count.
 - (M1-22) Set a conversation's `window_expires_at` in the past: the thread shows "Window closed", the reply box gives way to the template picker, and a template with variables reaches the simulator. A customer message brings the reply box back.
+- (M1-23) Sign in as `owner@sandbox.test` and `asha.agent@sandbox.test` in two browsers and open the same conversation: each sees "… is viewing" and "… is typing…". Assign, resolve, then send a customer message from the simulator: the conversation reopens with its assignee and the thread shows each system event.
 
 The inbox screens arrive with M1-20 and M1-21. Until then, check the results in the database: `docker exec setubandh-sandbox-postgres-1 psql -U orbit_admin -d setubandh` (sandbox-only credentials).
 

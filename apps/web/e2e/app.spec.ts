@@ -128,6 +128,23 @@ for (const colorScheme of COLOR_SCHEMES) {
       await expectAccessible();
     });
 
+    test('AC: the thread header with the assign menu open is axe clean (M1-23)', async ({
+      page,
+      expectAccessible,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
+      await mockSignedInApi(page);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto('/inbox/01900000-0000-7000-8000-00000000c000');
+      const assignee = page.getByRole('button', { name: /^Assignee: / });
+      await expect(assignee).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Resolve' })).toBeVisible();
+      await assignee.click();
+      await expect(page.getByRole('menuitem', { name: /Assign to me/ })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /Ravi Kumar/ })).toBeVisible();
+      await expectAccessible();
+    });
+
     test('key screens match their baselines', async ({ page }) => {
       await mockSignedInApi(page);
       await page.goto('/');

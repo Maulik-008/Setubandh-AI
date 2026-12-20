@@ -51,6 +51,8 @@ export const workspaceResponseSchema = z
     agentsSeeAllConversations: z.boolean(),
     /** "Assign a conversation to the person who replies first" (M1-23, default on). */
     assignOnReply: z.boolean(),
+    /** My membership here: the inbox tells me apart from teammates (assignee, presence). */
+    membershipId: z.uuid(),
     role,
     permissions: z.array(z.enum(PERMISSIONS)),
     /** My availability in this workspace (shown in the profile menu). */

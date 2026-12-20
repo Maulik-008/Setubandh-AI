@@ -606,9 +606,9 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-23 Assignment, status, presence
 **Build:** assign / unassign, resolve / reopen, “assign to me when I reply”, system events, viewing / typing presence, availability (online / away).
 **Acceptance:**
-- [ ] Agents can only assign to themselves.
-- [ ] New inbound message reopens a resolved conversation.
-- [ ] Two agents in the same conversation see each other’s presence.
+- [x] Agents can only assign to themselves.
+- [x] New inbound message reopens a resolved conversation.
+- [x] Two agents in the same conversation see each other’s presence.
 
 ### Week 6: Facebook and Instagram
 

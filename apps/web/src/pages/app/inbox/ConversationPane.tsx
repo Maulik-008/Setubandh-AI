@@ -11,6 +11,8 @@ import { useConversation } from '../../../api/inbox';
 import { channelHue } from './ConversationRow';
 import { Can } from '../../../workspace/WorkspaceProvider';
 import { Composer } from './thread/Composer';
+import { OwnershipBar } from './thread/OwnershipBar';
+import { PresenceLine } from './thread/PresenceLine';
 import { Thread } from './thread/Thread';
 import { useWindow } from './thread/useWindow';
 import { WindowChip } from './thread/WindowChip';
@@ -76,7 +78,7 @@ export function ConversationPane({
       <span className="flex flex-col gap-3 border-b border-border px-6 py-4">
         {back}
         {conversation ? (
-          <span className="flex items-center gap-3">
+          <span className="flex flex-wrap items-center gap-3">
             <Avatar name={conversation.contact.name} size="md" tooltip={false} />
             <span className="flex min-w-0 flex-col gap-1">
               <Heading level={2}>{conversation.contact.name}</Heading>
@@ -93,11 +95,15 @@ export function ConversationPane({
                 ) : null}
               </span>
             </span>
+            <span className="ms-auto">
+              <OwnershipBar conversation={conversation} />
+            </span>
           </span>
         ) : (
           <Heading level={2}>{t('inbox.pane.conversation')}</Heading>
         )}
       </span>
+      <PresenceLine conversationId={selectedId} />
       <Thread
         key={selectedId}
         conversationId={selectedId}

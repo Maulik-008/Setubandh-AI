@@ -9,6 +9,7 @@ import {
   findVisibleByRole,
   mockSession,
   mockWorkspaces,
+  ME_A,
   renderApp,
   WS_A,
 } from '../../test/render';
@@ -501,6 +502,7 @@ describe('the composer (M1-21)', () => {
           country: 'IN',
           currency: 'INR',
           agentsSeeAllConversations: false,
+          assignOnReply: true,
           role: 'viewer',
           permissions: [],
           availability: 'offline',
@@ -1083,5 +1085,182 @@ describe('the 24-hour window and templates (M1-22)', () => {
     expect(await replyBox()).toBeVisible();
     expect(await screen.findByTestId('template-composer', {}, { timeout: 5000 })).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Reply to Meera Iyer' })).toBeNull();
+  });
+});
+
+describe('assignment, status and presence (M1-23)', () => {
+  const RAVI = {
+    id: id(0xb1),
+    userId: id(0xb2),
+    name: 'Ravi Kumar',
+    email: 'ravi@example.com',
+    role: 'agent',
+    joinedAt: '2026-11-10T09:00:00.000Z',
+    availability: 'away',
+  };
+  const ME_MEMBER = {
+    id: ME_A,
+    userId: id(0xb3),
+    name: 'Sana Owner',
+    email: 'sana@example.com',
+    role: 'owner',
+    joinedAt: '2026-11-01T09:00:00.000Z',
+    availability: 'online',
+  };
+  interface OwnershipLog {
+    assigns: unknown[];
+    patches: unknown[];
+  }
+  /** The thread plus members and the two ownership endpoints, answering with the change. */
+  function mockOwnership(start: Partial<ConversationListItem> = {}): OwnershipLog {
+    const log: OwnershipLog = { assigns: [], patches: [] };
+    let current: ConversationListItem = { ...CONVERSATION, ...start };
+    n = 0;
+    mockThread([
+      message({ type: 'text', text: 'Is the silk dupatta in stock?' }),
+      message(
+        { type: 'system', event: 'assigned', actorName: 'Sana Owner', assigneeName: 'Ravi Kumar' },
+        { direction: 'out', senderType: 'system' },
+      ),
+      message(
+        { type: 'system', event: 'reopened', actorName: null, assigneeName: null },
+        { direction: 'out', senderType: 'system' },
+      ),
+    ]);
+    worker.use(
+      http.get('/v1/members', () => HttpResponse.json({ members: [ME_MEMBER, RAVI] })),
+      http.get(`/v1/conversations/${CONVERSATION_ID}`, () => HttpResponse.json(current)),
+      http.post(`/v1/conversations/${CONVERSATION_ID}/assign`, async ({ request }) => {
+        const body = (await request.json()) as { membershipId: string | null };
+        log.assigns.push(body);
+        const member = [ME_MEMBER, RAVI].find((m) => m.id === body.membershipId);
+        current = {
+          ...current,
+          assignee: member ? { membershipId: member.id, name: member.name } : null,
+        };
+        return HttpResponse.json(current);
+      }),
+      http.patch(`/v1/conversations/${CONVERSATION_ID}`, async ({ request }) => {
+        const body = (await request.json()) as { status: 'open' | 'resolved' };
+        log.patches.push(body);
+        current = { ...current, status: body.status };
+        return HttpResponse.json(current);
+      }),
+    );
+    return log;
+  }
+  const assigneeButton = (name: string) => findVisibleByRole('button', `Assignee: ${name}`);
+
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+    mockSession(true);
+  });
+
+  it('AC: an owner assigns a teammate from the menu, which shows their availability', async () => {
+    mockWorkspaces();
+    const log = mockOwnership();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await userEvent.click(await assigneeButton('Unassigned'));
+    expect(await screen.findByRole('menuitem', { name: /Assign to me/ })).toBeVisible();
+    const ravi = await screen.findByRole('menuitem', { name: /Ravi Kumar/ });
+    expect(within(ravi).getAllByText('Away').length).toBeGreaterThan(0);
+    await userEvent.click(ravi);
+    await waitFor(() => expect(log.assigns).toEqual([{ membershipId: RAVI.id }]));
+    expect(await assigneeButton('Ravi Kumar')).toBeVisible();
+    await userEvent.click(await assigneeButton('Ravi Kumar'));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Unassign/ }));
+    await waitFor(() => expect(log.assigns.at(-1)).toEqual({ membershipId: null }));
+  });
+
+  it('AC: an agent can only assign to themselves', async () => {
+    mockWorkspaces({ roleInA: 'agent' });
+    const log = mockOwnership();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await userEvent.click(await assigneeButton('Unassigned'));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['Assign to me']);
+    await userEvent.click(items[0]!);
+    await waitFor(() => expect(log.assigns).toEqual([{ membershipId: ME_A }]));
+    // Now theirs: they may unassign themselves, still not pick others.
+    await userEvent.click(await assigneeButton('You'));
+    const after = await screen.findAllByRole('menuitem');
+    expect(after.map((i) => i.textContent)).toEqual(['Unassign']);
+  });
+
+  it("an agent sees a teammate's assignment as text, with no menu", async () => {
+    mockWorkspaces({ roleInA: 'agent' });
+    // Visible to an agent only with "see all"; they may still take it.
+    mockOwnership({ assignee: { membershipId: RAVI.id, name: 'Ravi Kumar' } });
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await userEvent.click(await assigneeButton('Ravi Kumar'));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['Assign to me']);
+  });
+
+  it('resolves and reopens with an outline button, and shows system events in the thread', async () => {
+    mockWorkspaces();
+    const log = mockOwnership();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    expect(await view.findByText(/Sana Owner assigned this to Ravi Kumar/)).toBeVisible();
+    expect(view.getByText(/Reopened by a new customer message/)).toBeVisible();
+    const resolve = await findVisibleByRole('button', 'Resolve');
+    expect(resolve).not.toHaveAttribute('data-variant', 'primary');
+    await userEvent.click(resolve);
+    await waitFor(() => expect(log.patches).toEqual([{ status: 'resolved' }]));
+    await userEvent.click(await findVisibleByRole('button', 'Reopen'));
+    await waitFor(() => expect(log.patches.at(-1)).toEqual({ status: 'open' }));
+  });
+
+  it('AC: shows who else is viewing and typing, never me, and joins the room while open', async () => {
+    mockWorkspaces();
+    mockOwnership();
+    const { realtime } = renderApp(`/inbox/${CONVERSATION_ID}`);
+    realtime.serverConnects();
+    await thread();
+    await waitFor(() =>
+      expect(realtime.rooms).toContainEqual({
+        event: 'conversation.open',
+        conversationId: CONVERSATION_ID,
+      }),
+    );
+    const line = await screen.findByTestId('presence-line');
+    expect(line).toHaveAttribute('aria-live', 'polite');
+    expect(line).toHaveTextContent('');
+    realtime.push('presence.viewers', {
+      workspaceId: WS_A,
+      conversationId: CONVERSATION_ID,
+      viewers: [
+        { membershipId: ME_A, name: 'Sana Owner' },
+        { membershipId: RAVI.id, name: 'Riya Shah' },
+      ],
+    });
+    await waitFor(() => expect(line).toHaveTextContent('Riya Shah is viewing'));
+    realtime.push('presence.typing', {
+      workspaceId: WS_A,
+      conversationId: CONVERSATION_ID,
+      membershipId: RAVI.id,
+      name: 'Riya Shah',
+    });
+    await waitFor(() => expect(line).toHaveTextContent('Riya Shah is typing…'));
+    expect(line).not.toHaveTextContent('viewing');
+    // Another workspace's event is ignored.
+    realtime.push('presence.viewers', {
+      workspaceId: id(0x99),
+      conversationId: CONVERSATION_ID,
+      viewers: [],
+    });
+    expect(line).toHaveTextContent('Riya Shah is typing…');
+  });
+
+  it('typing in the composer tells the room, at most every 3 seconds', async () => {
+    mockWorkspaces();
+    mockOwnership();
+    const { realtime } = renderApp(`/inbox/${CONVERSATION_ID}`);
+    realtime.serverConnects();
+    const box = await replyBox();
+    await userEvent.click(box);
+    await userEvent.keyboard('Yes it is');
+    await waitFor(() => expect(realtime.typing).toEqual([CONVERSATION_ID]));
   });
 });

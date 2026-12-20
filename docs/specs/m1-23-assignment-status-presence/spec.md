@@ -1,7 +1,7 @@
 # M1-23: Assignment, status and presence
 
 Ticket: M1-23
-Status: in progress
+Status: done
 Plan: [docs/plan/01-mvp-1-unified-inbox.md §3, §4.4 "Ownership and status", §9 week 5](../../plan/01-mvp-1-unified-inbox.md)
 Requirements:
 - FR-INBOX-19 (collision detection: "Riya is viewing / typing")
@@ -85,7 +85,7 @@ Out:
 - An agent assigning someone else answers 403 `FORBIDDEN`. A conversation that isn't visible answers 404.
 - `MessagesRepository.storeOutbound` gets `assignOnReply`. In the same transaction it sets the assignee where it is null and writes the "assigned" system event 1 ms before the reply.
 
-**Worker.** `findOrCreateConversation` reopens the latest resolved conversation (status open, `resolved_at` null). It writes a `reopened` system event 1 ms before the message. The unique "one unresolved" index guards races: on a conflict it re-reads the open one.
+**Worker.** `findOrCreateConversation` reopens the latest resolved conversation (status open, `resolved_at` null). It writes a `reopened` system event 1 ms before the message. Meta's timestamps are whole seconds, so a message received just after a resolve can carry an earlier time: a reopening message is then placed 2 ms after `resolved_at` (the event 1 ms after) so the thread reads "resolved, reopened, message". The 24-hour window and `last_inbound_at` still use Meta's time. Found in the sandbox run. The unique "one unresolved" index guards races: on a conflict it re-reads the open one.
 
 **Realtime gateway.**
 - `SocketData` gains `name` and `membershipId`.
@@ -124,3 +124,12 @@ Also:
 - isolation fixtures for `PATCH /v1/conversations/:id` and `POST /v1/conversations/:id/assign`;
 - an e2e axe check of the header with the assign menu open, in both modes;
 - a sandbox run with two signed-in members.
+
+## Test evidence (2026-12-20)
+
+- Unit: `pnpm test` green (web realtime 14, incl. the presence store and room tracking); `pnpm lint`, `pnpm typecheck`, `pnpm ui:audit` (0 errors).
+- Integration: API 202/202 (17 in `ownership.int.test.ts`, 3 new in `messages.int.test.ts`, 4 new realtime presence tests, 2 isolation fixtures), worker 35/35 (reopen keeps the assignee, a reaction does not reopen, a reopening message with an earlier Meta time still reads after the resolve), db 32/32.
+- Browser: 106/106 (6 new in `thread.browser.test.tsx`).
+- e2e: `app.spec.ts` 14/14 in chromium-desktop, including the header with the assign menu open, axe clean in light and dark.
+- Sandbox (`pnpm sandbox`, owner and agent signed in in two browsers): each sees "… is viewing"; the agent's typing shows to the owner and fades after the TTL; the owner assigns the agent from the menu, both threads show the system event live and one `assigned` notification is stored; the agent resolves; a new customer message reopens the same conversation with its assignee and the thread reads "assigned, resolved, reopened, message"; the presence line clears when the owner leaves. Screenshots looked at in light, dark and at 375 px.
+- Availability in the menu is the member's stored availability (M1-13 sets it); it is not derived from sockets.

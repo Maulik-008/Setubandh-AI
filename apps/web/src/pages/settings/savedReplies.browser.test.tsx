@@ -237,6 +237,7 @@ describe('Settings › Saved replies (M1-21)', () => {
           country: 'IN',
           currency: 'INR',
           agentsSeeAllConversations: false,
+          assignOnReply: true,
           role: 'viewer',
           permissions: [],
           availability: 'offline',

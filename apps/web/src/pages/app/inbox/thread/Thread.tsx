@@ -68,6 +68,7 @@ export function Thread({ conversationId, contactName }: Props) {
   }, [messages, notesQuery.data, query.hasNextPage]);
   const scrollRef = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
+  const lastTop = useRef(0);
   const lastId = useRef<string | undefined>(undefined);
   const restore = useRef<number | null>(null);
 
@@ -151,8 +152,12 @@ export function Thread({ conversationId, contactName }: Props) {
       ref={scrollRef}
       aria-label={t('inbox.thread.label')}
       onScroll={(event) => {
+        // Only scrolling up leaves the end. Content that grows, or a pane that shrinks, after we
+        // scrolled to the end keeps us there (their scroll events can arrive late).
         const el = event.currentTarget;
-        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END) atEnd.current = true;
+        else if (el.scrollTop < lastTop.current) atEnd.current = false;
+        lastTop.current = el.scrollTop;
       }}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
     >

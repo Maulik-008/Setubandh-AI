@@ -271,6 +271,36 @@
       "emptyTitle": "No approved templates",
       "emptyDescription": "Create a template in WhatsApp Manager. Once Meta approves it, it appears here.",
       "chooseFirst": "Choose a template first."
+    },
+    "ownership": {
+      "button": "Assignee: {{name}}",
+      "you": "You",
+      "nobody": "Unassigned",
+      "assignMe": "Assign to me",
+      "assignTo": "Assign to",
+      "unassign": "Unassign",
+      "assignedToYou": "Assigned to you.",
+      "assignedTo": "Assigned to {{name}}.",
+      "unassigned": "Unassigned.",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "resolved": "Conversation resolved.",
+      "reopened": "Conversation reopened."
+    },
+    "presence": {
+      "viewing_one": "{{names}} is viewing",
+      "viewing_other": "{{names}} are viewing",
+      "typing_one": "{{names}} is typing…",
+      "typing_other": "{{names}} are typing…"
+    },
+    "system": {
+      "assigned": "{{actor}} assigned this to {{assignee}}",
+      "took": "{{actor}} took the conversation",
+      "unassigned": "{{actor}} unassigned {{assignee}}",
+      "released": "{{actor}} unassigned themselves",
+      "resolved": "{{actor}} resolved the conversation",
+      "reopened": "{{actor}} reopened the conversation",
+      "reopenedByCustomer": "Reopened by a new customer message"
     }
   },
   "notFound": {
@@ -345,6 +375,8 @@
       "searchTimezone": "Search time zones",
       "agentsSeeAll": "Agents can see all conversations",
       "agentsSeeAllHelp": "Off: Agents see conversations assigned to them and the unassigned queue.",
+      "assignOnReply": "Assign a conversation to the person who replies first",
+      "assignOnReplyHelp": "When an unassigned conversation gets its first reply, it is assigned to whoever sent it.",
       "region": "Country {{country}} · Currency {{currency}}. Contact support to change these during the beta."
     },
     "members": {

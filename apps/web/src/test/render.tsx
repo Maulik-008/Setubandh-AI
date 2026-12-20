@@ -90,6 +90,9 @@ export async function findFormError(text: string | RegExp): Promise<HTMLElement>
 
 export const WS_A = '01900000-0000-7000-8000-0000000000a1';
 export const WS_B = '01900000-0000-7000-8000-0000000000b2';
+/** My membership in each workspace. */
+export const ME_A = '01900000-0000-7000-8000-00000000e0a1';
+export const ME_B = '01900000-0000-7000-8000-00000000e0b2';
 
 export const OWNER_PERMISSIONS = [
   'inbox.view_all',
@@ -155,6 +158,8 @@ export function mockWorkspaces(
         country: 'IN',
         currency: 'INR',
         agentsSeeAllConversations: false,
+        assignOnReply: true,
+        membershipId: isA ? ME_A : ME_B,
         role,
         permissions: role === 'agent' ? AGENT_PERMISSIONS : OWNER_PERMISSIONS,
         availability: 'offline',

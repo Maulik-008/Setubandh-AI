@@ -29,7 +29,10 @@ const timeZoneOptions = (saved: string) =>
 const formSchema = updateWorkspaceRequestSchema.required();
 type FormValues = z.infer<typeof formSchema>;
 
-/** Workspace profile (plan §4.1): name, time zone, and "Agents can see all conversations". */
+/**
+ * Workspace profile (plan §4.1): name, time zone, "Agents can see all conversations" and
+ * "Assign a conversation to the person who replies first" (M1-23).
+ */
 export function WorkspaceSettingsPage() {
   const { t } = useTranslation();
   usePageTitle(t('settings.tabs.workspace'));
@@ -72,6 +75,7 @@ function WorkspaceForm({ workspace }: { workspace: WorkspaceResponse }) {
       name: workspace.name,
       timezone: workspace.timezone,
       agentsSeeAllConversations: workspace.agentsSeeAllConversations,
+      assignOnReply: workspace.assignOnReply,
     },
   });
 
@@ -83,6 +87,7 @@ function WorkspaceForm({ workspace }: { workspace: WorkspaceResponse }) {
         name: saved.name,
         timezone: saved.timezone,
         agentsSeeAllConversations: saved.agentsSeeAllConversations,
+        assignOnReply: saved.assignOnReply,
       });
       showToast({ body: t('settings.saved') });
     } catch (e) {
@@ -133,6 +138,19 @@ function WorkspaceForm({ workspace }: { workspace: WorkspaceResponse }) {
               <Switch
                 label={t('settings.workspace.agentsSeeAll')}
                 description={t('settings.workspace.agentsSeeAllHelp')}
+                value={field.value}
+                onChange={(checked) => field.onChange(checked)}
+                isDisabled={!canEdit}
+              />
+            )}
+          />
+          <Controller
+            control={form.control}
+            name="assignOnReply"
+            render={({ field }) => (
+              <Switch
+                label={t('settings.workspace.assignOnReply')}
+                description={t('settings.workspace.assignOnReplyHelp')}
                 value={field.value}
                 onChange={(checked) => field.onChange(checked)}
                 isDisabled={!canEdit}

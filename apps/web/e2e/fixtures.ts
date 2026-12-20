@@ -5,6 +5,9 @@ export const COLOR_SCHEMES = ['light', 'dark'] as const;
 
 export const WS_A = '01900000-0000-7000-8000-0000000000a1';
 export const WS_B = '01900000-0000-7000-8000-0000000000b2';
+/** My membership: the first member in the members list. */
+export const ME_A = '01900000-0000-7000-8000-0000000000c1';
+export const ME_B = '01900000-0000-7000-8000-00000000e0b2';
 export const ME = {
   id: '01900000-0000-7000-8000-000000000001',
   email: 'asha@example.com',
@@ -259,6 +262,7 @@ export async function mockSignedInApi(
             email: ME.email,
             role: 'owner',
             joinedAt: '2026-11-02T09:00:00.000Z',
+            availability: 'online',
           },
           {
             id: '01900000-0000-7000-8000-0000000000c2',
@@ -267,6 +271,7 @@ export async function mockSignedInApi(
             email: 'ravi@example.com',
             role: 'admin',
             joinedAt: '2026-11-10T09:00:00.000Z',
+            availability: 'online',
           },
           {
             id: '01900000-0000-7000-8000-0000000000c3',
@@ -275,6 +280,7 @@ export async function mockSignedInApi(
             email: 'neha@example.com',
             role: 'agent',
             joinedAt: '2026-11-18T09:00:00.000Z',
+            availability: 'online',
           },
         ],
       }),
@@ -306,6 +312,8 @@ export async function mockSignedInApi(
         country: 'IN',
         currency: 'INR',
         agentsSeeAllConversations: false,
+        assignOnReply: true,
+        membershipId: isA ? ME_A : ME_B,
         role: isA ? 'owner' : 'agent',
         permissions: isA
           ? OWNER_PERMISSIONS

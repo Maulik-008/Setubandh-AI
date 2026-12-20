@@ -305,3 +305,37 @@ export function useCreateNote(conversationId: string) {
     },
   });
 }
+
+/**
+ * Assign / unassign and resolve / reopen (M1-23). The answer is the updated header; the list,
+ * the counts and the thread (its new system event) refetch.
+ */
+export function useOwnership(conversationId: string) {
+  const { active } = useWorkspace();
+  const queryClient = useQueryClient();
+  const workspaceId = active?.id ?? '';
+  const onSuccess = (item: ConversationListItem) => {
+    queryClient.setQueryData(
+      [...inboxKeys.conversations(workspaceId), 'one', conversationId],
+      item,
+    );
+    void queryClient.invalidateQueries({ queryKey: inboxKeys.conversations(workspaceId) });
+  };
+  const assign = useMutation({
+    mutationFn: (membershipId: string | null) =>
+      api<ConversationListItem>(`/v1/conversations/${conversationId}/assign`, {
+        method: 'POST',
+        body: { membershipId },
+      }),
+    onSuccess,
+  });
+  const setStatus = useMutation({
+    mutationFn: (status: 'open' | 'resolved') =>
+      api<ConversationListItem>(`/v1/conversations/${conversationId}`, {
+        method: 'PATCH',
+        body: { status },
+      }),
+    onSuccess,
+  });
+  return { assign, setStatus };
+}
