@@ -16,6 +16,22 @@ export interface SandboxPhone {
   subscribed: boolean;
 }
 
+/** A Facebook Page the sandbox person manages (M1-24), with its Instagram account if linked. */
+export interface SandboxPage {
+  pageId: string;
+  name: string;
+  /** The linked Instagram professional account; null stands for a personal or unlinked one. */
+  instagram: { accountId: string; username: string } | null;
+  /** The webhook fields the app subscribed the Page to; empty until it does. */
+  subscribedFields: string[];
+}
+
+/** What a sandbox access token stands for. */
+export type SandboxToken =
+  | { kind: 'business'; wabaId: string }
+  | { kind: 'user'; longLived: boolean }
+  | { kind: 'page'; pageId: string };
+
 export interface SandboxTemplate {
   id: string;
   name: string;
@@ -70,10 +86,14 @@ export interface SandboxDelivery {
 
 export interface SandboxData {
   phones: SandboxPhone[];
-  /** Embedded Signup authorization codes → the assets the person picked in the popup. */
-  codes: Record<string, { wabaId: string; phoneNumberId: string }>;
-  /** Business integration system user tokens → their WABA. */
-  tokens: Record<string, { wabaId: string }>;
+  pages: SandboxPage[];
+  /**
+   * Authorization codes: Embedded Signup codes name the assets picked in the popup; Facebook
+   * Login codes (M1-24) stand for the person, who manages every sandbox Page.
+   */
+  codes: Record<string, { wabaId: string; phoneNumberId: string } | { facebook: true }>;
+  /** Access tokens → what they stand for (older state files hold `{ wabaId }`). */
+  tokens: Record<string, SandboxToken | { wabaId: string }>;
   templates: SandboxTemplate[];
   customers: SandboxCustomer[];
   messages: SandboxMessage[];
@@ -117,9 +137,23 @@ export function defaultTemplates(): SandboxTemplate[] {
   ];
 }
 
+/** Two Pages: one with a linked Instagram professional account, one without (M1-24). */
+export function defaultPages(): SandboxPage[] {
+  return [
+    {
+      pageId: metaId(),
+      name: 'Sandbox Boutique',
+      instagram: { accountId: metaId(), username: 'sandbox.boutique' },
+      subscribedFields: [],
+    },
+    { pageId: metaId(), name: 'Sandbox Café', instagram: null, subscribedFields: [] },
+  ];
+}
+
 export function emptyData(): SandboxData {
   return {
     phones: [],
+    pages: defaultPages(),
     codes: {},
     tokens: {},
     templates: defaultTemplates(),
@@ -178,6 +212,10 @@ export class SandboxState {
     this.data = emptyData();
     this.memoryMedia.clear();
     this.save();
+  }
+
+  page(pageId: string): SandboxPage | undefined {
+    return this.data.pages.find((p) => p.pageId === pageId);
   }
 
   phone(phoneNumberId: string): SandboxPhone | undefined {

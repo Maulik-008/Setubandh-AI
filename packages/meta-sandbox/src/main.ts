@@ -21,6 +21,7 @@ const sandbox = await startMetaSandbox({
   hooksUrl: required('HOOKS_URL'),
   stateDir: resolve(process.env.SANDBOX_STATE_DIR ?? '.sandbox/meta'),
   publicUrl: process.env.SANDBOX_META_URL,
+  facebookConfigId: process.env.META_FBL_CONFIG_ID,
 });
 
 process.stdout.write(`Meta sandbox: simulator ${sandbox.url}/  ·  Graph ${sandbox.url}/v24.0/\n`);

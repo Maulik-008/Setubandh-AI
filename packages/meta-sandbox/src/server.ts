@@ -17,8 +17,9 @@ import {
   type SandboxPhone,
   type SandboxStatus,
   type SandboxTemplate,
+  type SandboxToken,
 } from './state';
-import { embeddedSignupPage, sdkScript, simulatorPage } from './ui';
+import { embeddedSignupPage, facebookLoginPage, sdkScript, simulatorPage } from './ui';
 
 export interface SandboxOptions {
   /** Port to listen on; 0 picks a free one (tests). */
@@ -37,6 +38,8 @@ export interface SandboxOptions {
   host?: string;
   /** Base URL browsers and the app use to reach the sandbox; defaults to http://127.0.0.1:<port>. */
   publicUrl?: string;
+  /** The app's META_FBL_CONFIG_ID: `FB.login` with it opens the Facebook Login dialog (M1-24). */
+  facebookConfigId?: string;
 }
 
 export type InboundKind =
@@ -328,7 +331,7 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
 
   // --- Graph API --------------------------------------------------------------------------
 
-  function tokenOf(req: IncomingMessage, query: URLSearchParams): { wabaId: string } {
+  function tokenOf(req: IncomingMessage, query: URLSearchParams): SandboxToken {
     const header = req.headers.authorization ?? '';
     const token = header.startsWith('Bearer ')
       ? header.slice(7)
@@ -336,7 +339,17 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
     const known = state.data.tokens[token];
     if (!known)
       throw graphError(401, 190, 'Invalid OAuth access token - Cannot parse access token');
-    return known;
+    // State files from before M1-24 hold `{ wabaId }` for business tokens.
+    return 'kind' in known ? known : { kind: 'business', wabaId: known.wabaId };
+  }
+
+  /** WhatsApp endpoints need the business token of a WABA. */
+  function businessToken(req: IncomingMessage, query: URLSearchParams): { wabaId: string } {
+    const token = tokenOf(req, query);
+    if (token.kind !== 'business') {
+      throw graphError(403, 200, 'This token cannot access WhatsApp Business Accounts.');
+    }
+    return token;
   }
 
   function ownedPhone(wabaId: string, phoneNumberId: string): SandboxPhone {
@@ -374,18 +387,64 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
       ) {
         throw graphError(400, 1, 'Error validating client secret.');
       }
+      if (query.get('grant_type') === 'fb_exchange_token') {
+        const short = state.data.tokens[query.get('fb_exchange_token') ?? ''];
+        if (!short || !('kind' in short) || short.kind !== 'user') {
+          throw graphError(400, 190, 'Invalid OAuth access token - Cannot parse access token');
+        }
+        const token = opaqueToken('SANDBOXUSERLONG');
+        state.data.tokens[token] = { kind: 'user', longLived: true };
+        state.save();
+        return { access_token: token, token_type: 'bearer', expires_in: 5_184_000 };
+      }
       const code = query.get('code') ?? '';
       const assets = state.data.codes[code];
       if (!assets) throw graphError(400, 100, 'Invalid verification code format.');
       delete state.data.codes[code];
-      const token = opaqueToken('SANDBOXTOKEN');
-      state.data.tokens[token] = { wabaId: assets.wabaId };
+      const token = opaqueToken('facebook' in assets ? 'SANDBOXUSER' : 'SANDBOXTOKEN');
+      state.data.tokens[token] =
+        'facebook' in assets
+          ? { kind: 'user', longLived: false }
+          : { kind: 'business', wabaId: assets.wabaId };
       state.save();
       return { access_token: token, token_type: 'bearer' };
     }
 
-    const { wabaId } = tokenOf(req, query);
     const [id, edge] = parts;
+    const caller = tokenOf(req, query);
+
+    // Facebook Pages (M1-24): the person's Pages with Page tokens, and Page subscriptions.
+    if (method === 'GET' && path === 'me/accounts') {
+      if (caller.kind !== 'user') throw graphError(400, 100, 'A user access token is required.');
+      const data = state.data.pages.map((page) => {
+        const token = opaqueToken('SANDBOXPAGE');
+        state.data.tokens[token] = { kind: 'page', pageId: page.pageId };
+        return {
+          id: page.pageId,
+          name: page.name,
+          access_token: token,
+          ...(page.instagram
+            ? {
+                instagram_business_account: {
+                  id: page.instagram.accountId,
+                  username: page.instagram.username,
+                },
+              }
+            : {}),
+        };
+      });
+      state.save();
+      return { data, paging: { cursors: { before: 'start', after: 'end' } } };
+    }
+    if (caller.kind === 'page' && method === 'POST' && edge === 'subscribed_apps') {
+      const page = id === caller.pageId ? state.page(id) : undefined;
+      if (!page) throw graphError(403, 200, 'This Page token cannot manage that Page.');
+      page.subscribedFields = (query.get('subscribed_fields') ?? '').split(',').filter(Boolean);
+      state.save();
+      return { success: true };
+    }
+
+    const { wabaId } = businessToken(req, query);
 
     if (method === 'POST' && edge === 'register' && id) {
       const phone = ownedPhone(wabaId, id);
@@ -664,6 +723,14 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
           send(res, 200, bytes, { 'content-type': media.mime });
           return;
         }
+        if (req.method === 'POST' && path === '/dialog/facebook-login') {
+          // The person manages every sandbox Page; the app lists them with the token.
+          const code = opaqueToken('SANDBOXCODE');
+          state.data.codes[code] = { facebook: true };
+          state.save();
+          send(res, 200, { code });
+          return;
+        }
         if (req.method === 'POST' && path === '/dialog/embedded-signup') {
           const input = JSON.parse(raw.toString('utf8') || '{}') as Record<string, unknown>;
           const name = str(input.businessName).trim() || 'Sandbox Boutique';
@@ -679,7 +746,7 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
           const html = { 'content-type': 'text/html; charset=utf-8' };
           if (path === '/health') return send(res, 200, { ok: true });
           if (path === '/sdk.js') {
-            return send(res, 200, sdkScript(publicUrl), {
+            return send(res, 200, sdkScript(publicUrl, options.facebookConfigId ?? ''), {
               'content-type': 'text/javascript; charset=utf-8',
               // The app loads the SDK with crossorigin="anonymous", as Meta's CDN allows.
               'access-control-allow-origin': '*',
@@ -687,6 +754,9 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
           }
           if (path === '/dialog/embedded-signup') {
             return send(res, 200, embeddedSignupPage(), html);
+          }
+          if (path === '/dialog/facebook-login') {
+            return send(res, 200, facebookLoginPage(state.data.pages), html);
           }
           if (path === '/') return send(res, 200, simulatorPage(), html);
         }

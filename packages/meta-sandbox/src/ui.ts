@@ -2,6 +2,10 @@
 // HTML and vanilla JS, so it needs no build step. Every page says "Sandbox" so nobody mistakes
 // it for Meta.
 
+import type { SandboxPage } from './state';
+
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 const STYLE = `
   :root { color-scheme: light; --ink: #1d1d1f; --muted: #6b6b70; --line: #e6e4df; --paper: #fbfaf7;
     --card: #ffffff; --accent: #1f6f4a; --accent-soft: #e3f2ea; --warn: #9a3b1b; --warn-soft: #fbe9e2;
@@ -18,16 +22,20 @@ const STYLE = `
   .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
 `;
 
-/** The fake Facebook JS SDK: `FB.init` and `FB.login`, opening the sandbox's signup popup. */
-export function sdkScript(sandboxUrl: string): string {
+/** The fake Facebook JS SDK: `FB.init` and `FB.login`, opening the sandbox's popups. */
+export function sdkScript(sandboxUrl: string, facebookConfigId = ''): string {
   return `/* Setubandh AI Meta sandbox: fake Facebook JS SDK (development only). */
 (function () {
   var SANDBOX = ${JSON.stringify(sandboxUrl)};
+  var FACEBOOK_CONFIG = ${JSON.stringify(facebookConfigId)};
   var appId = '';
   window.FB = {
     init: function (params) { appId = (params && params.appId) || ''; },
     login: function (callback, options) {
-      var url = SANDBOX + '/dialog/embedded-signup?app_id=' + encodeURIComponent(appId) +
+      var configId = (options && options.config_id) || '';
+      // The Pages configuration opens Facebook Login (M1-24); any other, Embedded Signup.
+      var dialog = FACEBOOK_CONFIG && configId === FACEBOOK_CONFIG ? 'facebook-login' : 'embedded-signup';
+      var url = SANDBOX + '/dialog/' + dialog + '?app_id=' + encodeURIComponent(appId) +
         '&config_id=' + encodeURIComponent((options && options.config_id) || '') +
         '&origin=' + encodeURIComponent(window.location.origin);
       var popup = window.open(url, 'sandbox_embedded_signup', 'width=520,height=680');
@@ -59,6 +67,56 @@ export function sdkScript(sandboxUrl: string): string {
   if (typeof window.fbAsyncInit === 'function') setTimeout(window.fbAsyncInit, 0);
 })();
 `;
+}
+
+/** The Facebook Login popup (M1-24): the person allows access to their Pages, or cancels. */
+export function facebookLoginPage(pages: SandboxPage[]): string {
+  const rows = pages
+    .map(
+      (p) =>
+        `<li><strong>${escapeHtml(p.name)}</strong> · ${
+          p.instagram
+            ? `Instagram @${escapeHtml(p.instagram.username)}`
+            : 'no Instagram professional account'
+        }</li>`,
+    )
+    .join('');
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sandbox: Facebook Login</title>
+<style>${STYLE}
+  main { max-width: 440px; margin: 32px auto; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  p, li { color: var(--muted); }
+</style></head>
+<body><main>
+  <span class="badge">Sandbox, not Meta</span>
+  <h1 style="margin-top:12px">Continue with Facebook</h1>
+  <p>This stands in for Facebook Login for Business. No Meta account is used. The app will be able to read and reply to messages on these sandbox Pages:</p>
+  <ul>${rows}</ul>
+  <div class="actions">
+    <button class="primary" type="button" id="allow">Allow access</button>
+    <button type="button" id="cancel">Cancel</button>
+  </div>
+  <p id="status" role="status"></p>
+</main>
+<script>
+  var params = new URLSearchParams(location.search);
+  var target = params.get('origin') || '*';
+  function end(code) {
+    if (window.opener) window.opener.postMessage({ type: 'SANDBOX_FB_LOGIN', code: code || null }, target);
+    setTimeout(function () { window.close(); }, 50);
+  }
+  document.getElementById('allow').addEventListener('click', function () {
+    document.getElementById('allow').disabled = true;
+    document.getElementById('status').textContent = 'Signing in...';
+    fetch('/dialog/facebook-login', { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (a) { end(a.code); });
+  });
+  document.getElementById('cancel').addEventListener('click', function () { end(null); });
+</script>
+</body></html>`;
 }
 
 /** The Embedded Signup popup: pick a business name and number, then finish or cancel. */

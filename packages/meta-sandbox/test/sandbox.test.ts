@@ -3,14 +3,18 @@ import type { AddressInfo } from 'node:net';
 import {
   ChannelSendError,
   exchangeCode,
+  exchangeLongLivedUserToken,
   getPhoneNumberDetails,
   GraphClient,
   isValidMetaSignature,
+  listManagedPages,
   listMessageTemplates,
   MetaApiError,
+  PAGE_SUBSCRIBED_FIELDS,
   parseWhatsAppWebhook,
   registerPhoneNumber,
   subscribeApp,
+  subscribePage,
   WhatsAppSender,
 } from '@setubandh/channels';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -56,6 +60,7 @@ beforeAll(async () => {
     appSecret: APP_SECRET,
     hooksUrl,
     stateDir: null,
+    facebookConfigId: '200000000000003',
     statusDelaysMs: { sent: 10, delivered: 30 },
   });
   graph = new GraphClient({ baseUrl: sandbox.url, version: 'v24.0' });
@@ -136,6 +141,50 @@ describe('Meta sandbox: Embedded Signup with the production onboarding code', ()
     await expect(
       getPhoneNumberDetails(graph, 'not-a-token', assets.phoneNumberId),
     ).rejects.toMatchObject({ code: 190 });
+  });
+});
+
+describe('Meta sandbox: Facebook Login for Pages and Instagram (M1-24)', () => {
+  it('runs exchange, extend, Pages and Page subscription with the production code', async () => {
+    const { code } = (await (
+      await fetch(`${sandbox.url}/dialog/facebook-login`, { method: 'POST' })
+    ).json()) as { code: string };
+    const credentials = { appId: APP_ID, appSecret: APP_SECRET };
+    const short = await exchangeCode(graph, { ...credentials, code });
+    const long = await exchangeLongLivedUserToken(graph, {
+      ...credentials,
+      token: short.accessToken,
+    });
+    const pages = await listManagedPages(graph, long.accessToken);
+    expect(pages.map((p) => [p.name, p.instagram?.username ?? null])).toEqual([
+      ['Sandbox Boutique', 'sandbox.boutique'],
+      ['Sandbox Café', null],
+    ]);
+    const boutique = pages[0]!;
+    await subscribePage(graph, boutique.accessToken!, boutique.pageId);
+    expect(sandbox.state.page(boutique.pageId)!.subscribedFields).toEqual([
+      ...PAGE_SUBSCRIBED_FIELDS,
+    ]);
+
+    // A Page token manages only its Page, and cannot reach WhatsApp; a user token cannot extend twice.
+    await expect(
+      subscribePage(graph, boutique.accessToken!, pages[1]!.pageId),
+    ).rejects.toMatchObject({ code: 200 });
+    await expect(getPhoneNumberDetails(graph, boutique.accessToken!, '123')).rejects.toMatchObject({
+      code: 200,
+    });
+    await expect(
+      exchangeLongLivedUserToken(graph, { ...credentials, token: boutique.accessToken! }),
+    ).rejects.toMatchObject({ code: 190 });
+  });
+
+  it('the fake SDK opens Facebook Login for the Pages configuration, Embedded Signup otherwise', async () => {
+    const sdk = await (await fetch(`${sandbox.url}/sdk.js`)).text();
+    expect(sdk).toContain('"200000000000003"');
+    expect(sdk).toContain("'facebook-login'");
+    const page = await (await fetch(`${sandbox.url}/dialog/facebook-login`)).text();
+    expect(page).toContain('Sandbox Boutique');
+    expect(page).toContain('no Instagram professional account');
   });
 });
 
