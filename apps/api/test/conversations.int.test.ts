@@ -223,6 +223,19 @@ describe('conversations: the inbox list (M1-20)', () => {
     expect(ids(await list(ws.owner, ws.id, '?q=98765'))).toEqual([unassignedNew]);
     // LIKE wildcards are literal.
     expect(ids(await list(ws.owner, ws.id, `?q=${encodeURIComponent('%')}`))).toEqual([]);
+    // An Instagram handle, with or without the @ (M1-25).
+    await adminQuery(
+      t.db.adminUrl,
+      `INSERT INTO contact_identities (id, tenant_id, contact_id, channel_type, channel_id, external_id, profile)
+       SELECT gen_random_uuid(), tenant_id, contact_id, 'instagram', channel_id, '5432109876543210',
+              '{"name": "Karan", "username": "karan.styles"}'
+       FROM conversations WHERE id = $1`,
+      [unassignedOld],
+    );
+    expect(ids(await list(ws.owner, ws.id, `?q=${encodeURIComponent('@karan.sty')}`))).toEqual([
+      unassignedOld,
+    ]);
+    expect(ids(await list(ws.owner, ws.id, '?q=styles'))).toEqual([unassignedOld]);
     // Search works inside a view, and never reaches conversations the viewer may not see.
     expect(ids(await list(ws.owner, ws.id, '?view=resolved&q=sorted'))).toEqual([resolvedOne]);
     expect(ids(await list(ws.agent, ws.id, '?q=Pune'))).toEqual([]);

@@ -1,6 +1,6 @@
 import type { MessageStatus, ThreadMessage } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
-import { Bot, Check, CheckCheck, CircleAlert, Clock, Workflow } from 'lucide-react';
+import { Bot, ExternalLink, Check, CheckCheck, CircleAlert, Clock, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,10 +17,12 @@ const BUBBLE_IN = [
 const BUBBLE_AGENT = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-teal'].join(' ');
 const BUBBLE_AI = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-violet'].join(' ');
 const BUBBLE_AUTOMATION = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-blue'].join(' ');
+const BUBBLE_OUTSIDE = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-amber'].join(' ');
 const LABEL = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px]';
 const LABEL_AGENT = [LABEL, 'bg-chip-teal/15 text-chip-teal-ink'].join(' ');
 const LABEL_AI = [LABEL, 'bg-chip-violet/15 text-chip-violet-ink'].join(' ');
 const LABEL_AUTOMATION = [LABEL, 'bg-chip-blue/15 text-chip-blue-ink'].join(' ');
+const LABEL_OUTSIDE = [LABEL, 'bg-chip-amber/15 text-chip-amber-ink'].join(' ');
 const ROW_IN = 'flex flex-col items-start gap-1';
 const ROW_OUT = 'flex flex-col items-end gap-1';
 const META = 'flex items-center gap-1.5 font-mono text-[11px] text-secondary tabular-nums';
@@ -102,6 +104,12 @@ export function MessageItem({ message, contactName, failedAction }: Props) {
         <LineIcon icon={Workflow} />
         {t('inbox.thread.automation')}
       </span>
+    ) : message.senderType === 'outside' ? (
+      // M1-25: typed in Meta Business Suite or the Instagram app, not here.
+      <span className={LABEL_OUTSIDE}>
+        <LineIcon icon={ExternalLink} />
+        {t('inbox.thread.outside', { name: t('brand.name') })}
+      </span>
     ) : (
       <span className={LABEL_AGENT}>{message.sender?.name ?? t('inbox.thread.team')}</span>
     );
@@ -110,7 +118,9 @@ export function MessageItem({ message, contactName, failedAction }: Props) {
       ? BUBBLE_AI
       : message.senderType === 'automation'
         ? BUBBLE_AUTOMATION
-        : BUBBLE_AGENT;
+        : message.senderType === 'outside'
+          ? BUBBLE_OUTSIDE
+          : BUBBLE_AGENT;
 
   return (
     <span className={ROW_OUT}>

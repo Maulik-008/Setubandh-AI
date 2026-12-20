@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   AppError,
+  normalisedContentSchema,
   z,
   type ConversationCountsResponse,
   type ConversationListItem,
@@ -15,6 +16,15 @@ import { MembershipService } from '../tenancy';
 import { ConversationsRepository, type InboxViewer } from './conversations.repository';
 
 type ListRow = Awaited<ReturnType<ConversationsRepository['list']>>[number];
+
+/**
+ * Stored content with the schema's defaults applied: rows stored before M1-25 have an
+ * `unsupported` content without its channel (they are WhatsApp).
+ */
+function withDefaults(content: ThreadMessage['content']): ThreadMessage['content'] {
+  const parsed = normalisedContentSchema.safeParse(content);
+  return parsed.success ? parsed.data : content;
+}
 
 /** A removed member keeps their conversations and messages until reassigned (M1-23). */
 const FORMER_MEMBER = 'Former member';
@@ -148,7 +158,7 @@ export class ConversationsService {
               name: names.get(r.senderMembershipId) ?? FORMER_MEMBER,
             }
           : null,
-        content: r.content,
+        content: withDefaults(r.content),
         status: r.status,
         error:
           r.status === 'failed'

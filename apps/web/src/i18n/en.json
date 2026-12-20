@@ -204,7 +204,13 @@
       "tapped": "Tapped a quick reply",
       "retry": "Retry",
       "retryFailed": "Could not send again: {{reason}}",
-      "template": "Template · {{name}}"
+      "template": "Template · {{name}}",
+      "outside": "Sent outside {{name}}",
+      "storyReply": "Replied to your story",
+      "storyMention": "Mentioned you in their story",
+      "viewStory": "View story",
+      "sharedPost": "Shared a post",
+      "openPost": "Open post"
     },
     "composer": {
       "label": "Reply to {{name}}",

@@ -65,7 +65,7 @@ function inView(view: ConversationView, viewer: InboxViewer): SQL | undefined {
 }
 
 /**
- * Search (FR-INBOX-05): contact name (trigram index), phone digits, or a word in any message of
+ * Search (FR-INBOX-05): contact name (trigram index), phone digits, Instagram handle, or a word in any message of
  * the conversation (full-text index on `app_message_search_vector`, migration 0018).
  */
 function matches(q: string): SQL {
@@ -78,6 +78,13 @@ function matches(q: string): SQL {
         AND app_message_search_vector(m.content) @@ websearch_to_tsquery('simple', ${q}))`,
   ];
   if (digits.length >= 3) terms.push(sql`${contacts.phoneE164} LIKE ${`%${digits}%`}`);
+  // An Instagram handle, with or without the @ (M1-25).
+  const handle = q.replace(/^@/, '');
+  if (handle.length >= 2) {
+    terms.push(sql`EXISTS (SELECT 1 FROM contact_identities ci
+      WHERE ci.tenant_id = ${conversations.tenantId} AND ci.contact_id = ${conversations.contactId}
+        AND ci.profile->>'username' ILIKE ${`%${likeEscape(handle)}%`})`);
+  }
   return or(...terms)!;
 }
 

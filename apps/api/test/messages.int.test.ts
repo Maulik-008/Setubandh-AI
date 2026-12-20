@@ -280,6 +280,24 @@ describe('messages: replying (M1-21)', () => {
     expect((await send(conversationId, { fileId: audio })).statusCode).toBe(201);
   });
 
+  it('refuses a document reply on Instagram, and sends an image there (M1-25)', async () => {
+    const instagram = await seedChannel(t.db.adminUrl, ws.id, 'Insta replies');
+    await q(`UPDATE channels SET type = 'instagram' WHERE id = $1`, [instagram]);
+    const { conversationId } = await seedConversation(t.db.adminUrl, ws.id, {
+      channelId: instagram,
+    });
+    const pdf = await upload('invoice.pdf', 'application/pdf', Buffer.from('%PDF-1.7'));
+    await complete(pdf);
+    const refused = await send(conversationId, { fileId: pdf });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error.details.fields.fileId).toBe(
+      'Instagram does not accept files. Send an image, a video or an audio file.',
+    );
+    const png = await upload('kurta.png', 'image/png', Buffer.from('png-bytes'));
+    await complete(png);
+    expect((await send(conversationId, { fileId: png })).statusCode).toBe(201);
+  });
+
   it('answers 409 when the channel is disconnected', async () => {
     const other = await seedChannel(t.db.adminUrl, ws.id, 'Old number');
     const { conversationId } = await seedConversation(t.db.adminUrl, ws.id, { channelId: other });

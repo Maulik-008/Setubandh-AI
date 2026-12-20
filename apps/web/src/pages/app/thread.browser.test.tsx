@@ -226,6 +226,45 @@ describe('the thread (M1-21)', () => {
     expect(list.at(-1)).toHaveTextContent('FESTIVE10');
   });
 
+  it('AC (M1-25): Instagram and Messenger types render, and an echo is labelled sent outside', async () => {
+    n = 0;
+    mockThread([
+      message({
+        type: 'story_reply',
+        text: 'Is this in red?',
+        storyUrl: 'https://cdn.test/story/1',
+        storyId: '1792',
+      }),
+      message({ type: 'story_mention', storyUrl: 'https://cdn.test/story/2' }),
+      message({ type: 'shared_post', url: 'https://cdn.test/reel/3', title: 'New arrivals' }),
+      message({ type: 'unsupported', originalType: 'location', channel: 'messenger' }),
+      message(
+        { type: 'text', text: 'Yes, in 2 days' },
+        { direction: 'out', senderType: 'outside', status: 'sent' },
+      ),
+    ]);
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const region = await thread();
+    const view = within(region);
+    await view.findByText('Is this in red?');
+    expect(view.getByText('Replied to your story')).toBeVisible();
+    const stories = view.getAllByRole('link', { name: /View story/ });
+    expect(stories.map((a) => a.getAttribute('href'))).toEqual([
+      'https://cdn.test/story/1',
+      'https://cdn.test/story/2',
+    ]);
+    expect(view.getByText('Mentioned you in their story')).toBeVisible();
+    expect(view.getByText('New arrivals')).toBeVisible();
+    expect(view.getByRole('link', { name: /Open post/ })).toHaveAttribute(
+      'href',
+      'https://cdn.test/reel/3',
+    );
+    expect(view.getByText('Message type not supported, open Messenger')).toBeVisible();
+    // The echo: never shown as a teammate's reply.
+    expect(view.getByText('Sent outside Setubandh AI')).toBeVisible();
+    expect(view.queryByText('Team')).toBeNull();
+  });
+
   it('shows delivery ticks as text too, and a failed send with its reason', async () => {
     mockThread(everyType());
     renderApp(`/inbox/${CONVERSATION_ID}`);

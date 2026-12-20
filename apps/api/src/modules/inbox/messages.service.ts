@@ -79,6 +79,16 @@ export class MessagesService {
     } else if (input.fileId) {
       const ready = await this.files.readyFile(viewer.tenantId, viewer.userId, input.fileId);
       const kind = mediaKindFor(ready.mime);
+      if (kind === 'document' && conversation.channelType === 'instagram') {
+        // Instagram DMs take images, videos and audio only (M1-25).
+        throw new AppError('VALIDATION_FAILED', {
+          details: {
+            fields: {
+              fileId: 'Instagram does not accept files. Send an image, a video or an audio file.',
+            },
+          },
+        });
+      }
       if (kind === 'audio' && input.text) {
         throw new AppError('VALIDATION_FAILED', {
           details: {

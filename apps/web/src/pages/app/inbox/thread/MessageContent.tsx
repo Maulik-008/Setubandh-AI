@@ -1,8 +1,9 @@
 import { Link } from '@astryxdesign/core/Link';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
-import { UNSUPPORTED_MESSAGE_TEXT, type ThreadMessage } from '@setubandh/shared';
+import { unsupportedMessageText, type ThreadMessage } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
 import {
+  AtSign,
   CircleAlert,
   Contact,
   FileText,
@@ -11,6 +12,8 @@ import {
   ListChecks,
   MapPin,
   MousePointerClick,
+  Reply,
+  Share2,
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -195,11 +198,57 @@ export function MessageContent({ message }: { message: ThreadMessage }) {
     case 'system':
       // M1-23: assignment and status changes, one quiet line in the middle of the thread.
       return <>{systemText(content, t)}</>;
+    case 'story_reply':
+      // M1-25: the story the customer answered, while Meta's link still works.
+      return (
+        <span className="flex flex-col gap-1">
+          <span className="flex items-center gap-1.5 font-mono text-xs text-secondary">
+            <LineIcon icon={Reply} />
+            {t('inbox.thread.storyReply')}
+          </span>
+          {content.storyUrl ? (
+            <Link href={content.storyUrl} target="_blank" type="supporting">
+              {t('inbox.thread.viewStory')}
+            </Link>
+          ) : null}
+          {content.text ? (
+            <span className="whitespace-pre-wrap break-words">{content.text}</span>
+          ) : null}
+        </span>
+      );
+    case 'story_mention':
+      return (
+        <span className={CARD}>
+          <LineIcon icon={AtSign} />
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium">{t('inbox.thread.storyMention')}</span>
+            {content.storyUrl ? (
+              <Link href={content.storyUrl} target="_blank" type="supporting">
+                {t('inbox.thread.viewStory')}
+              </Link>
+            ) : null}
+          </span>
+        </span>
+      );
+    case 'shared_post':
+      return (
+        <span className={CARD}>
+          <LineIcon icon={Share2} />
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium">{content.title ?? t('inbox.thread.sharedPost')}</span>
+            {content.url ? (
+              <Link href={content.url} target="_blank" type="supporting">
+                {t('inbox.thread.openPost')}
+              </Link>
+            ) : null}
+          </span>
+        </span>
+      );
     case 'unsupported':
       return (
         <span className={NOTICE}>
           <LineIcon icon={CircleAlert} />
-          {UNSUPPORTED_MESSAGE_TEXT}
+          {unsupportedMessageText(content.channel)}
         </span>
       );
   }

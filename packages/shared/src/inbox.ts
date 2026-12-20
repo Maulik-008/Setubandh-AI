@@ -15,16 +15,16 @@ import { z } from './zod';
 
 export const MESSAGE_PREVIEW_MAX = 120;
 
-/** Shown for message types the inbox cannot display (requirements Appendix A). */
-export const UNSUPPORTED_MESSAGE_TEXT = 'Message type not supported, open WhatsApp';
-
 const CHANNEL_APP = {
   whatsapp: 'WhatsApp',
   messenger: 'Messenger',
   instagram: 'Instagram',
 } as const;
 
-/** "Message type not supported, open Messenger": names the app where the message can be seen. */
+/**
+ * Shown for message types the inbox cannot display (requirements Appendix A), e.g. "Message type
+ * not supported, open Messenger": names the app where the message can be seen.
+ */
 export const unsupportedMessageText = (channel: keyof typeof CHANNEL_APP): string =>
   `Message type not supported, open ${CHANNEL_APP[channel]}`;
 
