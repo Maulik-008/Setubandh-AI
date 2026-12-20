@@ -1,5 +1,6 @@
-import { Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Post, Req } from '@nestjs/common';
 import {
+  channelParamsSchema,
   embeddedSignupRequestSchema,
   facebookConnectRequestSchema,
   facebookPagesRequestSchema,
@@ -8,20 +9,22 @@ import {
   type FacebookConnectResponse,
   type FacebookPagesRequest,
   type FacebookPagesResponse,
+  type ChannelHealthResponse,
   type ChannelListResponse,
+  type ChannelParams,
   type ChannelResponse,
   type EmbeddedSignupRequest,
   type WhatsappConfigResponse,
 } from '@setubandh/shared';
 import type { FastifyRequest } from 'fastify';
 import { RequirePermission } from '../../core/access';
-import { ZodBody } from '../../core/validation';
+import { ZodBody, ZodParams } from '../../core/validation';
 import { CurrentUser, RequireVerifiedEmail, type AuthUser } from '../auth';
 import { CurrentWorkspace, type WorkspaceContext } from '../tenancy';
 import { ChannelsService } from './channels.service';
 import { FacebookConnectService } from './facebook-connect.service';
 
-/** Channels of the current workspace (M1-16, M1-24). Disconnect and health come with M1-26. */
+/** Channels of the current workspace (M1-16, M1-24); health and Disconnect (M1-26). */
 @Controller('channels')
 export class ChannelsController {
   constructor(
@@ -92,5 +95,29 @@ export class ChannelsController {
     @Req() request: FastifyRequest,
   ): Promise<FacebookConnectResponse> {
     return { channels: await this.facebook.connect(ws.tenantId, user.id, body, request.ip) };
+  }
+
+  /** Any member, like the list: the health fields of one channel (FR-CH-04). */
+  @Get(':id/health')
+  @RequirePermission()
+  health(
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @ZodParams(channelParamsSchema) params: ChannelParams,
+  ): Promise<ChannelHealthResponse> {
+    return this.channels.health(ws.tenantId, user.id, params.id);
+  }
+
+  /** Disconnect (FR-CH-05): routes go, Meta is unsubscribed, history stays read-only. */
+  @Delete(':id')
+  @HttpCode(200)
+  @RequirePermission('channels.manage')
+  disconnect(
+    @CurrentWorkspace() ws: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @ZodParams(channelParamsSchema) params: ChannelParams,
+    @Req() request: FastifyRequest,
+  ): Promise<ChannelResponse> {
+    return this.channels.disconnect(ws.tenantId, user.id, params.id, request.ip);
   }
 }

@@ -25,6 +25,7 @@ interface Tenant {
   conversationId: string; // its conversation (M1-20)
   messageId: string; // that inbound message (M1-21)
   savedReplyId: string; // a shared saved reply (M1-21)
+  channelId: string; // the channel of that conversation (M1-26)
 }
 
 /**
@@ -72,6 +73,8 @@ const CROSS_TENANT_FIXTURES: Record<string, Fixture> = {
     body: { body: 'Changed by B' },
   }),
   'DELETE /v1/canned-responses/:id': (a) => ({ params: { id: a.savedReplyId } }),
+  'GET /v1/channels/:id/health': (a) => ({ params: { id: a.channelId } }),
+  'DELETE /v1/channels/:id': (a) => ({ params: { id: a.channelId } }),
   'POST /v1/conversations/:id/messages/:messageId/retry': (a) => ({
     params: { id: a.conversationId, messageId: a.messageId },
   }),
@@ -158,7 +161,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
         sizeBytes: 10,
       })
     ).json<{ fileId: string }>().fileId;
-    const { attachmentId, conversationId, messageId } = await seedAttachment(
+    const { attachmentId, conversationId, messageId, channelId } = await seedAttachment(
       t.db.adminUrl,
       workspaceId,
     );
@@ -170,6 +173,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       })
     ).json<{ id: string }>().id;
     return {
+      channelId,
       savedReplyId,
       owner,
       workspaceId,
@@ -230,6 +234,10 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       invitations: { id: string }[];
     }>().invitations;
     expect(invites.map((i) => i.id)).toContain(a.invitationId);
+    const channels = (await call('GET', '/v1/channels', a.owner, a.workspaceId)).json<{
+      channels: { id: string; status: string }[];
+    }>().channels;
+    expect(channels.find((c) => c.id === a.channelId)?.status).toBe('connected');
   });
 
   it("never returns A's identifiers from any readable endpoint called in B", async () => {
@@ -242,6 +250,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       a.conversationId,
       a.messageId,
       a.savedReplyId,
+      a.channelId,
       a.owner.userId,
       a.owner.email,
     ];

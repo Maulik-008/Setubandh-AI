@@ -14,7 +14,12 @@ import {
   type TenantTx,
   type WhatsappChannelMeta,
 } from '@setubandh/db';
-import { AppError, type ChannelRouteType, type ChannelType } from '@setubandh/shared';
+import {
+  AppError,
+  type ChannelRouteType,
+  type ChannelStatus,
+  type ChannelType,
+} from '@setubandh/shared';
 import type { MessageTemplate } from '@setubandh/channels';
 import { DATABASE } from '../../core/database';
 
@@ -43,6 +48,19 @@ const ROUTE_TYPE: Record<NewMetaChannel['type'], ChannelRouteType> = {
   messenger: 'fb_page',
   instagram: 'ig_account',
 };
+
+/** A channel of this workspace that Reconnect can bring back (M1-26). */
+export interface RevivableChannel {
+  id: string;
+  status: Exclude<ChannelStatus, 'connected'>;
+}
+
+/** What Disconnect stops at Meta afterwards, when no other live channel here still needs it. */
+export interface UnsubscribeTarget {
+  kind: 'waba' | 'page';
+  id: string;
+  credentialsEnc: string;
+}
 
 /**
  * Channels and templates are tenant data (RLS through withTenant). `channel_routes` is platform
@@ -107,19 +125,36 @@ export class ChannelsRepository {
     userId: string,
     input: NewMetaChannel[],
     limits: Readonly<Record<ChannelType, number>>,
+    revive: NewMetaChannel[] = [],
   ): Promise<ChannelRow[]> {
     try {
       return await this.db.withTenant(tenantId, userId, async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`channels:${tenantId}`}))`);
         const counts = await this.countsByType(tx, tenantId);
+        const wasDisconnected = await this.lockRevivable(tx, revive);
         for (const type of ['messenger', 'instagram'] as const) {
-          const adding = input.filter((c) => c.type === type).length;
+          const adding =
+            input.filter((c) => c.type === type).length +
+            revive.filter((c) => c.type === type && wasDisconnected.has(c.id)).length;
           if (adding > 0 && counts[type] + adding > limits[type]) {
             throw new AppError('PLAN_LIMIT_REACHED', {
               message: metaLimitMessage(type, limits[type]),
             });
           }
         }
+        const revived = await this.reviveRows(tx, revive);
+        await this.restoreRoutes(
+          tx,
+          tenantId,
+          revive
+            .filter((c) => wasDisconnected.has(c.id))
+            .map((c) => ({
+              externalType: ROUTE_TYPE[c.type],
+              externalId: c.externalId,
+              channelId: c.id,
+            })),
+        );
+        if (input.length === 0) return revived;
         const rows = await tx
           .insert(channels)
           .values(
@@ -143,7 +178,7 @@ export class ChannelsRepository {
             channelId: c.id,
           })),
         );
-        return input.map((c) => rows.find((r) => r.id === c.id)!);
+        return [...revived, ...input.map((c) => rows.find((r) => r.id === c.id)!)];
       });
     } catch (error) {
       if (isUniqueViolation(error, 'channel_routes_external_unique')) {
@@ -151,6 +186,111 @@ export class ChannelsRepository {
       }
       throw error;
     }
+  }
+
+  /** One channel of this workspace, or null (another workspace's id reads as missing). */
+  async get(tenantId: string, userId: string, id: string): Promise<ChannelRow | null> {
+    const [row] = await this.db.withTenant(tenantId, userId, (tx) =>
+      tx.select().from(channels).where(eq(channels.id, id)).limit(1),
+    );
+    return row ?? null;
+  }
+
+  /**
+   * Channels of this type here that need attention or were disconnected, by asset id: connecting
+   * the asset again revives that channel (M1-26), so its conversations stay attached.
+   */
+  async revivable(
+    tenantId: string,
+    userId: string,
+    type: ChannelType,
+    externalIds: string[],
+  ): Promise<Map<string, RevivableChannel>> {
+    const found = new Map<string, RevivableChannel>();
+    if (externalIds.length === 0) return found;
+    const rows = await this.db.withTenant(tenantId, userId, (tx) =>
+      tx
+        .select({ id: channels.id, status: channels.status, externalId: channels.externalId })
+        .from(channels)
+        .where(
+          and(
+            eq(channels.type, type),
+            inArray(channels.externalId, externalIds),
+            inArray(channels.status, ['needs_attention', 'disconnected']),
+          ),
+        )
+        // The most recent one wins if an asset was connected more than once before M1-26.
+        .orderBy(asc(channels.createdAt)),
+    );
+    for (const r of rows) {
+      found.set(r.externalId, { id: r.id, status: r.status as RevivableChannel['status'] });
+    }
+    return found;
+  }
+
+  /**
+   * Disconnect (M1-26; FR-CH-05): the channel becomes `disconnected` and its routes go, so
+   * inbound events stop and the asset can be connected again. Returns what to unsubscribe at
+   * Meta: the WABA or Page, only when no other live channel here still uses it. Null when the
+   * channel is not here.
+   */
+  async disconnect(
+    tenantId: string,
+    userId: string,
+    id: string,
+  ): Promise<{
+    channel: ChannelRow;
+    changed: boolean;
+    unsubscribe: UnsubscribeTarget | null;
+  } | null> {
+    return this.db.withTenant(tenantId, userId, async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(channels)
+        .where(eq(channels.id, id))
+        .limit(1)
+        .for('update');
+      if (!current) return null;
+      if (current.status === 'disconnected') {
+        return { channel: current, changed: false, unsubscribe: null };
+      }
+      const [channel] = await tx
+        .update(channels)
+        .set({ status: 'disconnected', statusReason: null, updatedAt: new Date() })
+        .where(eq(channels.id, id))
+        .returning();
+      await tx.delete(channelRoutes).where(eq(channelRoutes.channelId, id));
+
+      const meta = current.externalMeta as { wabaId?: string; pageId?: string };
+      const target: UnsubscribeTarget | null =
+        current.type === 'whatsapp'
+          ? meta.wabaId
+            ? { kind: 'waba', id: meta.wabaId, credentialsEnc: current.credentialsEnc }
+            : null
+          : meta.pageId
+            ? { kind: 'page', id: meta.pageId, credentialsEnc: current.credentialsEnc }
+            : null;
+      if (!target) return { channel: channel!, changed: true, unsubscribe: null };
+      const key = target.kind === 'waba' ? 'wabaId' : 'pageId';
+      const types: ChannelType[] =
+        target.kind === 'waba' ? ['whatsapp'] : ['messenger', 'instagram'];
+      const [others] = await tx
+        .select({ n: count() })
+        .from(channels)
+        .where(
+          and(
+            inArray(channels.type, types),
+            sql`${channels.status} <> 'disconnected'`,
+            sql`${channels.id} <> ${id}`,
+            sql`${channels.externalMeta}->>${key} = ${target.id}`,
+          ),
+        );
+      return {
+        channel: channel!,
+        changed: true,
+        unsubscribe: (others?.n ?? 0) === 0 ? target : null,
+      };
+    });
   }
 
   /** True when any workspace already routes one of these assets. */
@@ -242,6 +382,133 @@ export class ChannelsRepository {
     }
   }
 
+  /**
+   * Reconnect WhatsApp (M1-26): the same channel row gets the new token, details and templates,
+   * its routes back if it was disconnected, and `connected`. A revived disconnected channel counts
+   * towards the limit again.
+   */
+  async reviveWhatsapp(
+    tenantId: string,
+    userId: string,
+    input: NewWhatsappChannel,
+    limit: number,
+  ): Promise<ChannelRow> {
+    try {
+      return await this.db.withTenant(tenantId, userId, async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`channels:${tenantId}`}))`);
+        const wasDisconnected = await this.lockRevivable(tx, [input]);
+        if (
+          wasDisconnected.has(input.id) &&
+          (await this.countActive(tx, tenantId, 'whatsapp')) >= limit
+        ) {
+          throw new AppError('PLAN_LIMIT_REACHED', { message: whatsappLimitMessage(limit) });
+        }
+        const [channel] = await this.reviveRows(tx, [
+          {
+            id: input.id,
+            name: input.name,
+            meta: input.meta,
+            credentialsEnc: input.credentialsEnc,
+          },
+        ]);
+        if (wasDisconnected.has(input.id)) {
+          await this.restoreRoutes(tx, tenantId, [
+            {
+              externalType: 'wa_phone_number',
+              externalId: input.phoneNumberId,
+              channelId: input.id,
+            },
+            {
+              externalType: 'wa_business_account',
+              externalId: input.meta.wabaId,
+              channelId: input.id,
+            },
+          ]);
+        }
+        for (const t of input.templates) {
+          const values = {
+            category: t.category,
+            status: t.status,
+            components: t.components,
+            quality: t.quality,
+            rejectedReason: t.rejectedReason,
+            externalId: t.externalId,
+          };
+          await tx
+            .insert(waTemplates)
+            .values({
+              tenantId,
+              channelId: input.id,
+              name: t.name,
+              language: t.language,
+              ...values,
+            })
+            .onConflictDoUpdate({
+              target: [waTemplates.channelId, waTemplates.name, waTemplates.language],
+              set: { ...values, updatedAt: new Date() },
+            });
+        }
+        return channel!;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error, 'channel_routes_external_unique')) {
+        throw new AppError('CONFLICT', { message: NUMBER_TAKEN_MESSAGE });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Locks the channels to revive and returns the ids that were disconnected. A channel that is
+   * connected again by now (a double click, another tab) is refused with CONFLICT.
+   */
+  private async lockRevivable(tx: TenantTx, revive: { id: string }[]): Promise<Set<string>> {
+    if (revive.length === 0) return new Set();
+    const ids = revive.map((c) => c.id);
+    const rows = await tx
+      .select({ id: channels.id, status: channels.status })
+      .from(channels)
+      .where(inArray(channels.id, ids))
+      .for('update');
+    if (rows.length !== ids.length || rows.some((r) => r.status === 'connected')) {
+      throw new AppError('CONFLICT', { message: ALREADY_RECONNECTED_MESSAGE });
+    }
+    return new Set(rows.filter((r) => r.status === 'disconnected').map((r) => r.id));
+  }
+
+  private async reviveRows(
+    tx: TenantTx,
+    revive: { id: string; name: string; meta: ChannelMeta; credentialsEnc: string }[],
+  ): Promise<ChannelRow[]> {
+    const rows: ChannelRow[] = [];
+    for (const c of revive) {
+      const [row] = await tx
+        .update(channels)
+        .set({
+          status: 'connected',
+          statusReason: null,
+          name: c.name,
+          externalMeta: c.meta,
+          credentialsEnc: c.credentialsEnc,
+          updatedAt: new Date(),
+        })
+        .where(eq(channels.id, c.id))
+        .returning();
+      rows.push(row!);
+    }
+    return rows;
+  }
+
+  /** Routes of revived disconnected channels; one taken meanwhile is a unique violation. */
+  private async restoreRoutes(
+    tx: TenantTx,
+    tenantId: string,
+    routes: { externalType: ChannelRouteType; externalId: string; channelId: string }[],
+  ): Promise<void> {
+    if (routes.length === 0) return;
+    await tx.insert(channelRoutes).values(routes.map((r) => ({ ...r, tenantId })));
+  }
+
   private async countActive(tx: TenantTx, tenantId: string, type: ChannelType): Promise<number> {
     return (await this.countsByType(tx, tenantId))[type];
   }
@@ -260,6 +527,9 @@ export class ChannelsRepository {
 }
 
 export const NUMBER_TAKEN_MESSAGE = 'This number is already connected to a workspace.';
+
+export const ALREADY_RECONNECTED_MESSAGE =
+  'This channel is already connected again. Refresh the page to see it.';
 
 export const ASSET_TAKEN_MESSAGE =
   'One of these Pages or Instagram accounts is already connected to a workspace.';

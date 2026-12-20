@@ -91,19 +91,13 @@ export class FacebookConnectService {
     // A Page without a token cannot be messaged by us; it is not offered.
     const pages = managed.flatMap((p) => (p.accessToken ? [{ ...p, token: p.accessToken }] : []));
 
-    const [pageOwners, igOwners] = await Promise.all([
-      this.repo.routeOwners(
-        tenantId,
-        userId,
-        'fb_page',
-        pages.map((p) => p.pageId),
-      ),
-      this.repo.routeOwners(
-        tenantId,
-        userId,
-        'ig_account',
-        pages.flatMap((p) => (p.instagram ? [p.instagram.accountId] : [])),
-      ),
+    const pageIds = pages.map((p) => p.pageId);
+    const igIds = pages.flatMap((p) => (p.instagram ? [p.instagram.accountId] : []));
+    const [pageOwners, igOwners, pageRevivable, igRevivable] = await Promise.all([
+      this.repo.routeOwners(tenantId, userId, 'fb_page', pageIds),
+      this.repo.routeOwners(tenantId, userId, 'ig_account', igIds),
+      this.repo.revivable(tenantId, userId, 'messenger', pageIds),
+      this.repo.revivable(tenantId, userId, 'instagram', igIds),
     ]);
 
     const sessionId = randomBytes(16).toString('base64url');
@@ -130,12 +124,15 @@ export class FacebookConnectService {
       pages: pages.map((p) => ({
         pageId: p.pageId,
         name: p.name,
-        state: stateOf(pageOwners.get(p.pageId)),
+        state: stateOf(pageOwners.get(p.pageId), pageRevivable.has(p.pageId)),
         instagram: p.instagram
           ? {
               accountId: p.instagram.accountId,
               username: p.instagram.username,
-              state: stateOf(igOwners.get(p.instagram.accountId)),
+              state: stateOf(
+                igOwners.get(p.instagram.accountId),
+                igRevivable.has(p.instagram.accountId),
+              ),
             }
           : null,
       })),
@@ -159,12 +156,21 @@ export class FacebookConnectService {
       });
     }
 
-    // Cheap checks first, so a refused connect makes no Meta call at all.
+    // Reconnect (M1-26): assets whose channel here needs attention or was disconnected are
+    // revived in place, so their conversations stay attached.
+    const [pageRevivable, igRevivable] = await Promise.all([
+      this.repo.revivable(tenantId, userId, 'messenger', pageIds),
+      this.repo.revivable(tenantId, userId, 'instagram', igIds),
+    ]);
+
+    // Cheap checks first, so a refused connect makes no Meta call at all. A channel that needs
+    // attention already counts towards the limit; a disconnected one counts again when revived.
     const counts = await this.repo.activeCounts(tenantId, userId);
-    for (const [type, adding] of [
-      ['messenger', pageIds.length],
-      ['instagram', igIds.length],
+    for (const [type, ids, revivable] of [
+      ['messenger', pageIds, pageRevivable],
+      ['instagram', igIds, igRevivable],
     ] as const) {
+      const adding = ids.filter((id) => revivable.get(id)?.status !== 'needs_attention').length;
       if (adding > 0 && counts[type] + adding > BETA_CHANNEL_LIMITS[type]) {
         throw new AppError('PLAN_LIMIT_REACHED', {
           message: metaLimitMessage(type, BETA_CHANNEL_LIMITS[type]),
@@ -175,10 +181,14 @@ export class FacebookConnectService {
       this.repo.routeOwners(tenantId, userId, 'fb_page', pageIds),
       this.repo.routeOwners(tenantId, userId, 'ig_account', igIds),
     ]);
-    if (pageOwners.size > 0) {
+    // Taken: routed by another workspace, or live here (a channel that needs attention still
+    // routes its asset, and may be reconnected).
+    const taken = (owners: Map<string, 'here' | 'elsewhere'>, revivable: Map<string, unknown>) =>
+      [...owners].some(([id, owner]) => owner === 'elsewhere' || !revivable.has(id));
+    if (taken(pageOwners, pageRevivable)) {
       throw new AppError('CONFLICT', { message: 'This Page is already connected to a workspace.' });
     }
-    if (igOwners.size > 0) {
+    if (taken(igOwners, igRevivable)) {
       throw new AppError('CONFLICT', {
         message: 'This Instagram account is already connected to a workspace.',
       });
@@ -191,9 +201,9 @@ export class FacebookConnectService {
       await this.step('subscribe', () => subscribePage(this.graph, token, pageId));
     }
 
-    const newChannels: NewMetaChannel[] = [
+    const all: NewMetaChannel[] = [
       ...pages.map((p) => ({
-        id: uuidv7(),
+        id: pageRevivable.get(p!.pageId)?.id ?? uuidv7(),
         type: 'messenger' as const,
         name: p!.name,
         externalId: p!.pageId,
@@ -201,7 +211,7 @@ export class FacebookConnectService {
         credentialsEnc: sealPageCredentials(this.box, { pageAccessToken: p!.token }),
       })),
       ...igPages.map((p) => ({
-        id: uuidv7(),
+        id: igRevivable.get(p!.instagram!.accountId)?.id ?? uuidv7(),
         type: 'instagram' as const,
         name: p!.instagram!.username ? `@${p!.instagram!.username}` : p!.name,
         externalId: p!.instagram!.accountId,
@@ -209,11 +219,15 @@ export class FacebookConnectService {
         credentialsEnc: sealPageCredentials(this.box, { pageAccessToken: p!.token }),
       })),
     ];
+    const isRevived = (c: NewMetaChannel) =>
+      (c.type === 'messenger' ? pageRevivable : igRevivable).get(c.externalId)?.id === c.id;
+    const revived = new Set(all.filter(isRevived).map((c) => c.id));
     const rows = await this.repo.createMetaChannels(
       tenantId,
       userId,
-      newChannels,
+      all.filter((c) => !revived.has(c.id)),
       BETA_CHANNEL_LIMITS,
+      all.filter((c) => revived.has(c.id)),
     );
     await this.valkey.del(sessionKey(input.sessionId));
 
@@ -221,7 +235,7 @@ export class FacebookConnectService {
       await this.audit.record({
         tenantId,
         actor: { type: 'user', id: userId },
-        action: 'channel.connected',
+        action: revived.has(row.id) ? 'channel.reconnected' : 'channel.connected',
         target: { type: 'channel', id: row.id },
         metadata: { type: row.type, externalId: row.externalId },
         ip,
@@ -270,8 +284,9 @@ export class FacebookConnectService {
   }
 }
 
-function stateOf(owner: 'here' | 'elsewhere' | undefined): MetaAssetState {
-  if (owner === 'here') return 'connected_here';
+function stateOf(owner: 'here' | 'elsewhere' | undefined, revivable: boolean): MetaAssetState {
   if (owner === 'elsewhere') return 'connected_elsewhere';
+  if (revivable) return 'reconnect';
+  if (owner === 'here') return 'connected_here';
   return 'available';
 }

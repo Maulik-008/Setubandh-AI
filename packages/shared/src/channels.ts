@@ -106,6 +106,23 @@ export type ChannelResponse = z.infer<typeof channelResponseSchema>;
 export const channelListResponseSchema = z.object({ channels: z.array(channelResponseSchema) });
 export type ChannelListResponse = z.infer<typeof channelListResponseSchema>;
 
+/** `/v1/channels/:id/…` path parameters (M1-26). */
+export const channelParamsSchema = z.object({ id: z.uuid() }).strict();
+export type ChannelParams = z.infer<typeof channelParamsSchema>;
+
+/** `GET /v1/channels/:id/health` (M1-26; FR-CH-04): the health fields of one channel. */
+export const channelHealthResponseSchema = channelResponseSchema.pick({
+  id: true,
+  status: true,
+  statusReason: true,
+  lastWebhookAt: true,
+  tokenExpiresAt: true,
+  checkedAt: true,
+  quality: true,
+  tier: true,
+});
+export type ChannelHealthResponse = z.infer<typeof channelHealthResponseSchema>;
+
 // Facebook Pages and Instagram (M1-24). The Page token stays on the server: the picker gets ids,
 // names and states only.
 

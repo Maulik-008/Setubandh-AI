@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createSecretBox } from '../src/core/crypto';
 import { LOG_DESTINATION } from '../src/core/logging';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
+import { seedConversation } from './support/inbox';
 
 // M1-16 connect WhatsApp, on real Postgres (RLS) against a fake Graph API server.
 const PASSWORD = 'correct horse battery staple';
@@ -36,17 +37,19 @@ describe('connect WhatsApp through Embedded Signup (requirements §10.2, FR-CH-0
 
   const ip = () => `10.90.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
   const call = (
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     url: string,
     actor: Actor | null,
     payload?: object,
     ws?: string,
+    extra: Record<string, string> = {},
   ) =>
     t.app.inject({
       method,
       url,
       payload,
       headers: {
+        ...extra,
         'x-forwarded-for': ip(),
         ...(actor
           ? { authorization: `Bearer ${actor.token}`, 'x-workspace-id': ws ?? actor.workspaceId }
@@ -374,6 +377,193 @@ describe('connect WhatsApp through Embedded Signup (requirements §10.2, FR-CH-0
       graph.reset();
       metaWorks();
       expect((await connect(o, ids)).statusCode).toBe(201);
+    });
+  });
+
+  describe('M1-26: health, Disconnect and Reconnect', () => {
+    const q = <T extends Record<string, unknown>>(text: string, params: unknown[] = []) =>
+      adminQuery<T>(t.db.adminUrl, text, params);
+    const audits = (channelId: string) =>
+      q<{ action: string; metadata: Record<string, unknown> }>(
+        `SELECT action, metadata FROM audit_logs WHERE target_id = $1 ORDER BY created_at`,
+        [channelId],
+      );
+    const connected = async (name: string) => {
+      metaWorks();
+      const o = await owner(name);
+      const ids = nextIds();
+      const res = await connect(o, ids);
+      expect(res.statusCode, res.body).toBe(201);
+      graph.reset();
+      return { o, ids, channelId: res.json<{ id: string }>().id };
+    };
+    const unsubscribeCalls = () =>
+      graph.calls.filter((c) => c.method === 'DELETE' && c.path.endsWith('/subscribed_apps'));
+
+    it('AC: the list and GET /:id/health return the reason, last message, expiry and check time', async () => {
+      const { o, channelId } = await connected('Health Shop');
+      await q(
+        `UPDATE channels SET status = 'needs_attention', status_reason = 'token_invalid',
+           last_webhook_at = '2026-12-20T09:00:00Z', token_expires_at = '2027-02-18T00:00:00Z',
+           token_checked_at = '2026-12-20T03:17:00Z' WHERE id = $1`,
+        [channelId],
+      );
+      const expected = {
+        id: channelId,
+        status: 'needs_attention',
+        statusReason: 'token_invalid',
+        lastWebhookAt: '2026-12-20T09:00:00.000Z',
+        tokenExpiresAt: '2027-02-18T00:00:00.000Z',
+        checkedAt: '2026-12-20T03:17:00.000Z',
+        quality: 'GREEN',
+        tier: 'TIER_1K',
+      };
+      const health = await call('GET', `/v1/channels/${channelId}/health`, o);
+      expect(health.statusCode, health.body).toBe(200);
+      expect(health.json()).toEqual(expected);
+      const list = await call('GET', '/v1/channels', o);
+      expect(list.json<{ channels: object[] }>().channels[0]).toMatchObject(expected);
+      // Any member may read health, like the list.
+      const agent = await member(o, 'agent');
+      expect((await call('GET', `/v1/channels/${channelId}/health`, agent)).statusCode).toBe(200);
+      expect((await call('GET', `/v1/channels/${randomUUID()}/health`, o)).statusCode).toBe(404);
+    });
+
+    it('AC: Disconnect removes the routes, unsubscribes the WABA, audits, and keeps history read-only', async () => {
+      const { o, ids, channelId } = await connected('Disconnect Shop');
+      const { conversationId } = await seedConversation(t.db.adminUrl, o.workspaceId, {
+        channelId,
+      });
+      graph.on('DELETE', /^\d+\/subscribed_apps$/, { body: { success: true } });
+
+      // An Agent may not disconnect.
+      const agent = await member(o, 'agent');
+      const refused = await call('DELETE', `/v1/channels/${channelId}`, agent);
+      expect(refused.statusCode).toBe(403);
+      expect(unsubscribeCalls()).toHaveLength(0);
+
+      const res = await call('DELETE', `/v1/channels/${channelId}`, o);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toMatchObject({
+        id: channelId,
+        status: 'disconnected',
+        statusReason: null,
+      });
+      expect((await rows(o.workspaceId)).routes).toEqual([]);
+      expect(unsubscribeCalls()).toHaveLength(1);
+      expect(unsubscribeCalls()[0]!.path).toBe(`${ids.wabaId}/subscribed_apps`);
+      expect(unsubscribeCalls()[0]!.headers.authorization).toBe(`Bearer ${BUSINESS_TOKEN}`);
+      expect(await audits(channelId)).toContainEqual(
+        expect.objectContaining({
+          action: 'channel.disconnected',
+          metadata: { type: 'whatsapp', externalId: ids.phoneNumberId, unsubscribed: 'done' },
+        }),
+      );
+
+      // History stays readable; sending is refused.
+      const thread = await call('GET', `/v1/conversations/${conversationId}/messages`, o);
+      expect(thread.statusCode).toBe(200);
+      const send = await call(
+        'POST',
+        `/v1/conversations/${conversationId}/messages`,
+        o,
+        { text: 'Are you there?' },
+        undefined,
+        { 'idempotency-key': randomUUID() },
+      );
+      expect(send.statusCode).toBe(409);
+      expect(send.json().error.code).toBe('CHANNEL_DISCONNECTED');
+
+      // Disconnecting again changes nothing and calls Meta no more.
+      expect((await call('DELETE', `/v1/channels/${channelId}`, o)).statusCode).toBe(200);
+      expect(unsubscribeCalls()).toHaveLength(1);
+      expect(
+        (await audits(channelId)).filter((a) => a.action === 'channel.disconnected'),
+      ).toHaveLength(1);
+    });
+
+    it('disconnects even when Meta refuses the unsubscribe (a revoked token)', async () => {
+      const { o, channelId } = await connected('Revoked Shop');
+      graph.on('DELETE', /^\d+\/subscribed_apps$/, {
+        status: 401,
+        body: graphError(190, 'Error validating access token'),
+      });
+      const res = await call('DELETE', `/v1/channels/${channelId}`, o);
+      expect(res.statusCode).toBe(200);
+      expect(res.json().status).toBe('disconnected');
+      expect((await audits(channelId)).at(-1)!.metadata).toMatchObject({ unsubscribed: 'failed' });
+      expect(logs.join('')).not.toContain(BUSINESS_TOKEN);
+    });
+
+    it('AC: Reconnect of a channel that needs attention keeps its id and history and stores the new token', async () => {
+      const { o, ids, channelId } = await connected('Reconnect Shop');
+      const { conversationId } = await seedConversation(t.db.adminUrl, o.workspaceId, {
+        channelId,
+      });
+      await q(
+        `UPDATE channels SET status = 'needs_attention', status_reason = 'token_invalid' WHERE id = $1`,
+        [channelId],
+      );
+      const before = (await rows(o.workspaceId)).channels[0]!.credentials_enc;
+
+      metaWorks();
+      const res = await connect(o, ids, 'second-popup-code');
+      expect(res.statusCode, res.body).toBe(201);
+      expect(res.json()).toMatchObject({ id: channelId, status: 'connected', statusReason: null });
+      const after = await rows(o.workspaceId);
+      expect(after.channels).toHaveLength(1);
+      expect(after.channels[0]!.credentials_enc).not.toBe(before);
+      expect(after.routes.map((r) => r.external_type)).toEqual([
+        'wa_business_account',
+        'wa_phone_number',
+      ]);
+      const [conversation] = await q<{ channel_id: string }>(
+        `SELECT channel_id FROM conversations WHERE id = $1`,
+        [conversationId],
+      );
+      expect(conversation!.channel_id).toBe(channelId);
+      expect((await audits(channelId)).at(-1)!.action).toBe('channel.reconnected');
+    });
+
+    it('AC: Reconnect after Disconnect restores the routes; a revival over the limit is refused', async () => {
+      const { o, ids, channelId } = await connected('Revive Shop');
+      graph.on('DELETE', /^\d+\/subscribed_apps$/, { body: { success: true } });
+      await call('DELETE', `/v1/channels/${channelId}`, o);
+
+      metaWorks();
+      const back = await connect(o, ids);
+      expect(back.statusCode, back.body).toBe(201);
+      expect(back.json()).toMatchObject({ id: channelId, status: 'connected' });
+      expect((await rows(o.workspaceId)).routes).toHaveLength(2);
+
+      // Disconnect again, connect another number (the disconnected one no longer counts), then
+      // reviving the first would make two: refused before any Meta call.
+      graph.reset();
+      graph.on('DELETE', /^\d+\/subscribed_apps$/, { body: { success: true } });
+      await call('DELETE', `/v1/channels/${channelId}`, o);
+      metaWorks();
+      expect((await connect(o)).statusCode).toBe(201);
+      graph.reset();
+      metaWorks();
+      const over = await connect(o, ids);
+      expect(over.statusCode).toBe(409);
+      expect(over.json().error.code).toBe('PLAN_LIMIT_REACHED');
+      expect(graph.calls).toEqual([]);
+    });
+
+    it('refuses to revive a number another workspace connected after the Disconnect', async () => {
+      const { o, ids, channelId } = await connected('Lost Number Shop');
+      graph.on('DELETE', /^\d+\/subscribed_apps$/, { body: { success: true } });
+      await call('DELETE', `/v1/channels/${channelId}`, o);
+      metaWorks();
+      const other = await owner('New Owner Shop');
+      expect((await connect(other, ids)).statusCode).toBe(201);
+      graph.reset();
+      metaWorks();
+      const res = await connect(o, ids);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe('CONFLICT');
+      expect(graph.calls).toEqual([]);
     });
   });
 

@@ -1,5 +1,7 @@
 import {
+  channelHealthResponseSchema,
   channelListResponseSchema,
+  channelParamsSchema,
   channelResponseSchema,
   embeddedSignupRequestSchema,
   facebookConfigResponseSchema,
@@ -65,4 +67,21 @@ registerRoute({
     'Connect the chosen Pages (Messenger) and Instagram accounts: subscribe each Page, then store (verified email, channels.manage). 422 expired session; 409 PLAN_LIMIT_REACHED or CONFLICT; 502 CHANNEL_CONNECT_FAILED',
   request: { headers: workspaceHeader, body: json(facebookConnectRequestSchema) },
   responses: { 201: { description: 'Connected', ...json(facebookConnectResponseSchema) } },
+});
+registerRoute({
+  method: 'get',
+  path: '/v1/channels/{id}/health',
+  tags: ['channels'],
+  summary: 'Health of one channel: status, reason, last message, token expiry, last check (M1-26)',
+  request: { headers: workspaceHeader, params: channelParamsSchema },
+  responses: { 200: { description: 'Health', ...json(channelHealthResponseSchema) } },
+});
+registerRoute({
+  method: 'delete',
+  path: '/v1/channels/{id}',
+  tags: ['channels'],
+  summary:
+    'Disconnect a channel: routes removed, Meta webhooks unsubscribed (best effort), history kept read-only (channels.manage, M1-26)',
+  request: { headers: workspaceHeader, params: channelParamsSchema },
+  responses: { 200: { description: 'Disconnected', ...json(channelResponseSchema) } },
 });

@@ -49,7 +49,12 @@ describe('connect Facebook Pages and Instagram (requirements §10.3, FR-CH-02, F
   });
 
   const ip = () => `10.91.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
-  const call = (method: 'GET' | 'POST', url: string, actor: Actor | null, payload?: object) =>
+  const call = (
+    method: 'GET' | 'POST' | 'DELETE',
+    url: string,
+    actor: Actor | null,
+    payload?: object,
+  ) =>
     t.app.inject({
       method,
       url,
@@ -387,6 +392,95 @@ describe('connect Facebook Pages and Instagram (requirements §10.3, FR-CH-02, F
     expect(res.statusCode).toBe(409);
     expect(res.json().error.message).toBe('This Page is already connected to a workspace.');
     expect(await channelRows(second.workspaceId)).toEqual([]);
+  });
+
+  describe('M1-26: Disconnect and Reconnect', () => {
+    const unsubscribeCalls = () =>
+      graph.calls.filter((c) => c.method === 'DELETE' && c.path.endsWith('/subscribed_apps'));
+    const connectBoth = async (name: string) => {
+      const p = page();
+      metaWorks([p]);
+      const o = await owner(name);
+      const s1 = (await listPages(o)).json<{ sessionId: string }>();
+      const res = await connect(o, {
+        sessionId: s1.sessionId,
+        pageIds: [p.id],
+        instagramAccountIds: [p.ig!.id],
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const rows = await channelRows(o.workspaceId);
+      const messenger = rows.find((r) => r.type === 'messenger')!.id;
+      const instagram = rows.find((r) => r.type === 'instagram')!.id;
+      graph.reset();
+      metaWorks([p]);
+      graph.on('DELETE', /^\d+\/subscribed_apps$/, { body: { success: true } });
+      return { o, p, messenger, instagram };
+    };
+
+    it('AC: the Page is unsubscribed only when neither its Messenger nor its Instagram channel is live', async () => {
+      const { o, p, messenger, instagram } = await connectBoth('Unsubscribe Page');
+      expect((await call('DELETE', `/v1/channels/${instagram}`, o)).statusCode).toBe(200);
+      // Messenger still uses the Page: its webhooks stay.
+      expect(unsubscribeCalls()).toHaveLength(0);
+      expect((await routeRows(o.workspaceId)).map((r) => r.external_type)).toEqual(['fb_page']);
+
+      expect((await call('DELETE', `/v1/channels/${messenger}`, o)).statusCode).toBe(200);
+      expect(unsubscribeCalls()).toHaveLength(1);
+      expect(unsubscribeCalls()[0]!.path).toBe(`${p.id}/subscribed_apps`);
+      expect(unsubscribeCalls()[0]!.headers.authorization).toBe(`Bearer ${pageToken(p.id)}`);
+      expect(await routeRows(o.workspaceId)).toEqual([]);
+    });
+
+    it('AC: the picker offers disconnected and broken channels as reconnect, and connecting keeps their ids', async () => {
+      const { o, p, messenger, instagram } = await connectBoth('Reconnect Page');
+      await call('DELETE', `/v1/channels/${instagram}`, o);
+      await adminQuery(
+        t.db.adminUrl,
+        `UPDATE channels SET status = 'needs_attention', status_reason = 'token_invalid' WHERE id = $1`,
+        [messenger],
+      );
+
+      const listed = await listPages(o);
+      expect(listed.json().pages[0]).toMatchObject({
+        pageId: p.id,
+        state: 'reconnect',
+        instagram: { accountId: p.ig!.id, state: 'reconnect' },
+      });
+      const res = await connect(o, {
+        sessionId: listed.json().sessionId,
+        pageIds: [p.id],
+        instagramAccountIds: [p.ig!.id],
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const back = res.json<{ channels: { id: string; status: string; statusReason: null }[] }>();
+      expect(back.channels.map((c) => c.id).sort()).toEqual([messenger, instagram].sort());
+      expect(back.channels.every((c) => c.status === 'connected' && c.statusReason === null)).toBe(
+        true,
+      );
+      expect(await channelRows(o.workspaceId)).toHaveLength(2);
+      expect((await routeRows(o.workspaceId)).map((r) => r.external_type)).toEqual([
+        'fb_page',
+        'ig_account',
+      ]);
+      const actions = await adminQuery<{ action: string }>(
+        t.db.adminUrl,
+        `SELECT action FROM audit_logs WHERE target_id = ANY($1) AND action = 'channel.reconnected'`,
+        [[messenger, instagram]],
+      );
+      expect(actions).toHaveLength(2);
+    });
+
+    it('a connected channel is still connected_here, and cannot be connected twice', async () => {
+      const { o, p } = await connectBoth('Still Connected Page');
+      const listed = await listPages(o);
+      expect(listed.json().pages[0]).toMatchObject({
+        state: 'connected_here',
+        instagram: { state: 'connected_here' },
+      });
+      const res = await connect(o, { sessionId: listed.json().sessionId, pageIds: [p.id] });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe('CONFLICT');
+    });
   });
 
   it('a Meta failure while subscribing stores nothing and names the step', async () => {
