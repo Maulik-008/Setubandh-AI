@@ -109,6 +109,18 @@ export const graphTemplatePageSchema = z.looseObject({
 /** `{ success: true }` answers (register, subscribed_apps, mark as read). */
 export const graphSuccessSchema = z.looseObject({ success: z.boolean() });
 
+/**
+ * `GET /debug_token` (M1-26 daily check): what Meta knows about a token. `expires_at` is a Unix
+ * time in seconds, 0 for a token that does not expire.
+ */
+export const graphDebugTokenSchema = z.looseObject({
+  data: z.looseObject({
+    is_valid: z.boolean(),
+    expires_at: z.number().optional(),
+    scopes: z.array(z.string()).optional(),
+  }),
+});
+
 /** `GET /me/accounts?fields=id,name,access_token,instagram_business_account{id,username}` (M1-24). */
 export const graphManagedPagesSchema = z.looseObject({
   data: z.array(

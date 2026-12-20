@@ -21,7 +21,7 @@ const CONVERSATION_ID = id(0xc1);
 const CONVERSATION: ConversationListItem = {
   id: CONVERSATION_ID,
   status: 'open',
-  channel: { id: id(0xe1), type: 'whatsapp', name: 'Kesari Threads' },
+  channel: { id: id(0xe1), type: 'whatsapp', name: 'Kesari Threads', status: 'connected' },
   contact: { id: id(0xd1), name: 'Meera Iyer', phone: '+919812345678' },
   assignee: null,
   lastMessagePreview: 'Thanks',

@@ -39,7 +39,7 @@ function conversation(
   return {
     id: id(0x1000 + n),
     status: 'open',
-    channel: { id: CHANNEL_ID, type: 'whatsapp', name: 'Kesari Threads' },
+    channel: { id: CHANNEL_ID, type: 'whatsapp', name: 'Kesari Threads', status: 'connected' },
     contact: {
       id: id(0x9000 + n),
       name: `Customer ${n}`,

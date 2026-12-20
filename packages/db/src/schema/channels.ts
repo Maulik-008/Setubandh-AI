@@ -8,12 +8,15 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import {
   CHANNEL_ROUTE_TYPES,
+  CHANNEL_STATUS_REASONS,
   CHANNEL_STATUSES,
   CHANNEL_TYPES,
   type ChannelRouteType,
   type ChannelStatus,
+  type ChannelStatusReason,
   type ChannelType,
   type WaQualityRating,
   type WaTemplateStatus,
@@ -63,14 +66,22 @@ export const channels = pgTable(
     externalMeta: jsonb('external_meta').$type<ChannelMeta>().notNull(),
     credentialsEnc: text('credentials_enc').notNull(),
     settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
+    /** Why the channel needs attention (M1-26); null when connected or disconnected. */
+    statusReason: text('status_reason').$type<ChannelStatusReason>(),
     lastWebhookAt: timestamp('last_webhook_at', { withTimezone: true }),
     tokenCheckedAt: timestamp('token_checked_at', { withTimezone: true }),
+    /** When Meta says the token expires (M1-26 daily check); null for tokens that do not. */
+    tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
     index('channels_tenant_type_idx').on(t.tenantId, t.type),
     check('channels_type_check', oneOf('type', CHANNEL_TYPES)),
     check('channels_status_check', oneOf('status', CHANNEL_STATUSES)),
+    check(
+      'channels_status_reason_check',
+      sql`status_reason IS NULL OR ${oneOf('status_reason', CHANNEL_STATUS_REASONS)}`,
+    ),
   ],
 );
 

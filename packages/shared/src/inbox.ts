@@ -1,4 +1,4 @@
-import { CHANNEL_TYPES } from './channels';
+import { CHANNEL_STATUSES, CHANNEL_TYPES } from './channels';
 import {
   ATTACHMENT_STATUSES,
   CONVERSATION_STATUSES,
@@ -171,7 +171,13 @@ export type ConversationCountsQuery = z.infer<typeof conversationCountsQuerySche
 export const conversationListItemSchema = z.object({
   id: z.uuid(),
   status: z.enum(CONVERSATION_STATUSES),
-  channel: z.object({ id: z.uuid(), type: z.enum(CHANNEL_TYPES), name: z.string() }),
+  channel: z.object({
+    id: z.uuid(),
+    type: z.enum(CHANNEL_TYPES),
+    name: z.string(),
+    /** M1-26: a disconnected channel's conversations are read-only. */
+    status: z.enum(CHANNEL_STATUSES),
+  }),
   contact: z.object({ id: z.uuid(), name: z.string(), phone: z.string().nullable() }),
   assignee: z.object({ membershipId: z.uuid(), name: z.string() }).nullable(),
   lastMessagePreview: z.string().nullable(),

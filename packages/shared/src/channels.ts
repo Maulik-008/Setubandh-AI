@@ -9,6 +9,17 @@ export type ChannelType = (typeof CHANNEL_TYPES)[number];
 export const CHANNEL_STATUSES = ['connected', 'needs_attention', 'disconnected'] as const;
 export type ChannelStatus = (typeof CHANNEL_STATUSES)[number];
 
+/**
+ * Why a channel needs attention (M1-26): Meta refused its token, a messaging permission was
+ * removed, or Meta restricted the account. Null when `connected` or `disconnected`.
+ */
+export const CHANNEL_STATUS_REASONS = [
+  'token_invalid',
+  'permission_missing',
+  'account_restricted',
+] as const;
+export type ChannelStatusReason = (typeof CHANNEL_STATUS_REASONS)[number];
+
 /** Beta limits per workspace (plan §4.2). Editable per tenant from Admin lite later (M1-31). */
 export const BETA_CHANNEL_LIMITS: Readonly<Record<ChannelType, number>> = {
   whatsapp: 1,
@@ -81,6 +92,14 @@ export const channelResponseSchema = z.object({
   /** The Instagram handle (M1-24); null for other channels. */
   username: z.string().nullable(),
   connectedAt: z.iso.datetime(),
+  // Health (M1-26; FR-CH-04).
+  statusReason: z.enum(CHANNEL_STATUS_REASONS).nullable(),
+  /** When the last inbound event for this channel was processed. */
+  lastWebhookAt: z.iso.datetime().nullable(),
+  /** When Meta says the token expires; null when it does not, or is not known yet. */
+  tokenExpiresAt: z.iso.datetime().nullable(),
+  /** When the daily check last ran for this channel. */
+  checkedAt: z.iso.datetime().nullable(),
 });
 export type ChannelResponse = z.infer<typeof channelResponseSchema>;
 
@@ -90,8 +109,17 @@ export type ChannelListResponse = z.infer<typeof channelListResponseSchema>;
 // Facebook Pages and Instagram (M1-24). The Page token stays on the server: the picker gets ids,
 // names and states only.
 
-/** Whether an asset can be picked: free, already in this workspace, or in another workspace. */
-export const META_ASSET_STATES = ['available', 'connected_here', 'connected_elsewhere'] as const;
+/**
+ * Whether an asset can be picked: free, already in this workspace, or in another workspace.
+ * `reconnect` (M1-26): this workspace has it as a channel that needs attention or was
+ * disconnected; picking it reconnects that channel and keeps its history.
+ */
+export const META_ASSET_STATES = [
+  'available',
+  'connected_here',
+  'connected_elsewhere',
+  'reconnect',
+] as const;
 export type MetaAssetState = (typeof META_ASSET_STATES)[number];
 
 /** `POST /v1/channels/facebook/pages`: the code Facebook Login returned. */

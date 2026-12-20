@@ -47,6 +47,10 @@ export function toChannelResponse(c: ChannelRow): ChannelResponse {
     tier: wa?.tier ?? null,
     username: ig?.username ?? null,
     connectedAt: c.createdAt.toISOString(),
+    statusReason: c.statusReason ?? null,
+    lastWebhookAt: c.lastWebhookAt?.toISOString() ?? null,
+    tokenExpiresAt: c.tokenExpiresAt?.toISOString() ?? null,
+    checkedAt: c.tokenCheckedAt?.toISOString() ?? null,
   };
 }
 

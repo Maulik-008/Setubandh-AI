@@ -1,4 +1,4 @@
-import type { EmailTemplate } from '@setubandh/shared';
+import type { EmailTemplate } from '../jobs';
 import { renderEmail, type RenderedEmail } from './layout';
 
 // Transactional email templates (M1-14). English only in MVP 1; `locale` is accepted now so the

@@ -1,3 +1,4 @@
+import { CHANNEL_STATUSES } from './channels';
 import { MESSAGE_STATUSES } from './enums';
 import { z } from './zod';
 
@@ -76,6 +77,20 @@ export const templatesSyncJobSchema = z
   .strict();
 export type TemplatesSyncJob = z.infer<typeof templatesSyncJobSchema>;
 
+/**
+ * Channel health (M1-26; requirements §10.9): `channels.health` runs once a day and queues one
+ * `channel.check` per channel that is not disconnected. The check job id is
+ * `check-{channelId}-{yyyy-mm-dd}`, so a day's check runs once even if the fan-out repeats.
+ */
+export const CHANNELS_HEALTH_JOB = 'channels.health';
+export const CHANNEL_CHECK_JOB = 'channel.check';
+/** Every day at 03:17 UTC (off the hour, outside Indian business hours). */
+export const CHANNELS_HEALTH_CRON = '17 3 * * *';
+
+export const channelsHealthJobSchema = z.object({}).strict();
+export const channelCheckJobSchema = z.object({ tenantId: z.uuid(), channelId: z.uuid() }).strict();
+export type ChannelCheckJob = z.infer<typeof channelCheckJobSchema>;
+
 /** Largest media file the worker copies (WhatsApp's own limit for documents is 100 MB). */
 export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
 
@@ -86,8 +101,11 @@ export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
  */
 export const APP_EVENTS_CHANNEL = 'app-events';
 
-/** In-app notification types: @mention in a note (M1-21), conversation assigned to me (M1-23). */
-export const NOTIFICATION_TYPES = ['mention', 'assigned'] as const;
+/**
+ * In-app notification types: @mention in a note (M1-21), conversation assigned to me (M1-23), a
+ * channel needs attention (M1-26, Owners and Admins).
+ */
+export const NOTIFICATION_TYPES = ['mention', 'assigned', 'channel_needs_attention'] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export const appEventSchema = z.discriminatedUnion('type', [
@@ -127,15 +145,25 @@ export const appEventSchema = z.discriminatedUnion('type', [
       noteId: z.uuid(),
     })
     .strict(),
-  // A member was notified, e.g. @mentioned in a note (M1-21). Goes to that member only.
+  // A member was notified, e.g. @mentioned in a note (M1-21). Goes to that member only. A channel
+  // notification (M1-26) has no conversation.
   z
     .object({
       type: z.literal('notification.created'),
       tenantId: z.uuid(),
-      conversationId: z.uuid(),
+      conversationId: z.uuid().nullable(),
       membershipId: z.uuid(),
       notificationId: z.uuid(),
       notificationType: z.enum(NOTIFICATION_TYPES),
+    })
+    .strict(),
+  // A channel's health changed (M1-26): every member's channel list refreshes.
+  z
+    .object({
+      type: z.literal('channel.health'),
+      tenantId: z.uuid(),
+      channelId: z.uuid(),
+      status: z.enum(CHANNEL_STATUSES),
     })
     .strict(),
   // A conversation changed without a new message, e.g. it was read (M1-20).

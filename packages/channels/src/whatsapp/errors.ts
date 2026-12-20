@@ -69,6 +69,19 @@ export const WHATSAPP_ERROR_TABLE: Readonly<Record<number, Row>> = {
     channelState: 'needs_attention',
     retry: 'no',
   },
+  // M1-26: a removed permission or a locked account also needs an Owner or Admin.
+  200: {
+    message:
+      'WhatsApp no longer lets this app send for the business: a permission was removed. An Owner or Admin needs to reconnect the channel.',
+    channelState: 'needs_attention',
+    retry: 'no',
+  },
+  131031: {
+    message:
+      'Meta has locked this WhatsApp Business Account. An Owner or Admin needs to check WhatsApp Manager, then reconnect.',
+    channelState: 'needs_attention',
+    retry: 'no',
+  },
 };
 
 /** No answer in time, or the network failed: always worth retrying with backoff. */

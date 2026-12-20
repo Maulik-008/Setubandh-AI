@@ -56,7 +56,7 @@ function toItem(r: ListRow, names: Map<string, string>): ConversationListItem {
   return {
     id: r.id,
     status: r.status,
-    channel: { id: r.channelId, type: r.channelType, name: r.channelName },
+    channel: { id: r.channelId, type: r.channelType, name: r.channelName, status: r.channelStatus },
     contact: { id: r.contactId, name: r.contactName, phone: r.contactPhone },
     assignee: r.assigneeMembershipId
       ? {

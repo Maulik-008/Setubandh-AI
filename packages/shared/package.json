@@ -8,6 +8,10 @@
     ".": {
       "@setubandh/source": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./email": {
+      "@setubandh/source": "./src/email/index.ts",
+      "default": "./dist/email/index.js"
     }
   },
   "scripts": {

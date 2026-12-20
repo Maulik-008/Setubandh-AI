@@ -95,8 +95,12 @@ export class GraphClient {
     return this.call('POST', path, schema, request);
   }
 
+  delete<S extends z.ZodType>(path: string, schema: S, request: GraphRequest = {}) {
+    return this.call('DELETE', path, schema, request);
+  }
+
   private async call<S extends z.ZodType>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     schema: S,
     request: GraphRequest,

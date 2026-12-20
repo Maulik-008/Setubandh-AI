@@ -169,6 +169,13 @@
       "when": 1797794508194,
       "tag": "0023_message_sender_outside",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797796710731,
+      "tag": "0024_channel_health",
+      "breakpoints": true
     }
   ]
 }

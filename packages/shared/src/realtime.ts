@@ -1,3 +1,4 @@
+import { CHANNEL_STATUSES } from './channels';
 import { MESSAGE_STATUSES } from './enums';
 import { NOTIFICATION_TYPES } from './jobs';
 import { z } from './zod';
@@ -54,8 +55,17 @@ export const notificationCreatedEventSchema = z.object({
   workspaceId: z.uuid(),
   notificationId: z.uuid(),
   type: z.enum(NOTIFICATION_TYPES),
-  conversationId: z.uuid(),
+  /** Null for a channel notification (M1-26). */
+  conversationId: z.uuid().nullable(),
 });
+
+/** A channel's health changed (M1-26); sent to every member of the workspace. */
+export const channelHealthEventSchema = z.object({
+  workspaceId: z.uuid(),
+  channelId: z.uuid(),
+  status: z.enum(CHANNEL_STATUSES),
+});
+export type ChannelHealthEvent = z.infer<typeof channelHealthEventSchema>;
 export type NotificationCreatedEvent = z.infer<typeof notificationCreatedEventSchema>;
 
 // --- Presence (M1-23; FR-INBOX-19). Ephemeral: never stored, never logged. -------------------
@@ -90,6 +100,7 @@ export interface ServerToClientEvents {
   'message.created': (event: MessageCreatedEvent) => void;
   'conversation.updated': (event: ConversationUpdatedEvent) => void;
   'message.status': (event: MessageStatusEvent) => void;
+  'channel.health': (event: ChannelHealthEvent) => void;
 }
 
 export interface ClientToServerEvents {

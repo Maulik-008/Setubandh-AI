@@ -77,3 +77,12 @@ export {
 } from './crypto/credentials';
 /** The window rule (M1-22). It lives in shared so the web app can use it too. */
 export { canSendFreeform, windowState } from '@setubandh/shared';
+export {
+  debugToken,
+  REQUIRED_SCOPE,
+  sendFailureReason,
+  tokenProblem,
+  unsubscribeApp,
+  unsubscribePage,
+  type TokenHealth,
+} from './meta/health';

@@ -101,6 +101,7 @@ const LIST_COLUMNS = {
   channelId: channels.id,
   channelType: channels.type,
   channelName: channels.name,
+  channelStatus: channels.status,
   contactId: contacts.id,
   contactName: contacts.name,
   contactPhone: contacts.phoneE164,

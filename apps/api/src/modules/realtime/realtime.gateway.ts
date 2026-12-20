@@ -284,6 +284,15 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
       });
       return;
     }
+    if (event.type === 'channel.health') {
+      // M1-26: every member sees the channel list, so the whole workspace hears it.
+      nsp.local.to(rooms.tenant(event.tenantId)).emit('channel.health', {
+        workspaceId: event.tenantId,
+        channelId: event.channelId,
+        status: event.status,
+      });
+      return;
+    }
     const conversation = await this.inbox.conversation(event.tenantId, event.conversationId);
     if (!conversation) return;
     const audience = conversationAudience(

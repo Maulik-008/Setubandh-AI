@@ -208,6 +208,11 @@ describe('connect WhatsApp through Embedded Signup (requirements §10.2, FR-CH-0
       tier: 'TIER_1K',
       username: null,
       connectedAt: expect.any(String),
+      // M1-26: health starts empty; the worker and the daily check fill it in.
+      statusReason: null,
+      lastWebhookAt: null,
+      tokenExpiresAt: null,
+      checkedAt: null,
     });
 
     // The Meta calls, in order, with the right parameters.
