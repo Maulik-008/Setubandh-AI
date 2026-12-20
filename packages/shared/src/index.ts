@@ -27,3 +27,4 @@ export * from './templates';
 export { logSafeError, type LogSafeError } from './log-safe-error';
 export * from './contacts';
 export * from './home';
+export * from './notifications';

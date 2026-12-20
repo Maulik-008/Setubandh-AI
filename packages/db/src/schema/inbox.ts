@@ -259,8 +259,8 @@ export const notes = pgTable(
 );
 
 /**
- * In-app notifications for one member (requirements §11.3). M1-21 writes `mention` rows; the
- * notification centre that lists and reads them is M1-29. `data` carries ids and short display
+ * In-app notifications for one member (requirements §11.3). M1-21 writes `mention` rows; M1-29
+ * adds the other events and the notification centre that lists and reads them. `data` carries ids and short display
  * text, never a customer's message.
  */
 export const notifications = pgTable(
@@ -274,7 +274,13 @@ export const notifications = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('notifications_tenant_member_idx').on(t.tenantId, t.membershipId, t.createdAt)],
+  (t) => [
+    index('notifications_tenant_member_idx').on(t.tenantId, t.membershipId, t.createdAt),
+    /** The bell's unread count (M1-29). */
+    index('notifications_unread_idx')
+      .on(t.tenantId, t.membershipId)
+      .where(sql`${t.readAt} IS NULL`),
+  ],
 );
 
 /**

@@ -83,6 +83,14 @@ export const memberships = pgTable(
     customRoleId: uuid('custom_role_id'),
     status: text('status').$type<MembershipStatus>().notNull().default('active'),
     availability: text('availability').$type<AvailabilityStatus>().notNull().default('offline'),
+    /**
+     * What this member changed from the notification defaults (M1-29), per event and delivery
+     * channel. Read with `parseNotificationOverrides` from `@setubandh/shared`.
+     */
+    notificationPreferences: jsonb('notification_preferences')
+      .$type<Record<string, Record<string, boolean>>>()
+      .notNull()
+      .default({}),
     ...timestamps,
   },
   (t) => [
@@ -128,5 +136,32 @@ export const invitations = pgTable(
       .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL`),
     index('invitations_invited_by_idx').on(t.invitedBy),
     check('invitations_role_check', oneOf('role', INVITATION_ROLES)),
+  ],
+);
+
+/**
+ * Browser push subscriptions (M1-29, FR-NOT-02). Platform scope: a subscription belongs to a
+ * person's browser, not to a workspace, and one device gets the pushes of every workspace its
+ * person belongs to. Written by the users module, read by the worker's platform module. The
+ * endpoint and keys are secrets to that device; never log them.
+ */
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    userAgent: text('user_agent'),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    failureCount: bigint('failure_count', { mode: 'number' }).notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('push_subscriptions_endpoint_unique').on(t.endpoint),
+    index('push_subscriptions_user_idx').on(t.userId),
   ],
 );

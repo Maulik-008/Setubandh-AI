@@ -1,5 +1,6 @@
 import { CHANNEL_STATUSES } from './channels';
 import { MESSAGE_STATUSES } from './enums';
+import { NOTIFICATION_TYPES, pushPayloadSchema } from './notifications';
 import { z } from './zod';
 
 // Background job contracts shared by the API (producer) and the worker (consumer). The worker
@@ -102,13 +103,6 @@ export const MEDIA_MAX_BYTES = 25 * 1024 * 1024;
  */
 export const APP_EVENTS_CHANNEL = 'app-events';
 
-/**
- * In-app notification types: @mention in a note (M1-21), conversation assigned to me (M1-23), a
- * channel needs attention (M1-26, Owners and Admins).
- */
-export const NOTIFICATION_TYPES = ['mention', 'assigned', 'channel_needs_attention'] as const;
-export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
-
 export const appEventSchema = z.discriminatedUnion('type', [
   z
     .object({
@@ -191,3 +185,35 @@ export const homeMetricsJobSchema = z
   .object({ tenantId: z.uuid(), timezone: z.string().min(1).max(64) })
   .strict();
 export type HomeMetricsJob = z.infer<typeof homeMetricsJobSchema>;
+
+/**
+ * Notifications (M1-29). `notifications.inbound` runs after the inbound pipeline commits a customer
+ * message: it notifies the assignee (`assigned_message`), or, when the message opened or reopened an
+ * unassigned conversation, the members who can see it (`new_conversation`). The job id is the
+ * message id, so a redelivered webhook notifies once. `notifications.push` sends one browser push
+ * to every device of one member; its payload never holds message or note text.
+ */
+export const NOTIFICATIONS_QUEUE = 'notifications';
+export const NOTIFICATIONS_INBOUND_JOB = 'notifications.inbound';
+export const NOTIFICATIONS_PUSH_JOB = 'notifications.push';
+
+export const notificationsInboundJobSchema = z
+  .object({
+    tenantId: z.uuid(),
+    conversationId: z.uuid(),
+    messageId: z.uuid(),
+    /** The message created the conversation or reopened a resolved one. */
+    opened: z.boolean(),
+  })
+  .strict();
+export type NotificationsInboundJob = z.infer<typeof notificationsInboundJobSchema>;
+
+export const notificationsPushJobSchema = z
+  .object({
+    tenantId: z.uuid(),
+    membershipId: z.uuid(),
+    notificationType: z.enum(NOTIFICATION_TYPES),
+    payload: pushPayloadSchema,
+  })
+  .strict();
+export type NotificationsPushJob = z.infer<typeof notificationsPushJobSchema>;

@@ -1,6 +1,6 @@
 import { CHANNEL_STATUSES } from './channels';
 import { MESSAGE_STATUSES } from './enums';
-import { NOTIFICATION_TYPES } from './jobs';
+import { NOTIFICATION_TYPES } from './notifications';
 import { z } from './zod';
 
 // Realtime over Socket.IO (M1-19; requirements §12.4). Delivery is best effort: clients refetch
