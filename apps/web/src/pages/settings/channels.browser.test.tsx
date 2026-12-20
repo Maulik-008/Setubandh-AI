@@ -27,6 +27,10 @@ const CHANNEL = {
   tier: 'TIER_1K',
   username: null,
   connectedAt: '2026-12-15T09:00:00.000Z',
+  statusReason: null,
+  lastWebhookAt: null,
+  tokenExpiresAt: null,
+  checkedAt: null,
 };
 const CONFIG = {
   appId: '1234567890',
@@ -418,5 +422,172 @@ describe('Settings › Channels: connect Facebook and Instagram (M1-24)', () => 
     fb.callback!({ status: 'unknown', authResponse: null });
     expect(await findVisibleText('Connection cancelled. Nothing was changed.')).toBeVisible();
     expect(calls.pages).toEqual([]);
+  });
+});
+
+// M1-26: health on the card, Reconnect and Disconnect.
+const BROKEN = {
+  ...CHANNEL,
+  status: 'needs_attention',
+  statusReason: 'token_invalid',
+  lastWebhookAt: '2026-12-20T09:30:00.000Z',
+  tokenExpiresAt: '2027-02-18T00:00:00.000Z',
+  checkedAt: '2026-12-20T03:17:00.000Z',
+};
+
+function mockHealthApi(initial: object[]) {
+  const calls = { deletes: [] as string[], connects: [] as unknown[] };
+  let list = initial;
+  worker.use(
+    http.get('/v1/channels', () => HttpResponse.json({ channels: list })),
+    http.get('/v1/channels/whatsapp/config', () => HttpResponse.json(CONFIG)),
+    http.get('/v1/channels/facebook/config', () =>
+      HttpResponse.json({ ...CONFIG, configId: FBL_CONFIG_ID }),
+    ),
+    http.delete('/v1/channels/:id', ({ params }) => {
+      calls.deletes.push(String(params.id));
+      list = list.map((c) =>
+        (c as { id: string }).id === params.id
+          ? { ...c, status: 'disconnected', statusReason: null }
+          : c,
+      );
+      return HttpResponse.json(list.find((c) => (c as { id: string }).id === params.id));
+    }),
+    http.post('/v1/channels/whatsapp/embedded-signup', async ({ request }) => {
+      calls.connects.push(await request.json());
+      list = [CHANNEL];
+      return HttpResponse.json(CHANNEL, { status: 201 });
+    }),
+  );
+  return calls;
+}
+
+describe('Settings › Channels: health, Reconnect and Disconnect (M1-26)', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+  });
+  afterEach(() => {
+    delete window.FB;
+  });
+
+  it('AC: a channel that needs attention says why, how to fix it, and when it last heard from Meta', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    mockHealthApi([BROKEN]);
+    stubFacebookSdk();
+    renderApp('/settings/channels');
+    expect(await findVisibleText('Needs attention')).toBeVisible();
+    expect(await findVisibleText('Meta no longer accepts this connection')).toBeVisible();
+    expect(await findVisibleText(/Select Reconnect and finish the steps/)).toBeVisible();
+    expect(await findVisibleText('Last message received')).toBeVisible();
+    expect(await findVisibleText(/20 Dec 2026|Dec 20, 2026/)).toBeVisible();
+    expect(await findVisibleText('Connection expires')).toBeVisible();
+    expect(await findVisibleText(/18 Feb 2027|Feb 18, 2027/)).toBeVisible();
+    expect(await findVisibleText('Last checked')).toBeVisible();
+  });
+
+  it('AC: Reconnect opens Embedded Signup even at the limit, and the card turns connected', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    const calls = mockHealthApi([BROKEN]);
+    const fb = stubFacebookSdk();
+    renderApp('/settings/channels');
+    // Connecting another number is refused at the limit, but this channel can come back.
+    expectDisabled(await connectButton());
+    const reconnect = await findVisibleByRole('button', 'Reconnect Kesari Threads');
+    await waitFor(() => expectEnabled(reconnect));
+    await userEvent.click(reconnect);
+    expect(fb.logins).toHaveLength(1);
+    expect(fb.logins[0]).toMatchObject({ config_id: CONFIG.configId });
+    postSessionInfo('FINISH', { phone_number_id: '106540352242922', waba_id: '102290129340398' });
+    fb.callback!({ status: 'connected', authResponse: { code: 'reconnect-code' } });
+    await waitFor(() =>
+      expect(calls.connects).toEqual([
+        { code: 'reconnect-code', wabaId: '102290129340398', phoneNumberId: '106540352242922' },
+      ]),
+    );
+    expect(await findVisibleText('Connected')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByText('Meta no longer accepts this connection')).toBeNull(),
+    );
+  });
+
+  it('AC: Disconnect asks first, says history is kept, then shows the channel as disconnected', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    const calls = mockHealthApi([CHANNEL]);
+    stubFacebookSdk();
+    renderApp('/settings/channels');
+    await userEvent.click(await findVisibleByRole('button', 'Disconnect Kesari Threads'));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(await findVisibleText('Disconnect Kesari Threads?')).toBeVisible();
+    expect(await findVisibleText(/Conversations stay in the inbox to read/)).toBeVisible();
+    // Cancel changes nothing.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(calls.deletes).toEqual([]);
+
+    await userEvent.click(await findVisibleByRole('button', 'Disconnect Kesari Threads'));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }),
+    );
+    await waitFor(() => expect(calls.deletes).toEqual([CHANNEL.id]));
+    expect(await findVisibleText('Kesari Threads is disconnected.')).toBeVisible();
+    expect(await findVisibleText('This channel is disconnected')).toBeVisible();
+    expect(await findVisibleByRole('button', 'Reconnect Kesari Threads')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Disconnect Kesari Threads' })).toBeNull();
+  });
+
+  it('an Agent sees the health but no Reconnect or Disconnect', async () => {
+    mockSession(true);
+    mockWorkspaces({ roleInA: 'agent' });
+    mockHealthApi([BROKEN]);
+    renderApp('/settings/channels');
+    expect(await findVisibleText('Meta no longer accepts this connection')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Reconnect/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Disconnect/ })).toBeNull();
+  });
+
+  it('AC: the Page picker offers a channel to reconnect, already chosen', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    const calls = mockFacebookApi();
+    worker.use(
+      http.post('/v1/channels/facebook/pages', () =>
+        HttpResponse.json({
+          ...PICKER,
+          pages: [
+            {
+              ...BOUTIQUE,
+              state: 'reconnect',
+              instagram: {
+                accountId: '178000000000001',
+                username: 'kesari.boutique',
+                state: 'available',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    const fb = stubFacebookSdk();
+    renderApp('/settings/channels');
+    const button = await facebookButton();
+    await waitFor(() => expectEnabled(button));
+    await userEvent.click(button);
+    fb.callback!({ status: 'connected', authResponse: { code: 'login-code' } });
+    const dialog = await screen.findByRole('dialog');
+    const messenger = within(dialog).getByRole('checkbox', { name: /Messenger/ });
+    expect(messenger).toBeChecked();
+    expect(messenger).toBeEnabled();
+    expect(
+      await findVisibleText('Reconnects the existing channel. Its conversations are kept.'),
+    ).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Connect' }));
+    await waitFor(() =>
+      expect(calls.connects).toEqual([
+        { sessionId: PICKER.sessionId, pageIds: [BOUTIQUE.pageId], instagramAccountIds: [] },
+      ]),
+    );
   });
 });

@@ -73,3 +73,17 @@ export function useConnectFacebook() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: [active?.id, 'channels'] }),
   });
 }
+
+/** Disconnect (M1-26): routes go and replies stop; conversations stay readable. */
+export function useDisconnectChannel() {
+  const queryClient = useQueryClient();
+  const { active } = useWorkspace();
+  return useMutation({
+    mutationFn: (id: string) => api<ChannelResponse>(`/v1/channels/${id}`, { method: 'DELETE' }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: [active?.id, 'channels'] });
+      // Open threads on that channel swap the composer for the disconnected notice.
+      void queryClient.invalidateQueries({ queryKey: [active?.id, 'conversations'] });
+    },
+  });
+}

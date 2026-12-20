@@ -1,3 +1,5 @@
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -36,17 +38,39 @@ const STATUS_DOT: Record<ChannelStatus, StatusDotVariant> = {
   disconnected: 'neutral',
 };
 
+export interface ChannelActions {
+  /** Owners and Admins (channels.manage); everyone else sees health only. */
+  canManage: boolean;
+  /** Whether the matching connect flow can open now (its SDK has loaded). */
+  isReconnectReady: boolean;
+  onReconnect: (channel: ChannelResponse) => void;
+  onDisconnect: (channel: ChannelResponse) => void;
+}
+
 /**
- * One connected channel: its name, kind and status in words; for WhatsApp also the number,
- * display name, quality and limit.
+ * One channel: its name, kind and status in words; why it needs attention and how to fix it;
+ * when the last message arrived and the token expires; for WhatsApp also the number, display
+ * name, quality and limit (M1-16, M1-26). Owners and Admins get Reconnect and Disconnect.
  */
-export function ChannelCard({ channel }: { channel: ChannelResponse }) {
-  const { t } = useTranslation();
+export function ChannelCard({
+  channel,
+  actions,
+}: {
+  channel: ChannelResponse;
+  actions?: ChannelActions;
+}) {
+  const { t, i18n } = useTranslation();
   const isWhatsapp = channel.type === 'whatsapp';
   const quality = channel.quality ?? 'UNKNOWN';
   const tierLabel = channel.tier
     ? t(`settings.channels.tiers.${channel.tier}`, { defaultValue: channel.tier })
     : null;
+  const when = (iso: string) =>
+    new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(
+      new Date(iso),
+    );
+  const reason = channel.statusReason ?? 'unknown';
+  const canReconnect = channel.status !== 'connected';
   return (
     <Card padding={5}>
       <Stack direction="horizontal" gap={4} align="start">
@@ -90,7 +114,62 @@ export function ChannelCard({ channel }: { channel: ChannelResponse }) {
                 <Text>{tierLabel}</Text>
               </Fact>
             ) : null}
+            <Fact label={t('settings.channels.lastMessage')}>
+              <Text hasTabularNumbers>
+                {channel.lastWebhookAt
+                  ? when(channel.lastWebhookAt)
+                  : t('settings.channels.noMessagesYet')}
+              </Text>
+            </Fact>
+            {channel.tokenExpiresAt ? (
+              <Fact label={t('settings.channels.tokenExpires')}>
+                <Text hasTabularNumbers>{when(channel.tokenExpiresAt)}</Text>
+              </Fact>
+            ) : null}
+            {channel.checkedAt ? (
+              <Fact label={t('settings.channels.checkedAt')}>
+                <Text hasTabularNumbers>{when(channel.checkedAt)}</Text>
+              </Fact>
+            ) : null}
           </dl>
+          {channel.status === 'needs_attention' ? (
+            <Banner
+              status="warning"
+              title={t(`settings.channels.reason.${reason}.title`)}
+              description={t(`settings.channels.reason.${reason}.fix`)}
+              collapsible={false}
+            />
+          ) : channel.status === 'disconnected' ? (
+            <Banner
+              status="info"
+              title={t('settings.channels.disconnectedTitle')}
+              description={t('settings.channels.disconnectedLead')}
+              collapsible={false}
+            />
+          ) : null}
+          {actions?.canManage ? (
+            <Stack direction="horizontal" gap={3} wrap="wrap">
+              {canReconnect ? (
+                <Button
+                  label={t('settings.channels.reconnect')}
+                  aria-label={`${t('settings.channels.reconnect')} ${channel.name}`}
+                  isDisabled={!actions.isReconnectReady}
+                  tooltip={
+                    actions.isReconnectReady ? undefined : t('settings.channels.reconnectLoading')
+                  }
+                  onClick={() => actions.onReconnect(channel)}
+                />
+              ) : null}
+              {channel.status !== 'disconnected' ? (
+                <Button
+                  variant="destructive"
+                  label={t('settings.channels.disconnect')}
+                  aria-label={`${t('settings.channels.disconnect')} ${channel.name}`}
+                  onClick={() => actions.onDisconnect(channel)}
+                />
+              ) : null}
+            </Stack>
+          ) : null}
         </Stack>
       </Stack>
     </Card>

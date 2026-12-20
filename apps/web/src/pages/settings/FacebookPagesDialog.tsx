@@ -35,8 +35,15 @@ export function FacebookPagesDialog({
 }) {
   const { t } = useTranslation();
   const connect = useConnectFacebook();
-  const [pageIds, setPageIds] = useState<string[]>([]);
-  const [igIds, setIgIds] = useState<string[]>([]);
+  // Channels to reconnect (M1-26) start chosen: that is why the person opened the picker.
+  const [pageIds, setPageIds] = useState<string[]>(() =>
+    picker.pages.filter((p) => p.state === 'reconnect').map((p) => p.pageId),
+  );
+  const [igIds, setIgIds] = useState<string[]>(() =>
+    picker.pages.flatMap((p) =>
+      p.instagram?.state === 'reconnect' ? [p.instagram.accountId] : [],
+    ),
+  );
   const [empty, setEmpty] = useState(false);
   const toggle = (list: string[], id: string, on: boolean) =>
     on ? [...list, id] : list.filter((x) => x !== id);
@@ -134,6 +141,8 @@ function PageChoice({
   const { t } = useTranslation();
   const stateText = (state: MetaAssetState) =>
     state === 'available' ? undefined : t(`settings.channels.facebook.state.${state}`);
+  // A channel to reconnect can be chosen like a free one; its conversations are kept.
+  const selectable = (state: MetaAssetState) => state === 'available' || state === 'reconnect';
   const ig = page.instagram;
   return (
     <fieldset className="min-w-0">
@@ -144,9 +153,9 @@ function PageChoice({
         <CheckboxInput
           label={t('settings.channels.facebook.messenger')}
           description={stateText(page.state)}
-          value={page.state === 'available' ? pageChecked : page.state === 'connected_here'}
-          isDisabled={page.state !== 'available'}
-          disabledMessage={stateText(page.state)}
+          value={selectable(page.state) ? pageChecked : page.state === 'connected_here'}
+          isDisabled={!selectable(page.state)}
+          disabledMessage={selectable(page.state) ? undefined : stateText(page.state)}
           onChange={(on) => onPage(on)}
         />
         {ig ? (
@@ -155,9 +164,9 @@ function PageChoice({
               username: ig.username ?? ig.accountId,
             })}
             description={stateText(ig.state)}
-            value={ig.state === 'available' ? igChecked : ig.state === 'connected_here'}
-            isDisabled={ig.state !== 'available'}
-            disabledMessage={stateText(ig.state)}
+            value={selectable(ig.state) ? igChecked : ig.state === 'connected_here'}
+            isDisabled={!selectable(ig.state)}
+            disabledMessage={selectable(ig.state) ? undefined : stateText(ig.state)}
             onChange={(on) => onInstagram(ig.accountId, on)}
           />
         ) : (

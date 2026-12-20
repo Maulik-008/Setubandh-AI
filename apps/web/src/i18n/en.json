@@ -230,7 +230,9 @@
       "readOnly": "You can read this conversation. Replying needs the \"Reply\" permission.",
       "mode": "Reply to the customer, or write a private note",
       "reply": "Reply",
-      "note": "Note"
+      "note": "Note",
+      "channelDisconnected": "This channel is disconnected, so replies cannot be sent.",
+      "channelDisconnectedLink": "Reconnect it in Settings › Channels"
     },
     "notes": {
       "label": "Note by {{name}}",
@@ -496,7 +498,8 @@
         "instagram": "Instagram @{{username}}",
         "state": {
           "connected_here": "Already connected to this workspace",
-          "connected_elsewhere": "Connected to another workspace"
+          "connected_elsewhere": "Connected to another workspace",
+          "reconnect": "Reconnects the existing channel. Its conversations are kept."
         },
         "noInstagramTitle": "No Instagram professional account is linked to this Page",
         "noInstagramLead": "A personal Instagram account cannot be connected. To add Instagram:",
@@ -511,7 +514,38 @@
         "connected_one": "{{names}} is connected. New messages will appear in the inbox.",
         "connected_other": "{{names}} are connected. New messages will appear in the inbox.",
         "limitReached": "Your plan allows {{pages}} Facebook Pages and {{accounts}} Instagram accounts per workspace during the beta."
-      }
+      },
+      "reconnect": "Reconnect",
+      "disconnect": "Disconnect",
+      "reconnectLoading": "Loading Facebook…",
+      "lastMessage": "Last message received",
+      "noMessagesYet": "None yet",
+      "tokenExpires": "Connection expires",
+      "checkedAt": "Last checked",
+      "reason": {
+        "token_invalid": {
+          "title": "Meta no longer accepts this connection",
+          "fix": "The access was revoked or has expired. Select Reconnect and finish the steps in the Facebook window. Conversations are kept."
+        },
+        "permission_missing": {
+          "title": "A permission was removed",
+          "fix": "Select Reconnect and allow every permission in the Facebook window. Conversations are kept."
+        },
+        "account_restricted": {
+          "title": "Meta has restricted this account",
+          "fix": "Open Meta Business Suite to see why and what to do. Reconnect after Meta lifts the restriction."
+        },
+        "unknown": {
+          "title": "This channel needs attention",
+          "fix": "Select Reconnect and finish the steps in the Facebook window. Conversations are kept."
+        }
+      },
+      "disconnectedTitle": "This channel is disconnected",
+      "disconnectedLead": "Conversations are kept and stay readable. Reconnect to receive and reply to messages again.",
+      "disconnectTitle": "Disconnect {{name}}?",
+      "disconnectLead": "New messages stop arriving and replies on this channel stop. Conversations stay in the inbox to read, and you can reconnect later.",
+      "disconnectConfirm": "Disconnect",
+      "disconnected": "{{name}} is disconnected."
     },
     "savedReplies": {
       "title": "Saved replies",

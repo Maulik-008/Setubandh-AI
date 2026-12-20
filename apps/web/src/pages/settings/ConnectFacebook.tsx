@@ -2,11 +2,12 @@ import { Button } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import type { ChannelResponse, FacebookPagesResponse } from '@setubandh/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFacebookConfig, useFacebookPages } from '../../api/channels';
 import { ApiError } from '../../api/client';
 import { launchFacebookLogin, loadFacebookSdk, type FacebookSdk } from '../../channels/facebookSdk';
+import type { ConnectHandle } from './ConnectWhatsapp';
 import { FacebookPagesDialog } from './FacebookPagesDialog';
 
 export type FacebookNotice =
@@ -22,14 +23,22 @@ type Phase = 'idle' | 'popup' | 'loading';
  */
 export function ConnectFacebook({
   disabledReason,
+  canLoad,
   onNotice,
+  ref,
+  onReadyChange,
 }: {
   disabledReason: string | undefined;
+  /** May this person use Facebook Login at all (Reconnect works at the limits too)? */
+  canLoad: boolean;
   onNotice: (notice: FacebookNotice | null) => void;
+  ref?: Ref<ConnectHandle>;
+  /** Tells the page when the flow can open, so a card's Reconnect is enabled only then. */
+  onReadyChange?: (ready: boolean) => void;
 }) {
   const { t } = useTranslation();
   const allowed = disabledReason === undefined;
-  const config = useFacebookConfig(allowed);
+  const config = useFacebookConfig(canLoad);
   const pages = useFacebookPages();
   const [sdk, setSdk] = useState<FacebookSdk | null>(null);
   const [sdkFailed, setSdkFailed] = useState(false);
@@ -37,7 +46,7 @@ export function ConnectFacebook({
   const [picker, setPicker] = useState<FacebookPagesResponse | null>(null);
 
   useEffect(() => {
-    if (!allowed || !config.data) return;
+    if (!canLoad || !config.data) return;
     let active = true;
     loadFacebookSdk(config.data.appId, config.data.graphVersion, config.data.sdkUrl).then(
       (loaded) => active && setSdk(loaded),
@@ -46,7 +55,7 @@ export function ConnectFacebook({
     return () => {
       active = false;
     };
-  }, [allowed, config.data]);
+  }, [canLoad, config.data]);
 
   const start = async () => {
     if (!sdk || !config.data) return;
@@ -71,16 +80,22 @@ export function ConnectFacebook({
     }
   };
 
+  const isReady = !!sdk && !!config.data && phase === 'idle';
+  useImperativeHandle(ref, () => ({ start: () => void start(), isReady }));
+  useEffect(() => onReadyChange?.(isReady), [isReady, onReadyChange]);
+
   const loading = allowed && !sdkFailed && (!sdk || config.isPending);
-  const hint = !allowed
-    ? disabledReason
-    : config.isError || sdkFailed
-      ? t('settings.channels.facebookUnavailable')
-      : phase === 'popup'
-        ? t('settings.channels.waitingForPopup')
-        : phase === 'loading'
-          ? t('settings.channels.facebook.loadingPages')
-          : undefined;
+  // The phase first: a Reconnect from a card runs this flow even when Connect is unavailable.
+  const hint =
+    phase === 'popup'
+      ? t('settings.channels.waitingForPopup')
+      : phase === 'loading'
+        ? t('settings.channels.facebook.loadingPages')
+        : !allowed
+          ? disabledReason
+          : config.isError || sdkFailed
+            ? t('settings.channels.facebookUnavailable')
+            : undefined;
 
   return (
     <Stack gap={2} align="start">

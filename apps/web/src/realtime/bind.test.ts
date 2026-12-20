@@ -99,6 +99,25 @@ describe('bindRealtime (M1-19)', () => {
     expect(keys()).toEqual([['ws-a', 'conversations', 'thread', 'c1', 'notes']]);
   });
 
+  it('refetches the channels and the inbox when a channel’s health changes (M1-26)', () => {
+    const { socket, keys } = setup();
+    socket.serverConnects();
+    socket.emit('channel.health', {
+      workspaceId: 'ws-a',
+      channelId: 'ch1',
+      status: 'needs_attention',
+    });
+    socket.emit('channel.health', {
+      workspaceId: 'ws-b',
+      channelId: 'ch2',
+      status: 'disconnected',
+    });
+    expect(keys()).toEqual([
+      ['ws-a', 'channels'],
+      ['ws-a', 'conversations'],
+    ]);
+  });
+
   it('refetches the workspace after a reconnect, not on the first connect', () => {
     const { socket, keys } = setup();
     socket.serverConnects();

@@ -3,6 +3,8 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
+import { Link } from '@astryxdesign/core/Link';
+import { Text } from '@astryxdesign/core/Text';
 import { CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
 import { ArrowLeft, MessagesSquare, SearchX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -117,14 +119,27 @@ export function ConversationPane({
           </span>
         }
       >
-        <Composer
-          key={selectedId}
-          conversationId={selectedId}
-          contactName={conversation?.contact.name ?? t('inbox.pane.customer')}
-          customerName={conversation?.contact.name ?? null}
-          channelType={conversation?.channel.type ?? null}
-          messagingWindow={messagingWindow}
-        />
+        {conversation?.channel.status === 'disconnected' ? (
+          // M1-26: history stays readable, but nothing can be sent until the channel is back.
+          <span
+            role="status"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-6 py-3"
+          >
+            <Text color="secondary" size="sm">
+              {t('inbox.composer.channelDisconnected')}
+            </Text>
+            <Link href="/settings/channels">{t('inbox.composer.channelDisconnectedLink')}</Link>
+          </span>
+        ) : (
+          <Composer
+            key={selectedId}
+            conversationId={selectedId}
+            contactName={conversation?.contact.name ?? t('inbox.pane.customer')}
+            customerName={conversation?.contact.name ?? null}
+            channelType={conversation?.channel.type ?? null}
+            messagingWindow={messagingWindow}
+          />
+        )}
       </Can>
     </span>
   );

@@ -15,7 +15,46 @@ const CONNECTED = {
   tier: 'TIER_1K',
   username: null,
   connectedAt: '2026-12-15T09:00:00.000Z',
+  statusReason: null,
+  lastWebhookAt: '2026-12-20T09:30:00.000Z',
+  tokenExpiresAt: null,
+  checkedAt: '2026-12-20T03:17:00.000Z',
 };
+
+/** M1-26: one channel per health state. */
+const HEALTH_CHANNELS = [
+  {
+    ...CONNECTED,
+    status: 'needs_attention',
+    statusReason: 'token_invalid',
+    tokenExpiresAt: '2027-02-18T00:00:00.000Z',
+  },
+  {
+    ...CONNECTED,
+    id: '01900000-0000-7000-8000-0000000003e1',
+    type: 'messenger',
+    name: 'Kesari Boutique',
+    status: 'needs_attention',
+    statusReason: 'permission_missing',
+    displayNumber: null,
+    verifiedName: null,
+    quality: null,
+    tier: null,
+  },
+  {
+    ...CONNECTED,
+    id: '01900000-0000-7000-8000-0000000004e1',
+    type: 'instagram',
+    name: '@kesari.boutique',
+    status: 'disconnected',
+    displayNumber: null,
+    verifiedName: null,
+    quality: null,
+    tier: null,
+    username: 'kesari.boutique',
+    lastWebhookAt: null,
+  },
+];
 
 /** M1-24: a Page and its Instagram account. */
 const META_CHANNELS = [
@@ -80,6 +119,11 @@ const STATES: {
     name: 'connected Page and Instagram account (M1-24)',
     options: { channels: META_CHANNELS },
     expectText: 'Facebook Messenger',
+  },
+  {
+    name: 'needs attention and disconnected, with fix steps (M1-26)',
+    options: { channels: HEALTH_CHANNELS },
+    expectText: 'A permission was removed',
   },
 ];
 

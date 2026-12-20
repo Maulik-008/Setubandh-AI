@@ -555,6 +555,30 @@ describe('the composer (M1-21)', () => {
     expect(screen.queryByRole('combobox', { name: /Reply to/ })).toBeNull();
     expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
+
+  it('AC (M1-26): a disconnected channel keeps the history and shows a notice instead of the composer', async () => {
+    mockThread(everyType());
+    const disconnected = {
+      ...CONVERSATION,
+      channel: { ...CONVERSATION.channel, status: 'disconnected' },
+    };
+    worker.use(
+      http.get('/v1/conversations', () =>
+        HttpResponse.json({ data: [disconnected], nextCursor: null }),
+      ),
+      http.get(`/v1/conversations/${CONVERSATION_ID}`, () => HttpResponse.json(disconnected)),
+    );
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    await view.findByText('Here is a code: FESTIVE10');
+    expect(
+      await screen.findByText('This channel is disconnected, so replies cannot be sent.'),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Reconnect it in Settings › Channels' }),
+    ).toHaveAttribute('href', '/settings/channels');
+    expect(screen.queryByRole('combobox', { name: /Reply to/ })).toBeNull();
+  });
 });
 
 // Slice 3: private notes and @mentions. ---------------------------------------------------------

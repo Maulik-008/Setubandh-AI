@@ -1,3 +1,4 @@
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
@@ -6,18 +7,20 @@ import { Link } from '@astryxdesign/core/Link';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
-import { BETA_CHANNEL_LIMITS } from '@setubandh/shared';
+import { useToast } from '@astryxdesign/core/Toast';
+import { BETA_CHANNEL_LIMITS, type ChannelResponse } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
 import { Radio } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useChannels } from '../../api/channels';
+import { useChannels, useDisconnectChannel } from '../../api/channels';
+import { ApiError } from '../../api/client';
 import { useSession } from '../../auth/SessionProvider';
 import { usePageTitle } from '../../components/usePageTitle';
 import { useCan } from '../../workspace/WorkspaceProvider';
 import { ChannelCard } from './ChannelCard';
 import { ConnectFacebook, type FacebookNotice } from './ConnectFacebook';
-import { ConnectWhatsapp, type ConnectNotice } from './ConnectWhatsapp';
+import { ConnectWhatsapp, type ConnectHandle, type ConnectNotice } from './ConnectWhatsapp';
 import { SettingsSection } from './SettingsSection';
 
 /** Where Meta bills message fees (the reminder after a WhatsApp connect, plan §4.2). */
@@ -26,7 +29,7 @@ export const WHATSAPP_MANAGER_URL = 'https://business.facebook.com/wa/manage/hom
 /**
  * Settings › Channels (M1-16, M1-24; plan §4.2). Connect WhatsApp through Embedded Signup and
  * Facebook Pages with their Instagram accounts through Facebook Login; see the connected
- * channels. Disconnect and health arrive with M1-26.
+ * channels with their health, Reconnect and Disconnect (M1-26).
  */
 export function ChannelsSettingsPage() {
   const { t } = useTranslation();
@@ -36,8 +39,14 @@ export function ChannelsSettingsPage() {
   const channels = useChannels();
   const [notice, setNotice] = useState<ConnectNotice | null>(null);
   const [facebookNotice, setFacebookNotice] = useState<FacebookNotice | null>(null);
+  const [disconnecting, setDisconnecting] = useState<ChannelResponse | null>(null);
+  const whatsappFlow = useRef<ConnectHandle>(null);
+  const facebookFlow = useRef<ConnectHandle>(null);
+  const [whatsappReady, setWhatsappReady] = useState(false);
+  const [facebookReady, setFacebookReady] = useState(false);
 
   const verified = state.status === 'signedIn' && state.user.emailVerified;
+  const canLoad = canManage && verified;
   const list = channels.data?.channels ?? [];
   const whatsappCount = list.filter(
     (c) => c.type === 'whatsapp' && c.status !== 'disconnected',
@@ -79,10 +88,31 @@ export function ChannelsSettingsPage() {
 
   const connectControl = (variant: 'primary' | 'secondary') => (
     <Stack direction="horizontal" gap={4} align="start" wrap="wrap">
-      <ConnectWhatsapp disabledReason={disabledReason} variant={variant} onNotice={showNotice} />
-      <ConnectFacebook disabledReason={facebookDisabledReason} onNotice={showFacebookNotice} />
+      <ConnectWhatsapp
+        ref={whatsappFlow}
+        disabledReason={disabledReason}
+        canLoad={canLoad}
+        variant={variant}
+        onNotice={showNotice}
+        onReadyChange={setWhatsappReady}
+      />
+      <ConnectFacebook
+        ref={facebookFlow}
+        disabledReason={facebookDisabledReason}
+        canLoad={canLoad}
+        onNotice={showFacebookNotice}
+        onReadyChange={setFacebookReady}
+      />
     </Stack>
   );
+  // Reconnect (M1-26) opens the same flow from the card's own click, so the popup is allowed.
+  const actionsFor = (channel: ChannelResponse) => ({
+    canManage: canLoad,
+    isReconnectReady: channel.type === 'whatsapp' ? whatsappReady : facebookReady,
+    onReconnect: (c: ChannelResponse) =>
+      (c.type === 'whatsapp' ? whatsappFlow : facebookFlow).current?.start(),
+    onDisconnect: setDisconnecting,
+  });
 
   return (
     <SettingsSection title={t('settings.channels.title')} description={t('settings.channels.lead')}>
@@ -114,14 +144,52 @@ export function ChannelsSettingsPage() {
       ) : (
         <Stack gap={4}>
           {list.map((channel) => (
-            <ChannelCard key={channel.id} channel={channel} />
+            <ChannelCard key={channel.id} channel={channel} actions={actionsFor(channel)} />
           ))}
           {whatsappCount > 0 ? <PaymentReminder /> : null}
           {disabledReason === undefined ? <BeforeYouConnect /> : null}
           {connectControl('secondary')}
         </Stack>
       )}
+      <DisconnectDialog channel={disconnecting} onClose={() => setDisconnecting(null)} />
     </SettingsSection>
+  );
+}
+
+/** Disconnect needs a confirmation that says what stops and what stays (FR-CH-05). */
+function DisconnectDialog({
+  channel,
+  onClose,
+}: {
+  channel: ChannelResponse | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const disconnect = useDisconnectChannel();
+  const showToast = useToast();
+  return (
+    <AlertDialog
+      isOpen={channel !== null}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title={t('settings.channels.disconnectTitle', { name: channel?.name ?? '' })}
+      description={t('settings.channels.disconnectLead')}
+      actionLabel={t('settings.channels.disconnectConfirm')}
+      cancelLabel={t('common.cancel')}
+      isActionLoading={disconnect.isPending}
+      onAction={async () => {
+        if (!channel) return;
+        try {
+          await disconnect.mutateAsync(channel.id);
+          showToast({ body: t('settings.channels.disconnected', { name: channel.name }) });
+        } catch (e) {
+          showToast({
+            body: e instanceof ApiError ? e.message : t('common.unexpectedError'),
+            type: 'error',
+          });
+        }
+        onClose();
+      }}
+    />
   );
 }
 

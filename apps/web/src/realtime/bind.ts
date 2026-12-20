@@ -14,6 +14,8 @@ export const inboxKeys = {
   /** Its private notes (M1-21): under the thread, so refreshing the thread refreshes them. */
   notes: (workspaceId: string, conversationId: string) =>
     [workspaceId, 'conversations', 'thread', conversationId, 'notes'] as const,
+  /** The workspace's channels (M1-26): Settings › Channels and the sidebar. */
+  channels: (workspaceId: string) => [workspaceId, 'channels'] as const,
 };
 
 interface BindOptions {
@@ -126,6 +128,13 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
     });
   };
   socket.on('note.created', onNote);
+  // A channel's health changed (M1-26): its card, and threads that show its status, refetch.
+  const onChannelHealth: ServerToClientEvents['channel.health'] = (event) => {
+    if (event.workspaceId !== workspace()) return;
+    void queryClient.invalidateQueries({ queryKey: inboxKeys.channels(event.workspaceId) });
+    void queryClient.invalidateQueries({ queryKey: inboxKeys.conversations(event.workspaceId) });
+  };
+  socket.on('channel.health', onChannelHealth);
   const onViewers: ServerToClientEvents['presence.viewers'] = (event) => {
     if (event.workspaceId === workspace()) options.presence?.onViewers(event);
   };
@@ -164,6 +173,7 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
       socket.off('conversation.updated', onInboxEvent);
       socket.off('message.status', onStatus);
       socket.off('note.created', onNote);
+      socket.off('channel.health', onChannelHealth);
       socket.off('presence.viewers', onViewers);
       socket.off('presence.typing', onTyping);
     },
