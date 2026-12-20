@@ -19,6 +19,10 @@ import {
   registerPhoneNumber,
   subscribeApp,
   subscribePage,
+  debugToken,
+  tokenProblem,
+  unsubscribeApp,
+  unsubscribePage,
   WhatsAppSender,
 } from '@setubandh/channels';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -29,6 +33,14 @@ import { scopedId, startMetaSandbox, type MetaSandbox } from '../src/index';
 
 const APP_ID = '1234567890';
 const APP_SECRET = 'sandbox-app-secret-for-tests';
+
+/** The simulator's "Revoke the app's token" button. */
+const revoke = (body: object) =>
+  fetch(`${sandbox.url}/api/revoke`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 
 interface Received {
   validSignature: boolean;
@@ -534,6 +546,94 @@ describe('Meta sandbox: Messenger and Instagram (M1-25)', () => {
     await expect(sender.sendText(scopedId(pageId, riya.waId), 'Hi')).rejects.toMatchObject({
       error: { code: 551, retry: 'no' },
     });
+  });
+
+  it('M1-26: a Page token checks valid, Disconnect unsubscribes the Page, and a revoked token fails with 190', async () => {
+    const { pageId, pageToken } = await connectPage();
+    const health = await debugToken(graph, {
+      appId: APP_ID,
+      appSecret: APP_SECRET,
+      token: pageToken,
+    });
+    expect(health).toMatchObject({ isValid: true, expiresAt: null });
+    expect(tokenProblem('messenger', health)).toBeNull();
+    expect(tokenProblem('instagram', health)).toBeNull();
+
+    const sender = new MetaMessagingSender(graph, {
+      channel: 'messenger',
+      pageId,
+      accessToken: pageToken,
+    });
+    expect((await revoke({ channel: 'messenger', assetId: pageId })).status).toBe(200);
+    await expect(sender.sendText(scopedId(pageId, riya.waId), 'Hi')).rejects.toMatchObject({
+      error: { code: 190, channelState: 'needs_attention' },
+    });
+    const after = await debugToken(graph, {
+      appId: APP_ID,
+      appSecret: APP_SECRET,
+      token: pageToken,
+    });
+    expect(tokenProblem('messenger', after)).toBe('token_invalid');
+
+    // A fresh login (Reconnect) works again, and can unsubscribe the Page.
+    const fresh = await connectPage();
+    await unsubscribePage(graph, fresh.pageToken, fresh.pageId);
+    expect(sandbox.state.page(pageId)!.subscribedFields).toEqual([]);
+    await expect(
+      sandbox.sendMessagingInbound({
+        channel: 'messenger',
+        assetId: pageId,
+        customer: riya,
+        kind: 'text',
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe('Meta sandbox: channel health (M1-26)', () => {
+  it('debug_token answers for the app token only, and a revoked business token fails sends and checks', async () => {
+    const { phoneNumberId, wabaId, accessToken } = await connect();
+    await subscribeApp(graph, accessToken, wabaId);
+    const health = await debugToken(graph, {
+      appId: APP_ID,
+      appSecret: APP_SECRET,
+      token: accessToken,
+    });
+    expect(health).toEqual({
+      isValid: true,
+      expiresAt: null,
+      scopes: ['whatsapp_business_messaging', 'whatsapp_business_management'],
+    });
+    expect(tokenProblem('whatsapp', health)).toBeNull();
+    await expect(
+      debugToken(graph, { appId: APP_ID, appSecret: 'wrong', token: accessToken }),
+    ).rejects.toMatchObject({ code: 190 });
+
+    expect(await (await revoke({ phoneNumberId })).json()).toEqual({ revoked: 1 });
+    const sender = new WhatsAppSender(graph, { phoneNumberId, accessToken });
+    await expect(sender.sendText('919876543210', 'Hello')).rejects.toMatchObject({
+      error: { code: 190, channelState: 'needs_attention' },
+    });
+    const after = await debugToken(graph, {
+      appId: APP_ID,
+      appSecret: APP_SECRET,
+      token: accessToken,
+    });
+    expect(after.isValid).toBe(false);
+    expect(tokenProblem('whatsapp', after)).toBe('token_invalid');
+    // The revoked token cannot unsubscribe either (the app's Disconnect logs it and carries on).
+    await expect(unsubscribeApp(graph, accessToken, wabaId)).rejects.toMatchObject({ code: 190 });
+  });
+
+  it('Disconnect with a working token unsubscribes the WABA', async () => {
+    const { phoneNumberId, wabaId, accessToken } = await connect();
+    await subscribeApp(graph, accessToken, wabaId);
+    await unsubscribeApp(graph, accessToken, wabaId);
+    expect(sandbox.state.phone(phoneNumberId)).toMatchObject({ subscribed: false });
+  });
+
+  it('refuses a revoke for an unknown account', async () => {
+    expect((await revoke({ channel: 'messenger', assetId: '1' })).status).toBe(422);
   });
 });
 

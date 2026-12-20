@@ -252,6 +252,10 @@ export function simulatorPage(): string {
         <option value="190">190 token expired</option>
       </select>
     </div>
+    <div class="row">
+      <button type="button" id="revoke">Revoke the app's token</button>
+    </div>
+    <p class="small">Like removing the app in Meta: the next reply fails and the daily check finds it. Reconnect in the app to fix it.</p>
     <div class="row" id="qualityRow">
       <button type="button" data-quality="YELLOW">Quality: yellow</button>
       <button type="button" data-quality="RED">Quality: red</button>
@@ -389,6 +393,10 @@ export function simulatorPage(): string {
     var customer = data.customers.find(function (c) { return c.waId === customerId; });
     var kind = lastInbound.type === 'audio' ? 'voice' : lastInbound.type;
     api('inbound', Object.assign(target(account), { customer: customer, kind: kind, text: lastInbound.text || '', id: lastInbound.id })).then(refresh);
+  };
+  $('revoke').onclick = function () {
+    var account = current(); if (!account) return;
+    api('revoke', { channel: account.channel, assetId: account.id }).then(refresh);
   };
   $('fail').onchange = function () { api('fail-next', { code: $('fail').value ? Number($('fail').value) : null }).then(refresh); };
   document.querySelectorAll('[data-quality]').forEach(function (b) {

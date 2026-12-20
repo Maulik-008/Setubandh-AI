@@ -26,11 +26,12 @@ export interface SandboxPage {
   subscribedFields: string[];
 }
 
-/** What a sandbox access token stands for. */
-export type SandboxToken =
+/** What a sandbox access token stands for; `revoked` after "Revoke token" (M1-26). */
+export type SandboxToken = (
   | { kind: 'business'; wabaId: string }
   | { kind: 'user'; longLived: boolean }
-  | { kind: 'page'; pageId: string };
+  | { kind: 'page'; pageId: string }
+) & { revoked?: boolean };
 
 export interface SandboxTemplate {
   id: string;

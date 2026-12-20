@@ -799,6 +799,8 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
     const known = state.data.tokens[token];
     if (!known)
       throw graphError(401, 190, 'Invalid OAuth access token - Cannot parse access token');
+    // M1-26: "Revoke token" in the simulator, like a person removing the app in Meta.
+    if ('revoked' in known && known.revoked) throw graphError(401, 190, FAILURE_TITLES[190]!);
     // State files from before M1-24 hold `{ wabaId }` for business tokens.
     return 'kind' in known ? known : { kind: 'business', wabaId: known.wabaId };
   }
@@ -870,6 +872,33 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
       return { access_token: token, token_type: 'bearer' };
     }
 
+    // M1-26: Meta's view of a token, asked with the app token (`{app-id}|{app-secret}`).
+    if (method === 'GET' && path === 'debug_token') {
+      if (query.get('access_token') !== `${options.appId}|${options.appSecret}`) {
+        throw graphError(400, 190, 'Invalid OAuth access token - Cannot parse access token');
+      }
+      const known = state.data.tokens[query.get('input_token') ?? ''];
+      const token = known && ('kind' in known ? known : { kind: 'business' as const, ...known });
+      const valid = !!token && !token.revoked;
+      const scopes = !valid
+        ? []
+        : token.kind === 'business'
+          ? ['whatsapp_business_messaging', 'whatsapp_business_management']
+          : token.kind === 'page'
+            ? ['pages_show_list', 'pages_messaging', 'instagram_basic', 'instagram_manage_messages']
+            : ['pages_show_list'];
+      // Business and Page tokens from a long-lived login do not expire (expires_at 0).
+      return {
+        data: {
+          app_id: options.appId,
+          type: token?.kind === 'page' ? 'PAGE' : 'USER',
+          is_valid: valid,
+          expires_at: 0,
+          scopes,
+        },
+      };
+    }
+
     const [id, edge] = parts;
     const caller = tokenOf(req, query);
 
@@ -903,6 +932,14 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
       state.save();
       return { success: true };
     }
+    if (caller.kind === 'page' && method === 'DELETE' && edge === 'subscribed_apps') {
+      // Disconnect (M1-26): Meta stops sending this Page's webhooks.
+      const page = id === caller.pageId ? state.page(id) : undefined;
+      if (!page) throw graphError(403, 200, 'This Page token cannot manage that Page.');
+      page.subscribedFields = [];
+      state.save();
+      return { success: true };
+    }
     if (caller.kind === 'page' && id) {
       const page = state.page(caller.pageId);
       if (!page) throw graphError(403, 200, 'This Page token no longer works.');
@@ -925,6 +962,13 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
     if (method === 'POST' && edge === 'subscribed_apps' && id === wabaId) {
       for (const phone of state.data.phones.filter((p) => p.wabaId === wabaId))
         phone.subscribed = true;
+      state.save();
+      return { success: true };
+    }
+
+    if (method === 'DELETE' && edge === 'subscribed_apps' && id === wabaId) {
+      for (const phone of state.data.phones.filter((p) => p.wabaId === wabaId))
+        phone.subscribed = false;
       state.save();
       return { success: true };
     }
@@ -1092,6 +1136,36 @@ export async function startMetaSandbox(options: SandboxOptions): Promise<MetaSan
       state.data.failNextSendCode = typeof code === 'number' && FAILURE_TITLES[code] ? code : null;
       state.save();
       return { failNextSendCode: state.data.failNextSendCode };
+    }
+    if (method === 'POST' && path === 'revoke') {
+      // M1-26: every token the app holds for this account stops working, like removing the app
+      // in Meta Business settings. A Reconnect gets a fresh token.
+      const input = body();
+      const channel = str(input.channel, 'whatsapp');
+      const assetId = str(input.assetId ?? input.phoneNumberId);
+      const wabaId = channel === 'whatsapp' ? state.phone(assetId)?.wabaId : undefined;
+      const pageId =
+        channel === 'messenger' || channel === 'instagram'
+          ? state.pageOfAsset(channel, assetId)?.pageId
+          : undefined;
+      if (!wabaId && !pageId) {
+        throw new HttpError(422, {
+          error: 'channel and assetId of a sandbox account are required.',
+        });
+      }
+      let revoked = 0;
+      for (const [key, token] of Object.entries(state.data.tokens)) {
+        const t = 'kind' in token ? token : { kind: 'business' as const, ...token };
+        const matches =
+          (t.kind === 'business' && t.wabaId === wabaId) ||
+          (t.kind === 'page' && t.pageId === pageId);
+        if (matches && !t.revoked) {
+          state.data.tokens[key] = { ...t, revoked: true };
+          revoked += 1;
+        }
+      }
+      state.save();
+      return { revoked };
     }
     if (method === 'POST' && path === 'template-status') {
       // M1-22: approve, reject or pause a template; every connected WABA hears about it.
