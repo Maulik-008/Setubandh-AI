@@ -27,6 +27,7 @@
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @setubandh/db db:migrate",
     "db:seed": "pnpm --filter @setubandh/db db:seed",
+    "admin:create": "pnpm --filter @setubandh/api admin:create",
     "ui:audit": "node scripts/ui-audit.mjs"
   },
   "devDependencies": {

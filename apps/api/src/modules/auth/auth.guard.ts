@@ -8,7 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { AppError } from '@setubandh/shared';
 import type { FastifyRequest } from 'fastify';
-import { IS_PUBLIC } from '../../core/access';
+import { ADMIN_PERMISSIONS_KEY, IS_PUBLIC } from '../../core/access';
 import { TokenService } from './tokens';
 
 export interface AuthUser {
@@ -40,6 +40,8 @@ export class AuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+    // Admin lite routes belong to the admin realm: AdminGuard checks them, never a tenant token.
+    if (this.reflector.getAllAndOverride<unknown>(ADMIN_PERMISSIONS_KEY, targets)) return true;
     const request = context.switchToHttp().getRequest<AuthedRequest>();
     const header = request.headers.authorization;
     const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;

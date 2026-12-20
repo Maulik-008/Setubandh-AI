@@ -1,0 +1,4 @@
+// Admin lite (M1-30): the platform admin realm. Other modules never import it.
+export { PlatformAdminModule } from './platform-admin.module';
+export { createPlatformAdmin, type CreatedAdmin } from './admin-create';
+export { adminTotp } from './admin-totp';

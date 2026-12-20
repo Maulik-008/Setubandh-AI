@@ -24,9 +24,12 @@ export class LoginLockout {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
+  /** Valkey key prefix; the admin realm (M1-30) counts its failures apart. */
+  protected readonly scope: string = 't:auth:fail';
+
   private keys(email: string, ip: string): [string, string] {
     const account = createHash('sha256').update(email.toLowerCase()).digest('hex');
-    return [`t:auth:fail:acct:${account}`, `t:auth:fail:ip:${ip}`];
+    return [`${this.scope}:acct:${account}`, `${this.scope}:ip:${ip}`];
   }
 
   async check(email: string, ip: string): Promise<LockState> {

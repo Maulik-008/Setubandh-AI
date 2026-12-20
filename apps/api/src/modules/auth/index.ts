@@ -5,6 +5,8 @@ export { TokenService } from './tokens';
 export { hashPassword } from './passwords';
 export { withSessionCookie } from './session-cookie';
 export { AuthRateLimitGuard } from './rate-limit.guard';
+export { LoginLockout } from './lockout';
+export { verifyPassword } from './passwords';
 export type { RequestMeta } from './auth.repository';
 export { CurrentUser, RequireVerifiedEmail, type AuthUser } from './auth.guard';
 export { Public } from '../../core/access';

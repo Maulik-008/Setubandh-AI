@@ -15,7 +15,12 @@ import {
   type Permission,
 } from '@setubandh/shared';
 import type { FastifyRequest } from 'fastify';
-import { IS_PUBLIC, IS_USER_SCOPED, REQUIRED_PERMISSIONS } from '../../core/access';
+import {
+  ADMIN_PERMISSIONS_KEY,
+  IS_PUBLIC,
+  IS_USER_SCOPED,
+  REQUIRED_PERMISSIONS,
+} from '../../core/access';
 import type { AuthUser } from '../auth';
 import { TenancyRepository } from './tenancy.repository';
 
@@ -59,6 +64,8 @@ export class TenantGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+    // Admin lite routes belong to the admin realm: AdminGuard checks them, never a tenant token.
+    if (this.reflector.getAllAndOverride<unknown>(ADMIN_PERMISSIONS_KEY, targets)) return true;
     if (this.reflector.getAllAndOverride<boolean>(IS_USER_SCOPED, targets)) return true;
     // Undeclared routes are treated as workspace routes (fail closed); a test forbids them anyway.
     const required =

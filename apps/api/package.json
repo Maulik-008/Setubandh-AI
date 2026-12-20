@@ -11,7 +11,8 @@
     "dev": "node --conditions=@setubandh/source --watch --import @swc-node/register/esm-register src/main.ts",
     "test:integration": "vitest run --project integration",
     "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc --ignore '**/*.test.ts'",
-    "start": "node --enable-source-maps dist/main.js"
+    "start": "node --enable-source-maps dist/main.js",
+    "admin:create": "node --conditions=@setubandh/source --import @swc-node/register/esm-register src/cli/admin-create.ts"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^9.1.0",

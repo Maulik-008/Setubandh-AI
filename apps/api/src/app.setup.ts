@@ -6,8 +6,8 @@ import type { AppEnv } from './core/env';
 import { requestIdFor } from './core/request-id';
 import { setupOpenApi } from './core/openapi';
 
-/** Routes that live outside /v1 (infrastructure probes, provider webhooks). */
-export const UNVERSIONED_ROUTES = ['health/live', 'health/ready', 'webhooks/meta'];
+/** Routes that live outside /v1 (infrastructure probes, provider webhooks, Admin lite). */
+export const UNVERSIONED_ROUTES = ['health/live', 'health/ready', 'webhooks/meta', 'admin/{*path}'];
 
 /**
  * Nest application options shared by main.ts and API tests. `rawBody` keeps the exact request
@@ -31,7 +31,8 @@ export async function configureApp(app: NestFastifyApplication, env: AppEnv): Pr
   // The web app (APP_URL) calls the API on its own host (requirements §4.4): allow exactly that
   // origin, with credentials so the httpOnly refresh cookie travels with /v1/auth/refresh.
   await app.register(fastifyCors, {
-    origin: [new URL(env.APP_URL).origin],
+    // Admin lite (M1-30) is served on its own origin (ADMIN_URL) and calls /admin/*.
+    origin: [new URL(env.APP_URL).origin, new URL(env.ADMIN_URL).origin],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['content-type', 'authorization', 'x-workspace-id', 'x-request-id'],

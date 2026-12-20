@@ -20,6 +20,7 @@ import { ContactsModule } from './modules/contacts';
 import { HomeModule } from './modules/home';
 import { InboxModule } from './modules/inbox';
 import { NotificationsModule } from './modules/notifications';
+import { PlatformAdminModule } from './modules/platform-admin';
 import { RealtimeModule } from './modules/realtime';
 import { SavedRepliesModule } from './modules/saved-replies';
 
@@ -45,6 +46,7 @@ import { SavedRepliesModule } from './modules/saved-replies';
     RealtimeModule,
     SavedRepliesModule,
     WebhooksModule,
+    PlatformAdminModule,
     HealthModule,
     ExampleModule,
   ],

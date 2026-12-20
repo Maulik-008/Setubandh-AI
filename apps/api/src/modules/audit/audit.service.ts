@@ -47,7 +47,7 @@ export interface PlatformAuditEntry {
   ip?: string;
 }
 
-/** The platform audit log (FR-AUD-02). Its callers arrive with admin lite (M1-30). */
+/** The platform audit log (FR-AUD-02), written by Admin lite (M1-30). */
 @Injectable()
 export class PlatformAuditService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}

@@ -1,13 +1,14 @@
 import { RequestMethod, SetMetadata, type INestApplication } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { ModulesContainer, Reflector } from '@nestjs/core';
-import type { Permission } from '@setubandh/shared';
+import type { AdminPermission as AdminPermissionName, Permission } from '@setubandh/shared';
 
 // Who may call a route (rule 3). Every route declares exactly one of these; a test walks all routes.
 
 export const IS_PUBLIC = 'access:public';
 export const IS_USER_SCOPED = 'access:user-scoped';
 export const REQUIRED_PERMISSIONS = 'access:permissions';
+export const ADMIN_PERMISSIONS_KEY = 'access:admin-permissions';
 
 /** No access token needed (signup, login, health, webhooks). */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -20,7 +21,14 @@ export const UserScoped = () => SetMetadata(IS_USER_SCOPED, true);
 export const RequirePermission = (...permissions: Permission[]) =>
   SetMetadata(REQUIRED_PERMISSIONS, permissions);
 
-export type RouteAccess = 'public' | 'user' | 'workspace' | 'undeclared';
+/**
+ * Admin lite route (M1-30): the platform admin realm only. Tenant tokens are refused here and the
+ * tenant guards stand aside; the admin guard checks the admin token and each listed permission.
+ */
+export const AdminPermission = (...permissions: AdminPermissionName[]) =>
+  SetMetadata(ADMIN_PERMISSIONS_KEY, permissions);
+
+export type RouteAccess = 'public' | 'user' | 'workspace' | 'admin' | 'undeclared';
 
 export interface RouteInfo {
   controller: string;
@@ -62,13 +70,16 @@ export function describeRouteAccess(app: INestApplication, prefix = 'v1'): Route
             ? 'user'
             : reflector.getAllAndOverride<Permission[]>(REQUIRED_PERMISSIONS, targets)
               ? 'workspace'
-              : 'undeclared';
+              : reflector.getAllAndOverride<AdminPermissionName[]>(ADMIN_PERMISSIONS_KEY, targets)
+                ? 'admin'
+                : 'undeclared';
         const method =
           RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number] ?? 'UNKNOWN';
         const base = Reflect.getMetadata(PATH_METADATA, type) as string | undefined;
         const sub = Reflect.getMetadata(PATH_METADATA, handler) as string | undefined;
-        // Health (M1-03) and provider webhooks (M1-15) stay outside the version prefix.
-        const unversioned = base === 'health' || base?.startsWith('webhooks');
+        // Health (M1-03), provider webhooks (M1-15) and Admin lite (M1-30) stay outside /v1.
+        const unversioned =
+          base === 'health' || base?.startsWith('webhooks') || base?.startsWith('admin');
         const path = unversioned ? join(base, sub) : join(prefix, base, sub);
         routes.push({ controller: type.name, handler: name, method, path, access });
       }
