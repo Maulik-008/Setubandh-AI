@@ -182,3 +182,12 @@ export const appEventSchema = z.discriminatedUnion('type', [
     .strict(),
 ]);
 export type AppEvent = z.infer<typeof appEventSchema>;
+
+/** Home's rollup (M1-28): every 5 minutes, one `metrics.home` job per live workspace. */
+export const HOME_METRICS_FANOUT_JOB = 'platform.home-metrics';
+export const HOME_METRICS_CRON = '*/5 * * * *';
+export const HOME_METRICS_JOB = 'metrics.home';
+export const homeMetricsJobSchema = z
+  .object({ tenantId: z.uuid(), timezone: z.string().min(1).max(64) })
+  .strict();
+export type HomeMetricsJob = z.infer<typeof homeMetricsJobSchema>;

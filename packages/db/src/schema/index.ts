@@ -6,3 +6,4 @@ export * from './channels';
 export * from './webhooks';
 export * from './inbox';
 export * from './messages';
+export * from './metrics';

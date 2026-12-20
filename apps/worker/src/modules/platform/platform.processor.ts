@@ -1,17 +1,23 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
-import { sql, type Database } from '@setubandh/db';
+import { inArray, sql, tenants, type Database } from '@setubandh/db';
 import {
   CHANNEL_CHECK_JOB,
   CHANNELS_HEALTH_CRON,
   CHANNELS_HEALTH_JOB,
   channelCheckJobSchema,
+  HOME_METRICS_CRON,
+  HOME_METRICS_FANOUT_JOB,
+  HOME_METRICS_JOB,
+  homeMetricsJobSchema,
+  type HomeMetricsJob,
   MEDIA_DOWNLOAD_JOB,
   MEDIA_QUEUE,
   type MediaDownloadJob,
 } from '@setubandh/shared';
 import { UnrecoverableError, type Job, type Queue } from 'bullmq';
 import { DATABASE } from '../../core/database';
+import { HomeMetricsService } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
 import { PLATFORM_QUEUE } from './queue';
 
@@ -36,6 +42,10 @@ export const MEDIA_SWEEP_SCHEDULE = '*/15 * * * *';
 export const MEDIA_SWEEP_MIN_AGE_SECONDS = 10 * 60;
 export const MEDIA_SWEEP_BATCH = 500;
 
+/** Workspaces whose Home numbers are kept fresh (M1-28): every status that can still sign in. */
+export const HOME_METRICS_STATUSES = ['trialing', 'active', 'past_due'] as const;
+const HOME_METRICS_BUCKET_MS = 5 * 60_000;
+
 @Processor(PLATFORM_QUEUE)
 export class PlatformProcessor extends WorkerHost implements OnApplicationBootstrap {
   private readonly logger = new Logger(PlatformProcessor.name);
@@ -45,6 +55,7 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
     @InjectQueue(MEDIA_QUEUE) private readonly mediaQueue: Queue,
     @Inject(DATABASE) private readonly db: Database,
     private readonly health: ChannelHealthService,
+    private readonly homeMetrics: HomeMetricsService,
   ) {
     super();
   }
@@ -65,6 +76,11 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
       CHANNELS_HEALTH_JOB,
       { pattern: CHANNELS_HEALTH_CRON, tz: 'UTC' },
       { name: CHANNELS_HEALTH_JOB },
+    );
+    await this.queue.upsertJobScheduler(
+      HOME_METRICS_FANOUT_JOB,
+      { pattern: HOME_METRICS_CRON, tz: 'UTC' },
+      { name: HOME_METRICS_FANOUT_JOB },
     );
     await this.queue.add(AUDIT_PARTITIONS_JOB, {}, { jobId: `${AUDIT_PARTITIONS_JOB}.boot` });
   }
@@ -94,10 +110,44 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
         if (!parsed.success) throw new UnrecoverableError('Invalid channel check job');
         return this.health.check(parsed.data.tenantId, parsed.data.channelId);
       }
+      case HOME_METRICS_FANOUT_JOB: {
+        const queued = await this.queueHomeMetrics();
+        this.logger.log({ jobId: job.id, queued }, 'Home metrics queued');
+        return { queued };
+      }
+      case HOME_METRICS_JOB: {
+        const parsed = homeMetricsJobSchema.safeParse(job.data);
+        if (!parsed.success) throw new UnrecoverableError('Invalid home metrics job');
+        await this.homeMetrics.compute(parsed.data.tenantId, parsed.data.timezone);
+        return { ok: true };
+      }
       default:
         this.logger.warn({ jobId: job.id, jobName: job.name }, 'Unknown platform job');
         throw new Error(`Unknown job: ${job.name}`);
     }
+  }
+
+  /**
+   * One `metrics.home` job per live workspace. Only ids and time zones cross workspaces here; the
+   * counts run inside withTenant. The job id carries the 5-minute bucket, so a repeat is a no-op.
+   */
+  async queueHomeMetrics(now = new Date()): Promise<number> {
+    const rows = await this.db.platform
+      .select({ id: tenants.id, timezone: tenants.timezone })
+      .from(tenants)
+      .where(inArray(tenants.status, [...HOME_METRICS_STATUSES]));
+    const bucket = Math.floor(now.getTime() / HOME_METRICS_BUCKET_MS);
+    for (const row of rows) {
+      const data: HomeMetricsJob = { tenantId: row.id, timezone: row.timezone };
+      await this.queue.add(HOME_METRICS_JOB, data, {
+        jobId: `home-${row.id}-${bucket}`,
+        attempts: 2,
+        backoff: { type: 'fixed', delay: 30_000 },
+        removeOnComplete: { age: 3_600 },
+        removeOnFail: { age: 86_400 },
+      });
+    }
+    return rows.length;
   }
 
   /** Ids only cross workspaces here (rule 1): the download itself runs inside withTenant. */

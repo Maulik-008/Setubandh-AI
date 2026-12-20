@@ -246,6 +246,8 @@ const SEED_ROW: Record<string, (t: string) => string> = {
   },
   notifications: (t) =>
     `INSERT INTO notifications (id, tenant_id, membership_id, type) VALUES ('${uuidv7()}', '${t}', '${uuidv7()}', 'mention')`,
+  home_metrics: (t) =>
+    `INSERT INTO home_metrics (tenant_id, open_count, unassigned_count, new_today, first_reply_sample, day, computed_at) VALUES ('${t}', 1, 0, 1, 0, current_date, now())`,
   canned_responses: (t) =>
     `INSERT INTO canned_responses (id, tenant_id, shortcut, body) VALUES ('${uuidv7()}', '${t}', 'thanks', 'Thank you!')`,
   attachments: (t) => {

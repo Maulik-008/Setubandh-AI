@@ -176,6 +176,13 @@
       "when": 1797796710731,
       "tag": "0024_channel_health",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797800809087,
+      "tag": "0025_home_metrics",
+      "breakpoints": true
     }
   ]
 }

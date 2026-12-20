@@ -12,6 +12,7 @@ export default defineConfig({
     './src/schema/files.ts',
     './src/schema/channels.ts',
     './src/schema/inbox.ts',
+    './src/schema/metrics.ts',
   ],
   out: './migrations',
   strict: true,
