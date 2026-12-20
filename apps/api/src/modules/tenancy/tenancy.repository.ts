@@ -131,6 +131,27 @@ export class TenancyRepository {
       .where(and(eq(memberships.tenantId, tenantId), inArray(memberships.id, membershipIds)));
   }
 
+  /** Active members by membership id, with what shapes their permissions (M1-21 mentions). */
+  activeMembers(tenantId: string, membershipIds: string[]) {
+    return this.db.platform
+      .select({
+        id: memberships.id,
+        name: users.name,
+        role: memberships.role,
+        agentsSeeAllConversations: tenants.agentsSeeAllConversations,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
+      .where(
+        and(
+          eq(memberships.tenantId, tenantId),
+          inArray(memberships.id, membershipIds),
+          eq(memberships.status, 'active'),
+        ),
+      );
+  }
+
   findMember(tenantId: string, memberId: string) {
     return this.db.platform.query.memberships.findFirst({
       where: and(eq(memberships.tenantId, tenantId), eq(memberships.id, memberId)),

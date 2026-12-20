@@ -96,6 +96,7 @@ function mockInbox(rows: ConversationListItem[], options: { channels?: object[] 
     http.get('/v1/conversations/:id/messages', () =>
       HttpResponse.json({ data: [], nextCursor: null }),
     ),
+    http.get('/v1/conversations/:id/notes', () => HttpResponse.json({ data: [] })),
     http.post('/v1/conversations/:id/read', ({ params }) => {
       log.reads.push(String(params.id));
       return new HttpResponse(null, { status: 204 });

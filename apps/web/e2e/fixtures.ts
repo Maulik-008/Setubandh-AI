@@ -94,6 +94,17 @@ const INBOX_THREAD = [
   attachment: null,
 }));
 
+const INBOX_NOTES = [
+  {
+    id: '01900000-0000-7000-8000-00000000e200',
+    conversationId: '01900000-0000-7000-8000-00000000c000',
+    author: { membershipId: '01900000-0000-7000-8000-0000000000f1', name: 'Ravi Kumar' },
+    body: 'Checking the godown, @Asha Agent please confirm the colour.',
+    mentions: [{ membershipId: '01900000-0000-7000-8000-0000000000f2', name: 'Asha Agent' }],
+    createdAt: at(29.5),
+  },
+];
+
 export async function mockSignedInApi(
   page: Page,
   options: { emailVerified?: boolean; channels?: object[] } = {},
@@ -137,6 +148,9 @@ export async function mockSignedInApi(
   await page.route('**/v1/conversations/*', (route) => route.fulfill(json(conversations[0])));
   await page.route('**/v1/conversations/*/messages*', (route) =>
     route.fulfill(json({ data: INBOX_THREAD.toReversed(), nextCursor: null })),
+  );
+  await page.route('**/v1/conversations/*/notes', (route) =>
+    route.fulfill(json({ data: INBOX_NOTES })),
   );
   await page.route('**/v1/conversations/*/read', (route) => route.fulfill({ status: 204 }));
   await page.route('https://connect.facebook.net/**', (route) =>

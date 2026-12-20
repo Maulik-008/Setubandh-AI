@@ -238,6 +238,14 @@ const SEED_ROW: Record<string, (t: string) => string> = {
       INSERT INTO message_external_ids (tenant_id, channel_id, external_id, message_id, message_created_at)
       VALUES ('${t}', '${channel}', 'wamid.${uuidv7()}', '${uuidv7()}', now())`;
   },
+  notes: (t) => {
+    const { sql: setup, conversation } = seedConversationSql(t, uuidv7(), uuidv7());
+    return `${setup};
+      INSERT INTO notes (id, tenant_id, conversation_id, author_membership_id, body)
+      VALUES ('${uuidv7()}', '${t}', '${conversation}', '${uuidv7()}', 'Seed note')`;
+  },
+  notifications: (t) =>
+    `INSERT INTO notifications (id, tenant_id, membership_id, type) VALUES ('${uuidv7()}', '${t}', '${uuidv7()}', 'mention')`,
   attachments: (t) => {
     const channel = uuidv7();
     return `${seedChannelSql(t, channel)};

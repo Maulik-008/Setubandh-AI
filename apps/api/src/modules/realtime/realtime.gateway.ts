@@ -215,6 +215,16 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
   private async relay(event: AppEvent) {
     const nsp = this.nsp;
     if (!nsp) return;
+    if (event.type === 'notification.created') {
+      // For one member only: every socket of that membership joined its member room.
+      nsp.local.to(rooms.member(event.membershipId)).emit('notification.created', {
+        workspaceId: event.tenantId,
+        notificationId: event.notificationId,
+        type: event.notificationType,
+        conversationId: event.conversationId,
+      });
+      return;
+    }
     const conversation = await this.inbox.conversation(event.tenantId, event.conversationId);
     if (!conversation) return;
     const audience = conversationAudience(
@@ -230,6 +240,15 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
         conversationId: event.conversationId,
         messageId: event.messageId,
         status: event.status,
+      });
+      return;
+    }
+    if (event.type === 'note.created') {
+      // Notes do not change the list row.
+      target.emit('note.created', {
+        workspaceId: event.tenantId,
+        conversationId: event.conversationId,
+        noteId: event.noteId,
       });
       return;
     }

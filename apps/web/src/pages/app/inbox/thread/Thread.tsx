@@ -1,15 +1,20 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
-import type { ThreadMessage } from '@setubandh/shared';
+import type { Note, ThreadMessage } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
 import { RotateCcw } from 'lucide-react';
 import { Fragment, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../../api/client';
-import { useRetryMessage, useThread } from '../../../../api/inbox';
+import { useNotes, useRetryMessage, useThread } from '../../../../api/inbox';
 import { useCan } from '../../../../workspace/WorkspaceProvider';
 import { MessageItem } from './MessageItem';
+import { NoteItem } from './NoteItem';
+
+type Entry =
+  | { kind: 'message'; id: string; at: string; message: ThreadMessage }
+  | { kind: 'note'; id: string; at: string; note: Note };
 
 /** Within this many pixels of the end counts as "reading the latest". */
 const NEAR_END = 120;
@@ -46,10 +51,21 @@ export function Thread({ conversationId, contactName }: Props) {
   const { t, i18n } = useTranslation();
   const query = useThread(conversationId);
   const canReply = useCan('inbox.reply');
+  const notesQuery = useNotes(conversationId);
   const messages = useMemo<ThreadMessage[]>(
     () => (query.data?.pages.flatMap((p) => p.data) ?? []).slice().reverse(),
     [query.data],
   );
+  // Messages and notes on one timeline. While earlier messages are not loaded, notes older than
+  // the oldest loaded message wait for them, so nothing shows out of place.
+  const entries = useMemo<Entry[]>(() => {
+    const oldest = query.hasNextPage ? messages[0]?.sentAt : undefined;
+    const notes = (notesQuery.data?.data ?? []).filter((n) => !oldest || n.createdAt >= oldest);
+    return [
+      ...messages.map((m): Entry => ({ kind: 'message', id: m.id, at: m.sentAt, message: m })),
+      ...notes.map((n): Entry => ({ kind: 'note', id: n.id, at: n.createdAt, note: n })),
+    ].sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at < b.at ? -1 : 1));
+  }, [messages, notesQuery.data, query.hasNextPage]);
   const scrollRef = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   const lastId = useRef<string | undefined>(undefined);
@@ -64,13 +80,18 @@ export function Thread({ conversationId, contactName }: Props) {
       restore.current = null;
       return;
     }
-    const newest = messages.at(-1);
-    // Follow new messages at the end; a reply just sent always comes into view.
-    const ownReply = newest?.direction === 'out' && newest.status === 'queued';
+    const last = entries.at(-1);
+    const newest = last ? { id: last.id } : undefined;
+    // Follow new messages at the end; a reply or note just added always comes into view.
+    const ownReply =
+      last?.kind === 'note' ||
+      (last?.kind === 'message' &&
+        last.message.direction === 'out' &&
+        last.message.status === 'queued');
     if (newest?.id !== lastId.current && (atEnd.current || ownReply))
       el.scrollTop = el.scrollHeight;
     lastId.current = newest?.id;
-  }, [messages]);
+  }, [entries]);
 
   // When the pane changes size (the composer appears or grows), stay at the end if reading there.
   useLayoutEffect(() => {
@@ -145,35 +166,43 @@ export function Thread({ conversationId, contactName }: Props) {
           />
         </span>
       ) : null}
-      {messages.length === 0 ? (
+      {entries.length === 0 ? (
         <span className="flex justify-center py-10 text-sm text-secondary">
           {t('inbox.thread.empty')}
         </span>
       ) : null}
       <span role="log" aria-live="polite" aria-label={t('inbox.thread.logLabel')} className="block">
         <ol className="flex flex-col gap-3">
-          {messages.map((message, index) => {
-            const newDay =
-              index === 0 || dayKey(message.sentAt) !== dayKey(messages[index - 1]!.sentAt);
+          {entries.map((entry, index) => {
+            const newDay = index === 0 || dayKey(entry.at) !== dayKey(entries[index - 1]!.at);
             return (
-              <Fragment key={message.id}>
+              <Fragment key={entry.id}>
                 {newDay ? (
                   <li className="flex justify-center py-1">
                     <span className="rounded-full bg-surface-1 px-3 py-0.5 font-mono text-[11px] text-secondary">
-                      {dayLabel(message.sentAt, now, locale, t)}
+                      {dayLabel(entry.at, now, locale, t)}
                     </span>
                   </li>
                 ) : null}
                 <li>
-                  <MessageItem
-                    message={message}
-                    contactName={contactName}
-                    failedAction={
-                      canReply && message.direction === 'out' && message.status === 'failed' ? (
-                        <RetryButton conversationId={conversationId} messageId={message.id} />
-                      ) : undefined
-                    }
-                  />
+                  {entry.kind === 'note' ? (
+                    <NoteItem note={entry.note} />
+                  ) : (
+                    <MessageItem
+                      message={entry.message}
+                      contactName={contactName}
+                      failedAction={
+                        canReply &&
+                        entry.message.direction === 'out' &&
+                        entry.message.status === 'failed' ? (
+                          <RetryButton
+                            conversationId={conversationId}
+                            messageId={entry.message.id}
+                          />
+                        ) : undefined
+                      }
+                    />
+                  )}
                 </li>
               </Fragment>
             );

@@ -226,3 +226,46 @@ export const messageIdempotencyKeys = pgTable(
     index('message_idempotency_keys_created_idx').on(t.createdAt),
   ],
 );
+
+/**
+ * Private notes on a conversation (M1-21; FR-INBOX-16): never sent to the customer. `mentions`
+ * holds the memberships the author @mentioned; each gets a notification. The author's membership
+ * may later be removed: the thread then shows "Former member".
+ */
+export const notes = pgTable(
+  'notes',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    authorMembershipId: uuid('author_membership_id').notNull(),
+    body: text('body').notNull(),
+    mentions: uuid('mentions')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    ...timestamps,
+  },
+  (t) => [index('notes_tenant_conversation_idx').on(t.tenantId, t.conversationId, t.createdAt)],
+);
+
+/**
+ * In-app notifications for one member (requirements §11.3). M1-21 writes `mention` rows; the
+ * notification centre that lists and reads them is M1-29. `data` carries ids and short display
+ * text, never a customer's message.
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    membershipId: uuid('membership_id').notNull(),
+    type: text('type').notNull(),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('notifications_tenant_member_idx').on(t.tenantId, t.membershipId, t.createdAt)],
+);

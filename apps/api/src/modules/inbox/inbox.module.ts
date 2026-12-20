@@ -13,12 +13,20 @@ import './inbox.openapi';
 import { MessagesController } from './messages.controller';
 import { MessagesRepository } from './messages.repository';
 import { MessagesService } from './messages.service';
+import { NotesController } from './notes.controller';
+import { NotesRepository } from './notes.repository';
+import { NotesService } from './notes.service';
 import { BullOutboundQueue, OUTBOUND_QUEUE_TOKEN } from './outbound.queue';
 
-/** The inbox API (M1-18 attachments, M1-20 conversation list, M1-21 thread and replies). */
+/** The inbox API (M1-18 attachments, M1-20 conversation list, M1-21 thread, replies and notes). */
 @Module({
   imports: [FilesModule, TenancyModule],
-  controllers: [AttachmentsController, ConversationsController, MessagesController],
+  controllers: [
+    AttachmentsController,
+    ConversationsController,
+    MessagesController,
+    NotesController,
+  ],
   providers: [
     AttachmentsService,
     AttachmentsRepository,
@@ -27,6 +35,8 @@ import { BullOutboundQueue, OUTBOUND_QUEUE_TOKEN } from './outbound.queue';
     InboxAccessService,
     MessagesRepository,
     MessagesService,
+    NotesRepository,
+    NotesService,
     {
       provide: OUTBOUND_QUEUE_TOKEN,
       inject: [ENV],

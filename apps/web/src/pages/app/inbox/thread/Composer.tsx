@@ -5,16 +5,33 @@ import {
   ChatComposerInput,
   ChatSendButton,
   type ChatComposerInputHandle,
+  type ChatComposerTrigger,
 } from '@astryxdesign/core/Chat';
 import { Popover } from '@astryxdesign/core/Popover';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Token } from '@astryxdesign/core/Token';
-import { FILE_LIMITS, MESSAGE_CAPTION_MAX, MESSAGE_TEXT_MAX } from '@setubandh/shared';
-import { LineIcon } from '@setubandh/ui';
-import { FileText, Paperclip, Smile } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { createStaticSource, TypeaheadItem } from '@astryxdesign/core/Typeahead';
+import {
+  FILE_LIMITS,
+  MESSAGE_CAPTION_MAX,
+  MESSAGE_TEXT_MAX,
+  NOTE_BODY_MAX,
+} from '@setubandh/shared';
+import { CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
+import { FileText, NotebookPen, Paperclip, Reply, Smile } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../../api/client';
-import { uploadAttachment, useSendMessage } from '../../../../api/inbox';
+import { uploadAttachment, useCreateNote, useSendMessage } from '../../../../api/inbox';
+import { useMembers } from '../../../../api/settings';
+
+type Mode = 'reply' | 'note';
+
+/** Notes sit on amber, like the note cards in the thread, so the mode is never in doubt. */
+const FRAME: Record<Mode, string> = {
+  reply: 'block border-t border-border px-4 py-3 sm:px-6',
+  note: 'block border-t border-border bg-tint-amber px-4 py-3 sm:px-6',
+};
 
 /** A short, common set: the full picker is the phone's own emoji keyboard. */
 const EMOJI = [
@@ -53,6 +70,9 @@ const reasonOf = (error: unknown) =>
  * The reply box (FR-INBOX-13): text with emoji, one attached file, Enter to send and Shift+Enter
  * for a new line. A send that fails keeps the draft, and trying again reuses the same
  * Idempotency-Key, so a reply the server already stored is never sent twice.
+ *
+ * In Note mode (FR-INBOX-16) the same box writes a private note instead: no attachments, and "@"
+ * picks a teammate to notify. A note goes to its own endpoint, never to the channel.
  */
 export function Composer({
   conversationId,
@@ -63,6 +83,11 @@ export function Composer({
 }) {
   const { t } = useTranslation();
   const send = useSendMessage(conversationId);
+  const createNote = useCreateNote(conversationId);
+  const members = useMembers();
+  const [mode, setMode] = useState<Mode>('reply');
+  /** Teammates picked from the "@" menu: membership id by the "@Name" put into the text. */
+  const picked = useRef(new Map<string, string>());
   const input = useRef<ChatComposerInputHandle>(null);
   const picker = useRef<HTMLInputElement>(null);
   const key = useRef<string | null>(null);
@@ -74,14 +99,38 @@ export function Composer({
 
   useEffect(() => () => upload.current?.abort(), []);
 
-  const max = attached ? MESSAGE_CAPTION_MAX : MESSAGE_TEXT_MAX;
+  const isNote = mode === 'note';
+  const pending = send.isPending || createNote.isPending;
+  const max = isNote ? NOTE_BODY_MAX : attached ? MESSAGE_CAPTION_MAX : MESSAGE_TEXT_MAX;
   const trimmed = text.trim();
   const tooLong = trimmed.length > max;
-  const canSend =
-    !send.isPending &&
-    !attached?.uploading &&
-    !tooLong &&
-    (trimmed.length > 0 || !!attached?.fileId);
+  const canSend = isNote
+    ? !pending && !tooLong && trimmed.length > 0
+    : !pending && !attached?.uploading && !tooLong && (trimmed.length > 0 || !!attached?.fileId);
+
+  const mentionTrigger = useMemo<ChatComposerTrigger>(() => {
+    const items = (members.data?.members ?? []).map((m) => ({
+      id: m.id,
+      label: m.name,
+      auxiliaryData: { role: m.role },
+    }));
+    return {
+      character: '@',
+      searchSource: createStaticSource(items),
+      renderItem: (item) => (
+        <TypeaheadItem
+          item={item}
+          description={t(`roles.${(item.auxiliaryData as { role: string }).role}`)}
+        />
+      ),
+      onSelect: (item) => {
+        const tag = `@${item.label}`;
+        picked.current.set(tag, item.id);
+        return { value: tag, label: tag, variant: CATEGORY_BADGE_VARIANT.amber };
+      },
+      emptyContent: t('inbox.notes.noMatch'),
+    };
+  }, [members.data, t]);
 
   // A changed draft is a different message: it gets a new key.
   const edit = (value: string) => {
@@ -118,8 +167,31 @@ export function Composer({
     input.current?.focus();
   };
 
+  const submitNote = () => {
+    // Only teammates whose "@Name" is still in the text are notified.
+    const mentions = [...picked.current]
+      .filter(([tag]) => trimmed.includes(tag))
+      .map(([, id]) => id);
+    createNote.mutate(
+      { body: trimmed, mentions },
+      {
+        onSuccess: () => {
+          picked.current.clear();
+          setText('');
+          input.current?.focus();
+        },
+        onError: (cause) => setError(t('inbox.notes.failed', { reason: reasonOf(cause) })),
+      },
+    );
+  };
+
   const submit = () => {
     if (!canSend) return;
+    setError(null);
+    if (isNote) {
+      submitNote();
+      return;
+    }
     key.current ??= crypto.randomUUID();
     setError(null);
     send.mutate(
@@ -147,7 +219,7 @@ export function Composer({
       : undefined;
 
   return (
-    <span className="block border-t border-border px-4 py-3 sm:px-6">
+    <span className={FRAME[mode]}>
       <input
         ref={picker}
         type="file"
@@ -166,10 +238,17 @@ export function Composer({
         onSubmit={submit}
         density="compact"
         elevation="none"
-        isDisabled={send.isPending}
+        isDisabled={pending}
         status={status}
+        headerContext={
+          isNote ? (
+            <span className="font-mono text-[11px] text-foreground/70">
+              {t('inbox.notes.private')}
+            </span>
+          ) : undefined
+        }
         drawer={
-          attached ? (
+          attached && !isNote ? (
             <ChatComposerDrawer count={1} label={t('inbox.composer.attached')}>
               <Token
                 label={
@@ -186,16 +265,39 @@ export function Composer({
         }
         headerActions={
           <>
-            <Button
+            <SegmentedControl
               size="sm"
-              variant="ghost"
-              isIconOnly
-              label={t('inbox.composer.attach')}
-              tooltip={t('inbox.composer.attach')}
-              icon={<LineIcon icon={Paperclip} />}
-              isDisabled={!!attached || send.isPending}
-              onClick={() => picker.current?.click()}
-            />
+              label={t('inbox.composer.mode')}
+              value={mode}
+              onChange={(value) => {
+                setMode(value as Mode);
+                setError(null);
+                input.current?.focus();
+              }}
+            >
+              <SegmentedControlItem
+                value="reply"
+                label={t('inbox.composer.reply')}
+                icon={<LineIcon icon={Reply} />}
+              />
+              <SegmentedControlItem
+                value="note"
+                label={t('inbox.composer.note')}
+                icon={<LineIcon icon={NotebookPen} />}
+              />
+            </SegmentedControl>
+            {isNote ? null : (
+              <Button
+                size="sm"
+                variant="ghost"
+                isIconOnly
+                label={t('inbox.composer.attach')}
+                tooltip={t('inbox.composer.attach')}
+                icon={<LineIcon icon={Paperclip} />}
+                isDisabled={!!attached || pending}
+                onClick={() => picker.current?.click()}
+              />
+            )}
             <Popover
               label={t('inbox.composer.emojiPicker')}
               isOpen={emojiOpen}
@@ -245,13 +347,18 @@ export function Composer({
               event.preventDefault();
               submit();
             }}
-            onFiles={attach}
+            onFiles={isNote ? undefined : attach}
+            triggers={isNote ? [mentionTrigger] : undefined}
             hasHistory={false}
             pasteAsToken={false}
             maxRows={6}
-            label={t('inbox.composer.label', { name: contactName })}
-            placeholder={t('inbox.composer.placeholder')}
-            isDisabled={send.isPending}
+            label={
+              isNote
+                ? t('inbox.notes.inputLabel')
+                : t('inbox.composer.label', { name: contactName })
+            }
+            placeholder={isNote ? t('inbox.notes.placeholder') : t('inbox.composer.placeholder')}
+            isDisabled={pending}
           />
         }
         sendButton={<ChatSendButton isDisabled={!canSend} onSend={submit} />}

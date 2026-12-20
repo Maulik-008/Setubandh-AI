@@ -101,6 +101,26 @@ export const appEventSchema = z.discriminatedUnion('type', [
       status: z.enum(MESSAGE_STATUSES),
     })
     .strict(),
+  // A teammate wrote a private note (M1-21): open threads show it.
+  z
+    .object({
+      type: z.literal('note.created'),
+      tenantId: z.uuid(),
+      conversationId: z.uuid(),
+      noteId: z.uuid(),
+    })
+    .strict(),
+  // A member was notified, e.g. @mentioned in a note (M1-21). Goes to that member only.
+  z
+    .object({
+      type: z.literal('notification.created'),
+      tenantId: z.uuid(),
+      conversationId: z.uuid(),
+      membershipId: z.uuid(),
+      notificationId: z.uuid(),
+      notificationType: z.enum(['mention']),
+    })
+    .strict(),
   // A conversation changed without a new message, e.g. it was read (M1-20).
   z
     .object({

@@ -261,6 +261,64 @@ describe('realtime gateway (M1-19)', () => {
     ]);
   });
 
+  it('relays note.created (M1-21) to the conversation audience, without a list update', async () => {
+    const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
+    const owner = await connect(ownerToken);
+    await joinWorkspace(owner);
+    const notes: string[] = [];
+    owner.on('note.created', (e) => notes.push(e.noteId));
+    const seen = record(owner);
+    const noteId = randomUUID();
+    await publisher.publish(
+      APP_EVENTS_CHANNEL,
+      JSON.stringify({
+        type: 'note.created',
+        tenantId: workspaceId,
+        conversationId: seeded.conversationId,
+        noteId,
+      }),
+    );
+    await waitFor(() => notes.length >= 1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(notes).toEqual([noteId]);
+    expect(seen).toEqual([]);
+  });
+
+  it('AC: relays notification.created (a mention) to that member only', async () => {
+    const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
+    const owner = await connect(ownerToken);
+    const agent = await connect(agentToken);
+    await joinWorkspace(owner);
+    await joinWorkspace(agent);
+    const toOwner: unknown[] = [];
+    const toAgent: unknown[] = [];
+    owner.on('notification.created', (e) => toOwner.push(e));
+    agent.on('notification.created', (e) => toAgent.push(e));
+    const notificationId = randomUUID();
+    await publisher.publish(
+      APP_EVENTS_CHANNEL,
+      JSON.stringify({
+        type: 'notification.created',
+        tenantId: workspaceId,
+        conversationId: seeded.conversationId,
+        membershipId: ownerMembershipId,
+        notificationId,
+        notificationType: 'mention',
+      }),
+    );
+    await waitFor(() => toOwner.length >= 1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(toOwner).toEqual([
+      {
+        workspaceId,
+        notificationId,
+        type: 'mention',
+        conversationId: seeded.conversationId,
+      },
+    ]);
+    expect(toAgent).toEqual([]);
+  });
+
   it('ignores malformed events and keeps delivering', async () => {
     const seeded = await seedAttachment(t.db.adminUrl, workspaceId);
     const owner = await connect(ownerToken);

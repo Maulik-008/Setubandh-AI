@@ -44,6 +44,23 @@ for (const colorScheme of COLOR_SCHEMES) {
       }
     });
 
+    test('AC: the composer in Note mode, with the @mention menu open, is axe clean (M1-21)', async ({
+      page,
+      expectAccessible,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== 'chromium-desktop', 'runs once');
+      await mockSignedInApi(page);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto('/inbox/01900000-0000-7000-8000-00000000c000');
+      await expect(page.getByRole('article', { name: 'Note by Ravi Kumar' })).toBeVisible();
+      await page.getByRole('radio', { name: 'Note' }).click();
+      const box = page.getByRole('combobox', { name: 'Private note for your team' });
+      await box.click();
+      await box.pressSequentially('@');
+      await expect(page.getByRole('option').first()).toBeVisible();
+      await expectAccessible();
+    });
+
     test('key screens match their baselines', async ({ page }) => {
       await mockSignedInApi(page);
       await page.goto('/');

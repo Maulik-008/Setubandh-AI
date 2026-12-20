@@ -40,7 +40,26 @@ export const messageStatusEventSchema = z.object({
 });
 export type MessageStatusEvent = z.infer<typeof messageStatusEventSchema>;
 
+/** A private note was added to a conversation (M1-21); the client refetches its notes. */
+export const noteCreatedEventSchema = z.object({
+  workspaceId: z.uuid(),
+  conversationId: z.uuid(),
+  noteId: z.uuid(),
+});
+export type NoteCreatedEvent = z.infer<typeof noteCreatedEventSchema>;
+
+/** Sent only to the member it is for (M1-21 mentions; the notification centre is M1-29). */
+export const notificationCreatedEventSchema = z.object({
+  workspaceId: z.uuid(),
+  notificationId: z.uuid(),
+  type: z.enum(['mention']),
+  conversationId: z.uuid(),
+});
+export type NotificationCreatedEvent = z.infer<typeof notificationCreatedEventSchema>;
+
 export interface ServerToClientEvents {
+  'note.created': (event: NoteCreatedEvent) => void;
+  'notification.created': (event: NotificationCreatedEvent) => void;
   'message.created': (event: MessageCreatedEvent) => void;
   'conversation.updated': (event: ConversationUpdatedEvent) => void;
   'message.status': (event: MessageStatusEvent) => void;

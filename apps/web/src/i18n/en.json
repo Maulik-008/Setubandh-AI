@@ -217,7 +217,19 @@
       "uploadFailed": "{{name}} could not be attached: {{reason}}",
       "oneFile": "Attach one file at a time.",
       "tooLong": "Shorten the reply to {{max}} characters.",
-      "readOnly": "You can read this conversation. Replying needs the \"Reply\" permission."
+      "readOnly": "You can read this conversation. Replying needs the \"Reply\" permission.",
+      "mode": "Reply to the customer, or write a private note",
+      "reply": "Reply",
+      "note": "Note"
+    },
+    "notes": {
+      "label": "Note by {{name}}",
+      "badge": "Note",
+      "private": "Only your team sees notes",
+      "inputLabel": "Private note for your team",
+      "placeholder": "Write a note for your team. Type @ to mention a teammate.",
+      "noMatch": "No teammate with that name",
+      "failed": "The note was not saved: {{reason}} Your text is kept."
     }
   },
   "notFound": {

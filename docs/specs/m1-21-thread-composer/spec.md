@@ -1,7 +1,7 @@
 # M1-21: Thread and composer
 
 Ticket: M1-21
-Status: in progress. Slices 1 and 2 of 4 are done (2026-12-20).
+Status: in progress. Slices 1 to 3 of 4 are done (2026-12-20).
 Plan: [docs/plan/01-mvp-1-unified-inbox.md §8, week 5](../../plan/01-mvp-1-unified-inbox.md)
 Requirements:
 - P2-07, FR-INBOX-10..13, 16, 47
@@ -19,8 +19,8 @@ The inbox lists conversations (M1-20), but an agent cannot read a conversation o
 The ticket is well past ~600 changed lines, so it lands in four reviewable slices:
 
 1. **Thread read path (done).** Thread API, every message type rendered, live delivery ticks.
-2. **Send.** `POST /v1/conversations/:id/messages` with `Idempotency-Key`, an outbound queue in the worker using `WhatsAppSender`, `message_external_ids` written on send, failed reason plus `POST …/messages/:mid/retry`, and the composer (text, emoji, attachments, Enter to send).
-3. **Notes and mentions.** The `notes` table (§11.3, RLS and an isolation test), `POST /v1/conversations/:id/notes`, notes in the thread as tint-amber "Note" cards, `@mention` picker, and a mention notification. The notification centre itself is M1-29.
+2. **Send (done).** `POST /v1/conversations/:id/messages` with `Idempotency-Key`, an outbound queue in the worker using `WhatsAppSender`, `message_external_ids` written on send, failed reason plus `POST …/messages/:mid/retry`, and the composer (text, emoji, attachments, Enter to send).
+3. **Notes and mentions (done).** The `notes` table (§11.3, RLS and an isolation test), `POST /v1/conversations/:id/notes`, notes in the thread as tint-amber "Note" cards, `@mention` picker, and a mention notification. The notification centre itself is M1-29.
 4. **Saved replies.** The `canned_responses` table, CRUD with `saved_replies.manage_own` and `saved_replies.manage_shared`, the `/` picker and chips in the composer, and variables (`{{contact.first_name}}`, `{{agent.name}}`).
 
 ## Slice 1: thread read path
@@ -133,3 +133,47 @@ Elsewhere in the web app:
 | Attachments | API: "AC: sends an attached file…", "refuses a file that is not uploaded yet, and audio with a caption". Worker: "uploads an attached file to Meta…". Web: "AC: attaches a file…". Sandbox: a PDF with a caption reached the fake Meta |
 | Permissions and isolation | API: 403 without `inbox.reply`, 404 for a conversation the agent cannot see; isolation suite fixtures for both POST routes; DB isolation seed for `message_idempotency_keys`. Web: "a member without Reply…" |
 | Accessibility | `e2e/app.spec.ts` axe sweep (the open thread now includes the composer) at 375 and 1280 px, light and dark |
+
+## Slice 3: private notes and @mentions
+
+### What it adds
+
+- **Shared:** `createNoteRequestSchema` (body 1 to 4,000 characters after trimming; up to 20 mentioned membership ids, duplicates removed), `noteSchema`, `noteListResponseSchema`. App events `note.created` and `notification.created`. Realtime events `note.created` (to the conversation's audience) and `notification.created` (to the mentioned member only).
+- **Database:** migration 0020 adds two tables. Both have RLS (USING and WITH CHECK), FORCE RLS, an index that starts with `tenant_id`, and a seed row in the isolation suite.
+  - `notes`: conversation (cascade), author membership, body, `mentions uuid[]`.
+  - `notifications`: membership, type (`mention`), `data jsonb`, `read_at`. M1-29 builds the notification centre on this table.
+
+#### API
+
+| Route | Permission | Behaviour |
+|---|---|---|
+| `GET /v1/conversations/:id/notes` | any member who can see the conversation | The newest 500 notes, oldest first, with author and mentioned names. A member who left shows as "Former member". 404 when the viewer cannot see the conversation |
+| `POST /v1/conversations/:id/notes` | `inbox.reply` | Stores the note and one `mention` notification per mentioned member in one transaction, then publishes `note.created` and `notification.created`. Answers 201. 422 when a mention is not a current member, or is a member who cannot see this conversation (an agent without "see all" who is not assigned). Mentioning yourself is allowed and sends no notification. Nothing is sent to the customer |
+
+The notification's `data` holds the conversation, the note, the author and a 140-character excerpt, so M1-29 can show it without another read.
+
+#### Web
+
+- The thread merges messages and notes by time. A note is a tint-amber card with a "Note" pill, the author and time, and `@Name` mentions in bold. Its accessible name is "Note by {name}". While older messages are still unloaded, notes older than the oldest loaded message stay hidden, so they never appear out of order.
+- The composer has a **Reply / Note** switch (Astryx `SegmentedControl`). In Note mode:
+  - the frame turns tint-amber and says "Only your team sees notes";
+  - attachments are hidden;
+  - typing `@` opens a picker of the workspace's members (Astryx typeahead trigger) that inserts an `@Name` token;
+  - Enter saves the note. Only mentions whose token is still in the text are sent.
+- A `note.created` event refetches only that conversation's notes.
+
+### Decisions
+
+- **Notes are a separate table, not a message direction.** Every message path (send, retry, status, preview, unread) then stays customer-facing by construction, and a note can never reach Meta.
+- **The server checks who may be mentioned.** It answers 422 rather than quietly dropping the mention, so the author knows the teammate was not told.
+- **`notification.created` goes to the member's own room**, never to the workspace, so other members cannot see whom a note mentioned before they open it.
+
+### Acceptance criteria and tests (slice 3)
+
+| Criterion | Test |
+|---|---|
+| Notes are stored and shown in the thread, never sent | API: `notes.int.test.ts` (create and list, nothing in `messages`, no outbound job). Web: `thread.browser.test.tsx` "AC: notes show as amber Note cards…", "AC: Note mode saves a note… and never sends to the customer". Sandbox: a note with an @mention saved, 0 outbound messages, 0 sends at the fake Meta |
+| @mention notifies the mentioned member | API: `notes.int.test.ts` (a notification row for each mentioned member, none for the author; 422 for a non-member and for a member who cannot see the conversation); `realtime.int.test.ts` "notification.created reaches only that member". Web: "a mention removed from the text before saving is not sent", "shows why a note was refused…". Sandbox: the notification row for Asha holds the author and excerpt |
+| Live for the team | API: `realtime.int.test.ts` "relays note.created…". Web: `bind.test.ts` "refetches only that conversation's notes…", `thread.browser.test.tsx` "AC (live): a note.created event…". Sandbox: a second browser (Asha) showed the note within a few milliseconds of saving |
+| Permissions and isolation | API: 403 without `inbox.reply`, 404 for a conversation the agent cannot see; isolation suite fixtures for GET and POST `…/notes`; DB isolation seeds for `notes` and `notifications` |
+| Accessibility | `e2e/app.spec.ts` "the composer in Note mode, with the @mention menu open, is axe clean" (light and dark), and the axe sweep of the open thread, which now has a note card |

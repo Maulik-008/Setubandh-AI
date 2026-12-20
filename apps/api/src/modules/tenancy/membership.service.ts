@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { permissionsFor } from '@setubandh/shared';
+import { permissionsFor, type Permission } from '@setubandh/shared';
 import { TenancyRepository } from './tenancy.repository';
 import type { WorkspaceContext } from './tenant.guard';
 
@@ -28,5 +28,19 @@ export class MembershipService {
     if (membershipIds.length === 0) return new Map();
     const rows = await this.repo.memberNames(tenantId, membershipIds);
     return new Map(rows.map((r) => [r.id, r.name]));
+  }
+
+  /** Active members with their names and permissions; ids that are not active members are left out. */
+  async activeMembers(
+    tenantId: string,
+    membershipIds: string[],
+  ): Promise<{ membershipId: string; name: string; permissions: Permission[] }[]> {
+    if (membershipIds.length === 0) return [];
+    const rows = await this.repo.activeMembers(tenantId, membershipIds);
+    return rows.map((r) => ({
+      membershipId: r.id,
+      name: r.name,
+      permissions: [...permissionsFor(r.role, r)],
+    }));
   }
 }

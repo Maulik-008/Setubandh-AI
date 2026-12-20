@@ -86,6 +86,14 @@ describe('bindRealtime (M1-19)', () => {
     expect(keys()).toEqual([['ws-a', 'conversations', 'thread', 'c1']]);
   });
 
+  it('refetches only that conversation’s notes when a teammate adds one (M1-21)', () => {
+    const { socket, keys } = setup();
+    socket.serverConnects();
+    socket.emit('note.created', { workspaceId: 'ws-a', conversationId: 'c1', noteId: 'n1' });
+    socket.emit('note.created', { workspaceId: 'ws-b', conversationId: 'c2', noteId: 'n2' });
+    expect(keys()).toEqual([['ws-a', 'conversations', 'thread', 'c1', 'notes']]);
+  });
+
   it('refetches the workspace after a reconnect, not on the first connect', () => {
     const { socket, keys } = setup();
     socket.serverConnects();

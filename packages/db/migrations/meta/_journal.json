@@ -141,6 +141,13 @@
       "when": 1797759893698,
       "tag": "0019_message_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797761186472,
+      "tag": "0020_notes_notifications",
+      "breakpoints": true
     }
   ]
 }

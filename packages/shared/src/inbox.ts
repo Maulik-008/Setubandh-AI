@@ -252,3 +252,44 @@ export const sendMessageRequestSchema = z
 export type SendMessageRequest = z.infer<typeof sendMessageRequestSchema>;
 
 export const messageParamsSchema = z.object({ id: z.uuid(), messageId: z.uuid() }).strict();
+
+// Notes and mentions (M1-21 slice 3; FR-INBOX-16). ----------------------------------------------
+
+export const NOTE_BODY_MAX = 4000;
+export const NOTE_MENTIONS_MAX = 20;
+
+/** `POST /v1/conversations/:id/notes`. `mentions` are membership ids of teammates to notify. */
+export const createNoteRequestSchema = z
+  .object({
+    body: z
+      .string()
+      .trim()
+      .min(1, 'Write the note first.')
+      .max(NOTE_BODY_MAX, `Shorten the note to ${NOTE_BODY_MAX} characters.`),
+    mentions: z
+      .array(z.uuid())
+      .max(NOTE_MENTIONS_MAX, `Mention at most ${NOTE_MENTIONS_MAX} teammates.`)
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .strict()
+  .openapi('CreateNoteRequest');
+export type CreateNoteRequest = z.infer<typeof createNoteRequestSchema>;
+
+const notePersonSchema = z.object({ membershipId: z.uuid(), name: z.string() });
+
+/** A private note in the thread. Never sent to the customer. */
+export const noteSchema = z
+  .object({
+    id: z.uuid(),
+    conversationId: z.uuid(),
+    author: notePersonSchema,
+    body: z.string(),
+    mentions: z.array(notePersonSchema),
+    createdAt: z.iso.datetime(),
+  })
+  .openapi('Note');
+export type Note = z.infer<typeof noteSchema>;
+
+export const noteListResponseSchema = z.object({ data: z.array(noteSchema) }).openapi('NoteList');
+export type NoteListResponse = z.infer<typeof noteListResponseSchema>;

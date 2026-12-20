@@ -1,4 +1,4 @@
-import type { ConversationListItem, ThreadMessage } from '@setubandh/shared';
+import type { ConversationListItem, Note, ThreadMessage } from '@setubandh/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -158,6 +158,7 @@ function mockThread(oldestFirst: ThreadMessage[]): Log {
         nextCursor: end < newest.length ? String(end) : null,
       });
     }),
+    http.get(`/v1/conversations/${CONVERSATION_ID}/notes`, () => HttpResponse.json({ data: [] })),
     http.get('/v1/attachments/:id', () =>
       HttpResponse.json({
         url: PIXEL,
@@ -508,5 +509,203 @@ describe('the composer (M1-21)', () => {
     expect(await screen.findByText(/Replying needs the "Reply" permission/)).toBeVisible();
     expect(screen.queryByRole('textbox', { name: /Reply to/ })).toBeNull();
     expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
+// Slice 3: private notes and @mentions. ---------------------------------------------------------
+
+const ASHA = {
+  id: id(0xc2),
+  userId: id(0x2),
+  name: 'Asha Agent',
+  email: 'asha@example.com',
+  role: 'agent',
+  joinedAt: '2026-11-10T09:00:00.000Z',
+};
+const BHAVIN = { ...ASHA, id: id(0xc3), userId: id(0x3), name: 'Bhavin Shah', email: 'b@x.test' };
+
+function note(at: string, body: string, overrides: Partial<Note> = {}): Note {
+  return {
+    id: id(0x5000 + Date.parse(at) / 60_000),
+    conversationId: CONVERSATION_ID,
+    author: { membershipId: id(0xf2), name: 'Sana Owner' },
+    body,
+    mentions: [],
+    createdAt: at,
+    ...overrides,
+  };
+}
+
+interface NoteLog {
+  notes: Record<string, unknown>[];
+  messages: number;
+  noteReads: number;
+}
+
+/** GET/POST …/notes over `stored`; `reject` answers the next POST with 422. */
+function mockNotes(stored: Note[], options: { reject?: string } = {}): NoteLog {
+  const log: NoteLog = { notes: [], messages: 0, noteReads: 0 };
+  let reject = options.reject;
+  worker.use(
+    http.get('/v1/members', () => HttpResponse.json({ members: [ASHA, BHAVIN] })),
+    http.get(`/v1/conversations/${CONVERSATION_ID}/notes`, () => {
+      log.noteReads += 1;
+      return HttpResponse.json({ data: stored });
+    }),
+    http.post(`/v1/conversations/${CONVERSATION_ID}/notes`, async ({ request }) => {
+      const body = (await request.json()) as { body: string; mentions: string[] };
+      log.notes.push(body);
+      if (reject) {
+        const reason = reject;
+        reject = undefined;
+        return apiError(422, 'VALIDATION', reason);
+      }
+      const created = note(new Date().toISOString(), body.body, {
+        mentions: body.mentions.map((m) => ({
+          membershipId: m,
+          name: [ASHA, BHAVIN].find((x) => x.id === m)!.name,
+        })),
+      });
+      stored.push(created);
+      return HttpResponse.json(created, { status: 201 });
+    }),
+    http.post(`/v1/conversations/${CONVERSATION_ID}/messages`, () => {
+      log.messages += 1;
+      return apiError(500, 'INTERNAL', 'A note must never be sent as a message.');
+    }),
+  );
+  return log;
+}
+
+const noteMode = async () => userEvent.click(await screen.findByRole('radio', { name: 'Note' }));
+const noteBox = () => screen.findByRole('combobox', { name: 'Private note for your team' });
+
+describe('private notes (M1-21)', () => {
+  beforeEach(async () => {
+    await page.viewport(1280, 900);
+    mockSession(true);
+    mockWorkspaces();
+  });
+
+  it('AC: notes show as amber "Note" cards between messages, in time order', async () => {
+    n = 0;
+    const messages = [
+      message({ type: 'text', text: 'Is the silk dupatta in stock?' }),
+      message({ type: 'text', text: 'And in maroon?' }),
+    ];
+    mockThread(messages);
+    mockNotes([
+      note('2026-12-19T08:01:30.000Z', 'Checking the godown, @Asha Agent', {
+        mentions: [{ membershipId: ASHA.id, name: 'Asha Agent' }],
+      }),
+    ]);
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    const card = await view.findByRole('article', { name: 'Note by Sana Owner' });
+    expect(card).toHaveClass('bg-tint-amber');
+    expect(within(card).getByText('Note')).toBeVisible();
+    expect(within(card).getByText('@Asha Agent').tagName).toBe('STRONG');
+    const text = (await items()).map((li) => li.textContent ?? '');
+    const first = text.findIndex((t) => t.includes('silk dupatta'));
+    const noteAt = text.findIndex((t) => t.includes('Checking the godown'));
+    const second = text.findIndex((t) => t.includes('And in maroon?'));
+    expect(first).toBeLessThan(noteAt);
+    expect(noteAt).toBeLessThan(second);
+  });
+
+  it('AC: Note mode saves a note with the picked @mention and never sends to the customer', async () => {
+    mockThread(everyType());
+    const log = mockNotes([]);
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await noteMode();
+    expect(await screen.findByText('Only your team sees notes')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Attach a file' })).toBeNull();
+    const box = await noteBox();
+    await userEvent.click(box);
+    await userEvent.keyboard('Please call back, @As');
+    await userEvent.click(await screen.findByRole('option', { name: /Asha Agent/ }));
+    await userEvent.keyboard(' thanks{Enter}');
+
+    await waitFor(() => expect(log.notes).toHaveLength(1));
+    expect(log.notes[0]!.mentions).toEqual([ASHA.id]);
+    expect(String(log.notes[0]!.body)).toMatch(/^Please call back, @Asha Agent\s+thanks$/);
+    expect(log.messages).toBe(0);
+    const card = await within(await thread()).findByRole('article', { name: 'Note by Sana Owner' });
+    expect(card).toHaveTextContent('Please call back');
+    await waitFor(() => expect(box.textContent?.trim()).toBe(''));
+  });
+
+  it('a mention removed from the text before saving is not sent', async () => {
+    mockThread(everyType());
+    const log = mockNotes([]);
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await noteMode();
+    const box = await noteBox();
+    await userEvent.click(box);
+    await userEvent.keyboard('@Bh');
+    await userEvent.click(await screen.findByRole('option', { name: /Bhavin Shah/ }));
+    // Backspace over the space and the token.
+    await userEvent.keyboard('{Backspace}{Backspace}{Backspace}');
+    await userEvent.keyboard('Never mind, I have it{Enter}');
+    await waitFor(() => expect(log.notes).toHaveLength(1));
+    expect(log.notes[0]!.mentions).toEqual([]);
+    expect(String(log.notes[0]!.body)).not.toContain('@Bhavin');
+  });
+
+  it('shows why a note was refused and keeps the text', async () => {
+    mockThread(everyType());
+    const log = mockNotes([], { reject: 'Mention a current member of this workspace.' });
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await noteMode();
+    const box = await noteBox();
+    await userEvent.click(box);
+    await userEvent.keyboard('Hold the order{Enter}');
+    expect(
+      await screen.findByText(
+        'The note was not saved: Mention a current member of this workspace. Your text is kept.',
+      ),
+    ).toBeVisible();
+    expect(box.textContent).toContain('Hold the order');
+    expect(log.messages).toBe(0);
+  });
+
+  it('switching back to Reply sends a reply again', async () => {
+    mockThread(everyType());
+    mockNotes([]);
+    const sends = mockSending();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await noteMode();
+    await noteBox();
+    await userEvent.click(screen.getByRole('radio', { name: 'Reply' }));
+    expect(screen.queryByText('Only your team sees notes')).toBeNull();
+    await userEvent.click(await replyBox());
+    await userEvent.keyboard('Hello{Enter}');
+    await waitFor(() => expect(sends.sends).toHaveLength(1));
+  });
+
+  it('AC (live): a note.created event refetches the notes and shows the new card', async () => {
+    mockThread(everyType());
+    const stored: Note[] = [];
+    const log = mockNotes(stored);
+    const { realtime } = renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    await view.findByText('Yes, maroon is in stock.');
+    realtime.serverConnects();
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
+    const before = log.noteReads;
+    stored.push(
+      note(new Date().toISOString(), 'Courier booked', {
+        author: { membershipId: ASHA.id, name: 'Asha Agent' },
+      }),
+    );
+    realtime.push('note.created', {
+      workspaceId: WS_A,
+      conversationId: CONVERSATION_ID,
+      noteId: stored[0]!.id,
+    });
+    await waitFor(() => expect(log.noteReads).toBeGreaterThan(before));
+    expect(await view.findByRole('article', { name: 'Note by Asha Agent' })).toHaveTextContent(
+      'Courier booked',
+    );
   });
 });

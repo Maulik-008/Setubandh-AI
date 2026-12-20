@@ -7,6 +7,9 @@ import {
   conversationListQuerySchema,
   conversationListResponseSchema,
   conversationParamsSchema,
+  createNoteRequestSchema,
+  noteListResponseSchema,
+  noteSchema,
   messageListQuerySchema,
   messageParamsSchema,
   sendMessageRequestSchema,
@@ -104,4 +107,27 @@ registerRoute({
   summary: 'Send a failed message again; 409 when it has not failed',
   request: { headers: workspaceHeader, params: messageParamsSchema },
   responses: { 200: { description: 'Queued again', ...json(threadMessageSchema) } },
+});
+
+registerRoute({
+  method: 'get',
+  path: '/v1/conversations/{id}/notes',
+  tags: ['inbox'],
+  summary: 'Private notes on a conversation, oldest first (the newest 500)',
+  request: { headers: workspaceHeader, params: conversationParamsSchema },
+  responses: { 200: { description: 'Notes', ...json(noteListResponseSchema) } },
+});
+
+registerRoute({
+  method: 'post',
+  path: '/v1/conversations/{id}/notes',
+  tags: ['inbox'],
+  summary:
+    'Add a private note (never sent to the customer); each mentioned member who can see the conversation is notified',
+  request: {
+    headers: workspaceHeader,
+    params: conversationParamsSchema,
+    body: { content: { 'application/json': { schema: createNoteRequestSchema } } },
+  },
+  responses: { 201: { description: 'Note', ...json(noteSchema) } },
 });

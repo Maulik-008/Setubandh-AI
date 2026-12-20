@@ -4,7 +4,10 @@ import type {
   ConversationListItem,
   ConversationListResponse,
   ConversationView,
+  CreateNoteRequest,
   MessageListResponse,
+  Note,
+  NoteListResponse,
   ThreadMessage,
   UploadUrlResponse,
 } from '@setubandh/shared';
@@ -247,4 +250,35 @@ export async function uploadAttachment(file: File, signal?: AbortSignal): Promis
     throw new ApiError('UPLOAD_FAILED', 'The file could not be uploaded. Try again.', put.status);
   await api<unknown>(`/v1/files/${ticket.fileId}/complete`, { method: 'POST', signal });
   return ticket.fileId;
+}
+
+// Notes (M1-21 slice 3). ---------------------------------------------------------------------
+
+/** A conversation's private notes, oldest first. */
+export function useNotes(conversationId: string) {
+  const { active } = useWorkspace();
+  return useQuery({
+    queryKey: inboxKeys.notes(active?.id ?? '', conversationId),
+    queryFn: () => api<NoteListResponse>(`/v1/conversations/${conversationId}/notes`),
+    enabled: !!active,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** Adds a private note; it shows in the thread as soon as the server stored it. */
+export function useCreateNote(conversationId: string) {
+  const { active } = useWorkspace();
+  const queryClient = useQueryClient();
+  const workspaceId = active?.id ?? '';
+  return useMutation({
+    mutationFn: (body: CreateNoteRequest) =>
+      api<Note>(`/v1/conversations/${conversationId}/notes`, { method: 'POST', body }),
+    onSuccess: (note) => {
+      queryClient.setQueryData<NoteListResponse>(
+        inboxKeys.notes(workspaceId, conversationId),
+        (data) =>
+          data && !data.data.some((n) => n.id === note.id) ? { data: [...data.data, note] } : data,
+      );
+    },
+  });
 }

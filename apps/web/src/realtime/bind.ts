@@ -10,6 +10,9 @@ export const inboxKeys = {
   /** One conversation's thread (M1-21): under `conversations`, so inbox events refresh it too. */
   thread: (workspaceId: string, conversationId: string) =>
     [workspaceId, 'conversations', 'thread', conversationId] as const,
+  /** Its private notes (M1-21): under the thread, so refreshing the thread refreshes them. */
+  notes: (workspaceId: string, conversationId: string) =>
+    [workspaceId, 'conversations', 'thread', conversationId, 'notes'] as const,
 };
 
 interface BindOptions {
@@ -92,6 +95,14 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
   socket.on('message.created', onInboxEvent);
   socket.on('conversation.updated', onInboxEvent);
   socket.on('message.status', onStatus);
+  // A teammate added a note: refetch only that conversation's notes.
+  const onNote = (event: { workspaceId: string; conversationId: string }) => {
+    if (event.workspaceId !== workspace()) return;
+    void queryClient.invalidateQueries({
+      queryKey: inboxKeys.notes(event.workspaceId, event.conversationId),
+    });
+  };
+  socket.on('note.created', onNote);
 
   return {
     join,
@@ -104,6 +115,7 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
       socket.off('message.created', onInboxEvent);
       socket.off('conversation.updated', onInboxEvent);
       socket.off('message.status', onStatus);
+      socket.off('note.created', onNote);
     },
   };
 }
