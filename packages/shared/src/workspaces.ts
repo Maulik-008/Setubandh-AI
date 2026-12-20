@@ -1,5 +1,5 @@
 import { passwordSchema } from './auth';
-import { AVAILABILITY_STATUSES, MEMBERSHIP_ROLES } from './enums';
+import { AVAILABILITY_STATUSES, MEMBERSHIP_ROLES, TENANT_STATUSES } from './enums';
 import { PERMISSIONS } from './permissions';
 import { z } from './zod';
 
@@ -57,6 +57,8 @@ export const workspaceResponseSchema = z
     permissions: z.array(z.enum(PERMISSIONS)),
     /** My availability in this workspace (shown in the profile menu). */
     availability: z.enum(AVAILABILITY_STATUSES),
+    /** The workspace's status (M1-30): while `suspended`, sending is blocked. */
+    status: z.enum(TENANT_STATUSES),
   })
   .openapi('Workspace');
 

@@ -37,7 +37,13 @@ export type EmailJob = z.infer<typeof emailJobSchema>;
 export const META_QUEUE = 'meta';
 export const META_EVENT_JOB = 'meta.event';
 
-export const metaEventJobSchema = z.object({ webhookEventId: z.uuid() }).strict();
+export const metaEventJobSchema = z
+  .object({
+    webhookEventId: z.uuid(),
+    /** Admin lite replay (M1-30): process again even if the event was processed before. */
+    replay: z.boolean().optional(),
+  })
+  .strict();
 export type MetaEventJob = z.infer<typeof metaEventJobSchema>;
 
 /**

@@ -46,6 +46,10 @@ export const tenants = pgTable(
     /** "Assign a conversation to the person who replies first" (M1-23; default on). */
     assignOnReply: boolean('assign_on_reply').notNull().default(true),
     branding: jsonb('branding').$type<Record<string, unknown>>().notNull().default({}),
+    /** Admin lite (M1-30): the status to restore on unsuspend; null when not suspended. */
+    statusBeforeSuspend: text('status_before_suspend').$type<TenantStatus>(),
+    /** Admin lite (M1-30): a note only platform admins see. */
+    internalNote: text('internal_note'),
     ...timestamps,
   },
   () => [check('tenants_status_check', oneOf('status', TENANT_STATUSES))],

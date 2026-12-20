@@ -17,11 +17,14 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-/** Platform admin actions; the first callers arrive with admin lite (M1-30). */
+/** Platform admin actions (Admin lite, M1-30; later the full Super Admin). */
 export const PLATFORM_AUDIT_ACTIONS = [
+  'admin.login',
   'tenant.suspend',
   'tenant.unsuspend',
+  'tenant.note',
   'tenant.change_limits',
+  'webhook.replay',
   'tenant.impersonate',
   'settings.change',
 ] as const;

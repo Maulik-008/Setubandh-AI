@@ -107,6 +107,7 @@ export class WorkspacesService {
       // Recomputed so a settings change shows up in the same response.
       permissions: permissionsFor(ws.role, tenant),
       availability: ws.availability,
+      status: tenant.status,
     };
   }
 }

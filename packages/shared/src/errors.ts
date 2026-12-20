@@ -48,6 +48,14 @@ export const ERROR_CODES = {
     status: 502,
     message: 'Meta could not finish connecting the channel. Nothing was saved; try again.',
   },
+  ADMIN_LOGIN_FAILED: {
+    status: 401,
+    message: 'That email, password or code is not right.',
+  },
+  WORKSPACE_SUSPENDED: {
+    status: 403,
+    message: 'This workspace is suspended, so messages cannot be sent. Contact support.',
+  },
   CHANNEL_DISCONNECTED: {
     status: 409,
     message: 'This channel is disconnected. Reconnect it in Settings › Channels, then send again.',
