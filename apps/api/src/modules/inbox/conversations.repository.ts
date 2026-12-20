@@ -148,6 +148,58 @@ export class ConversationsRepository {
     );
   }
 
+  /**
+   * Open conversations the viewer may see whose last message is the customer's (M1-28 Home),
+   * oldest wait first. Waiting since = the first contact message after the last outbound one
+   * that is not a system event and did not fail. Messages sent from Meta's own inbox count as
+   * answers, so this reads the messages rather than `last_outbound_at`.
+   */
+  async waiting(viewer: InboxViewer, limit: number) {
+    const visible = visibleTo(viewer);
+    const { rows } = await this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
+      tx.execute<{
+        id: string;
+        contact_name: string;
+        channel_type: string;
+        preview: string | null;
+        waiting_since: string;
+        total: number;
+      }>(sql`
+        SELECT w.*, count(*) OVER ()::int AS total FROM (
+          SELECT ${conversations.id} AS id, ${contacts.name} AS contact_name,
+                 ${channels.type} AS channel_type, ${conversations.lastMessagePreview} AS preview,
+                 (SELECT min(m.sent_at) FROM messages m
+                  WHERE m.tenant_id = ${conversations.tenantId} AND m.conversation_id = ${conversations.id}
+                    AND m.direction = 'in' AND m.sender_type = 'contact'
+                    AND m.sent_at > COALESCE((
+                      SELECT max(o.sent_at) FROM messages o
+                      WHERE o.tenant_id = ${conversations.tenantId} AND o.conversation_id = ${conversations.id}
+                        AND o.direction = 'out' AND o.sender_type <> 'system'
+                        AND o.status IS DISTINCT FROM 'failed'
+                    ), '-infinity'::timestamptz)) AS waiting_since
+          FROM ${conversations}
+          INNER JOIN ${contacts} ON ${contacts.id} = ${conversations.contactId}
+          INNER JOIN ${channels} ON ${channels.id} = ${conversations.channelId}
+          WHERE ${conversations.status} = 'open' AND ${conversations.lastInboundAt} IS NOT NULL
+            ${visible ? sql`AND ${visible}` : sql``}
+        ) w
+        WHERE w.waiting_since IS NOT NULL
+        ORDER BY w.waiting_since ASC, w.id
+        LIMIT ${limit}
+      `),
+    );
+    return {
+      total: rows[0]?.total ?? 0,
+      items: rows.map((r) => ({
+        conversationId: r.id,
+        contactName: r.contact_name,
+        channelType: r.channel_type,
+        preview: r.preview,
+        waitingSince: new Date(r.waiting_since),
+      })),
+    };
+  }
+
   /** Every conversation of a contact, newest first, whoever may see it: for realtime events. */
   async contactConversationIds(tenantId: string, contactId: string, limit: number) {
     const rows = await this.db.withTenant(tenantId, null, (tx) =>

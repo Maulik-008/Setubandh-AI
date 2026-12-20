@@ -17,6 +17,7 @@ import { HealthModule } from './modules/health';
 import { WebhooksModule } from './modules/webhooks';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
+import { HomeModule } from './modules/home';
 import { InboxModule } from './modules/inbox';
 import { RealtimeModule } from './modules/realtime';
 import { SavedRepliesModule } from './modules/saved-replies';
@@ -38,6 +39,7 @@ import { SavedRepliesModule } from './modules/saved-replies';
     ChannelsModule,
     InboxModule,
     ContactsModule,
+    HomeModule,
     RealtimeModule,
     SavedRepliesModule,
     WebhooksModule,

@@ -33,4 +33,9 @@ export class InboxAccessService {
   contactConversationIds(tenantId: string, contactId: string, limit: number) {
     return this.conversations.contactConversationIds(tenantId, contactId, limit);
   }
+
+  /** Conversations waiting for a reply that the viewer may see, oldest wait first (M1-28). */
+  waiting(viewer: InboxViewer, limit: number) {
+    return this.conversations.waiting(viewer, limit);
+  }
 }

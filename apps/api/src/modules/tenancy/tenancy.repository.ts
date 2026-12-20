@@ -135,6 +135,21 @@ export class TenancyRepository {
       .where(and(eq(memberships.tenantId, tenantId), inArray(memberships.id, membershipIds)));
   }
 
+  /** Whether the workspace has a second member or any invitation, open or not (M1-28 checklist). */
+  async teamStarted(tenantId: string): Promise<boolean> {
+    const [members] = await this.db.platform
+      .select({ n: count() })
+      .from(memberships)
+      .where(eq(memberships.tenantId, tenantId));
+    if ((members?.n ?? 0) > 1) return true;
+    const invited = await this.db.platform
+      .select({ id: invitations.id })
+      .from(invitations)
+      .where(eq(invitations.tenantId, tenantId))
+      .limit(1);
+    return invited.length > 0;
+  }
+
   /** Active members by membership id, with what shapes their permissions (M1-21 mentions). */
   activeMembers(tenantId: string, membershipIds: string[]) {
     return this.db.platform

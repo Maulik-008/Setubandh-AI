@@ -161,7 +161,7 @@ export interface SeedMessageOptions {
   channelId: string;
   content: Record<string, unknown> & { type: string };
   direction?: 'in' | 'out';
-  senderType?: 'contact' | 'agent' | 'system' | 'ai' | 'automation';
+  senderType?: 'contact' | 'agent' | 'system' | 'ai' | 'automation' | 'outside';
   senderMembershipId?: string | null;
   status?: 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | null;
   errorCode?: string | null;

@@ -24,6 +24,11 @@ export class MembershipService {
     };
   }
 
+  /** Home's "invite a teammate" step (M1-28): another member, or any invitation sent. */
+  teamStarted(tenantId: string): Promise<boolean> {
+    return this.repo.teamStarted(tenantId);
+  }
+
   /** Display names of members of this workspace, by membership id (the inbox list, M1-20). */
   async names(tenantId: string, membershipIds: string[]): Promise<Map<string, string>> {
     if (membershipIds.length === 0) return new Map();
