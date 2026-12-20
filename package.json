@@ -28,7 +28,8 @@
     "db:migrate": "pnpm --filter @setubandh/db db:migrate",
     "db:seed": "pnpm --filter @setubandh/db db:seed",
     "admin:create": "pnpm --filter @setubandh/api admin:create",
-    "ui:audit": "node scripts/ui-audit.mjs"
+    "ui:audit": "node scripts/ui-audit.mjs",
+    "sandbox:admin-code": "node scripts/sandbox.mjs admin-code"
   },
   "devDependencies": {
     "@swc/cli": "0.8.2",

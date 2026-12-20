@@ -4,7 +4,7 @@ import { Text } from '@astryxdesign/core/Text';
 import type { AdminChannelHealth, AdminChannelIssue } from '@setubandh/shared';
 import { HeartPulse } from 'lucide-react';
 import { useChannelHealth } from '../api/admin';
-import { formatDateTime, humanize } from '../components/format';
+import { channelName, formatDateTime, humanize } from '../components/format';
 import { ListState } from '../components/ListState';
 import { PageHeader } from '../components/PageHeader';
 import { ScrollableTable } from '../components/ScrollableTable';
@@ -54,7 +54,7 @@ export function ChannelsPage() {
                   <span className="flex flex-col">
                     <Text size="sm">{r.name}</Text>
                     <Text size="sm" color="secondary">
-                      {humanize(r.type)}
+                      {channelName(r.type)}
                     </Text>
                   </span>
                 ),

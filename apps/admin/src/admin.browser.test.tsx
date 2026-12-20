@@ -276,6 +276,8 @@ describe('channel health and audit (M1-30)', () => {
     expect(within(table).getByText('Needs attention')).toBeVisible();
     expect(within(table).getByText('Token expires within 7 days')).toBeVisible();
     expect(within(table).getByText('Low WhatsApp quality')).toBeVisible();
+    // The channel type keeps its brand spelling.
+    expect(within(table).getByText('WhatsApp', { exact: true })).toBeVisible();
   });
 
   it('says so when every channel is healthy', async () => {

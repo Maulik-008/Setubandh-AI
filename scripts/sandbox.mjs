@@ -4,6 +4,7 @@
 //   pnpm sandbox          start (services, migrations, fake Meta, api, worker, web, demo users)
 //   pnpm sandbox:down     stop the sandbox services (data kept)
 //   pnpm sandbox:reset    stop and delete the sandbox data (database, queues, files, fake Meta)
+//   pnpm sandbox:admin-code  print the sandbox admin's current 6-digit code (M1-30)
 //
 // It never reads or writes your .env: every value below is a local, sandbox-only stand-in. The
 // API refuses the fake Meta URLs in production (packages/env), so these values cannot leak there.
@@ -19,6 +20,7 @@ const command = process.argv[2] ?? 'up';
 
 const SANDBOX_PORTS = {
   web: 5273,
+  admin: 5274,
   api: 3100,
   meta: 4100,
   postgres: 55432,
@@ -34,7 +36,7 @@ const SANDBOX_ENV = {
   // Points the env loader at a file that does not exist, so your own .env is never read.
   SETUBANDH_ENV_FILE: join(stateDir, 'no-dotenv'),
   APP_URL: `http://localhost:${SANDBOX_PORTS.web}`,
-  ADMIN_URL: 'http://localhost:5274',
+  ADMIN_URL: `http://localhost:${SANDBOX_PORTS.admin}`,
   API_URL: `http://localhost:${SANDBOX_PORTS.api}`,
   HOOKS_URL: `http://127.0.0.1:${SANDBOX_PORTS.api}`,
   DATABASE_URL: `postgres://orbit_app:orbit_app_sandbox@127.0.0.1:${SANDBOX_PORTS.postgres}/setubandh`,
@@ -138,17 +140,26 @@ if (command === 'reset') {
   process.exit(0);
 }
 
-if (command !== 'up') {
-  process.stderr.write('Usage: node scripts/sandbox.mjs [up|down|reset]\n');
-  process.exit(1);
-}
-
-mkdirSync(stateDir, { recursive: true });
-{
+/** The API's config needs the push keys too, so set them before any command that runs it. */
+function useSandboxVapid() {
+  mkdirSync(stateDir, { recursive: true });
   const vapid = sandboxVapid();
   env.VAPID_PUBLIC_KEY = vapid.publicKey;
   env.VAPID_PRIVATE_KEY = vapid.privateKey;
 }
+
+if (command === 'admin-code') {
+  useSandboxVapid();
+  run('pnpm', ['--silent', '--filter', '@setubandh/api', 'sandbox:admin', '--code']);
+  process.exit(0);
+}
+
+if (command !== 'up') {
+  process.stderr.write('Usage: node scripts/sandbox.mjs [up|down|reset|admin-code]\n');
+  process.exit(1);
+}
+
+useSandboxVapid();
 
 say('Starting services (Postgres, Valkey, S3, Mailpit) on sandbox ports...');
 run('docker', [...composeArgs, 'up', '-d', '--wait']);
@@ -222,6 +233,15 @@ start('web', 'pnpm', [
   String(SANDBOX_PORTS.web),
   '--strictPort',
 ]);
+start('admin', 'pnpm', [
+  '--filter',
+  '@setubandh/admin',
+  'exec',
+  'vite',
+  '--port',
+  String(SANDBOX_PORTS.admin),
+  '--strictPort',
+]);
 
 async function waitFor(url, what, timeoutMs = 120_000) {
   const end = Date.now() + timeoutMs;
@@ -235,6 +255,17 @@ async function waitFor(url, what, timeoutMs = 120_000) {
     await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error(`${what} did not start within ${timeoutMs / 1000} s (${url})`);
+}
+
+/** The demo platform admin (M1-30), with a fixed TOTP secret; created once. */
+function ensureSandboxAdmin() {
+  const result = spawnSync('pnpm', ['--silent', '--filter', '@setubandh/api', 'sandbox:admin'], {
+    cwd: root,
+    env,
+    encoding: 'utf8',
+  });
+  if (result.status !== 0) throw new Error(`Seeding the sandbox admin failed: ${result.stderr}`);
+  return result.stdout.trim().split('\n').at(-1);
 }
 
 /** Sign the demo owner up through the real API and confirm the email from Mailpit. */
@@ -281,13 +312,18 @@ try {
   await waitFor(`http://127.0.0.1:${SANDBOX_PORTS.meta}/health`, 'Meta sandbox');
   await waitFor(`${SANDBOX_ENV.API_URL}/health/ready`, 'API');
   await waitFor(SANDBOX_ENV.APP_URL, 'Web app');
+  await waitFor(SANDBOX_ENV.ADMIN_URL, 'Admin app');
   const owner = await ensureDemoOwner();
+  const admin = ensureSandboxAdmin();
   say(
     [
       '',
       '\x1b[1mSandbox ready\x1b[0m (no Meta account or real keys used)',
       `  App                 ${SANDBOX_ENV.APP_URL}`,
       `  Sign in             ${DEMO_USERS.owner.email} / ${DEMO_USERS.owner.password} (${owner})`,
+      `  Admin               ${SANDBOX_ENV.ADMIN_URL}`,
+      `  Admin sign in       admin@sandbox.test / Sandbox-Admin-2026! (${admin})`,
+      `  Admin code          pnpm sandbox:admin-code, or TOTP secret KRSXG5CTMVRXEZLUKNSXG5CTMVRXEZLU`,
       `  Customer simulator  http://localhost:${SANDBOX_PORTS.meta}/`,
       `  Emails (Mailpit)    http://localhost:${SANDBOX_PORTS.mailpit}/`,
       `  API docs            ${SANDBOX_ENV.API_URL}/v1/docs`,

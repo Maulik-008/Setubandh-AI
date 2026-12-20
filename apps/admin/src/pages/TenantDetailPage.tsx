@@ -15,7 +15,7 @@ import { useTenant, useTenantAction } from '../api/admin';
 import { errorMessage } from '../api/client';
 import { useAdminCan } from '../auth/AdminSession';
 import { AuditTable } from '../components/AuditTable';
-import { formatDate, formatDateTime, humanize } from '../components/format';
+import { channelName, formatDate, formatDateTime, humanize } from '../components/format';
 import { ReasonDialog } from '../components/ReasonDialog';
 import { ScrollableTable } from '../components/ScrollableTable';
 import { TenantStatus } from '../components/TenantStatus';
@@ -172,7 +172,7 @@ export function TenantDetailPage() {
                     <span className="flex flex-col">
                       <Text size="sm">{c.name}</Text>
                       <Text size="sm" color="secondary">
-                        {humanize(c.type)}
+                        {channelName(c.type)}
                       </Text>
                     </span>
                   ),
