@@ -34,12 +34,21 @@ export {
 export { describeFacebookConnectError } from './meta/page-connect-errors';
 export { parseWhatsAppWebhook } from './whatsapp/parse';
 export { parseInstagramWebhook, parseMessengerWebhook } from './meta/messaging-parse';
+export { mapMessagingErrorCode, messagingErrorMapping } from './meta/messaging-errors';
+export {
+  INSTAGRAM_MEDIA_KINDS,
+  MetaMessagingSender,
+  type MessagingMedia,
+  type MessagingMediaKind,
+  type MessagingProfile,
+} from './meta/messaging-sender';
 export {
   ChannelSendError,
   mapWhatsAppErrorCode,
   TIMEOUT_ERROR,
   toChannelSendError,
   WHATSAPP_ERROR_TABLE,
+  type SendErrorMapping,
 } from './whatsapp/errors';
 export {
   WhatsAppSender,
@@ -48,6 +57,7 @@ export {
   type WhatsAppTemplate,
 } from './whatsapp/sender';
 export {
+  downloadMetaCdnMedia,
   downloadWhatsAppMedia,
   MediaChecksumError,
   MediaTooLargeError,

@@ -61,11 +61,60 @@ export async function downloadWhatsAppMedia(
   if (lookup.file_size !== undefined && lookup.file_size > options.maxBytes) {
     throw new MediaTooLargeError(options.maxBytes);
   }
+  const { bytes, contentType } = await fetchCapped(lookup.url, {
+    headers: { authorization: `Bearer ${options.token}` },
+    maxBytes: options.maxBytes,
+    timeoutMs: options.timeoutMs,
+    fetch: options.fetch,
+  });
+  const digest = createHash('sha256').update(bytes);
+  const hex = digest.copy().digest('hex');
+  if (lookup.sha256 && !matchesChecksum(lookup.sha256, hex, digest.digest('base64'))) {
+    throw new MediaChecksumError();
+  }
+  const mime = lookup.mime_type ?? contentType ?? 'application/octet-stream';
+  return { bytes, mime: mime.split(';')[0]!.trim().toLowerCase(), sha256: hex };
+}
+
+/** Meta's docs show the checksum as hex; some payloads carry base64. Accept either. */
+function matchesChecksum(announced: string, hex: string, base64: string): boolean {
+  return announced.toLowerCase() === hex || announced === base64;
+}
+
+/**
+ * Inbound Messenger and Instagram media (M1-25): the webhook carries a CDN URL that needs no token
+ * and expires, so the worker downloads it straight away. Only http(s) URLs are fetched.
+ */
+export async function downloadMetaCdnMedia(options: {
+  url: string;
+  maxBytes: number;
+  timeoutMs?: number;
+  fetch?: typeof fetch;
+}): Promise<DownloadedMedia> {
+  const protocol = URL.canParse(options.url) ? new URL(options.url).protocol : '';
+  if (protocol !== 'https:' && protocol !== 'http:') {
+    throw new MetaApiError({ message: 'Not a media URL', code: 0, httpStatus: 400 });
+  }
+  const { bytes, contentType } = await fetchCapped(options.url, options);
+  const mime = (contentType ?? 'application/octet-stream').split(';')[0]!.trim().toLowerCase();
+  return { bytes, mime, sha256: createHash('sha256').update(bytes).digest('hex') };
+}
+
+/** GET a file, stopping as soon as it passes `maxBytes`. Errors carry no URL or token. */
+async function fetchCapped(
+  url: string,
+  options: {
+    headers?: Record<string, string>;
+    maxBytes: number;
+    timeoutMs?: number;
+    fetch?: typeof fetch;
+  },
+): Promise<{ bytes: Buffer; contentType: string | null }> {
   const timeoutMs = options.timeoutMs ?? 30_000;
   let response: Response;
   try {
-    response = await (options.fetch ?? fetch)(lookup.url, {
-      headers: { authorization: `Bearer ${options.token}` },
+    response = await (options.fetch ?? fetch)(url, {
+      headers: options.headers,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
@@ -81,7 +130,6 @@ export async function downloadWhatsAppMedia(
       httpStatus: response.status,
     });
   }
-
   const chunks: Buffer[] = [];
   let size = 0;
   const reader = (response.body as ReadableStream<Uint8Array>).getReader();
@@ -95,18 +143,5 @@ export async function downloadWhatsAppMedia(
     }
     chunks.push(Buffer.from(value));
   }
-  const bytes = Buffer.concat(chunks);
-  const digest = createHash('sha256').update(bytes);
-  const hex = digest.copy().digest('hex');
-  if (lookup.sha256 && !matchesChecksum(lookup.sha256, hex, digest.digest('base64'))) {
-    throw new MediaChecksumError();
-  }
-  const mime =
-    lookup.mime_type ?? response.headers.get('content-type') ?? 'application/octet-stream';
-  return { bytes, mime: mime.split(';')[0]!.trim().toLowerCase(), sha256: hex };
-}
-
-/** Meta's docs show the checksum as hex; some payloads carry base64. Accept either. */
-function matchesChecksum(announced: string, hex: string, base64: string): boolean {
-  return announced.toLowerCase() === hex || announced === base64;
+  return { bytes: Buffer.concat(chunks), contentType: response.headers.get('content-type') };
 }

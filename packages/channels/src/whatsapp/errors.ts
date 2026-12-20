@@ -109,17 +109,31 @@ export class ChannelSendError extends Error {
   }
 }
 
+/** How a channel words its errors (WhatsApp by default; Messenger and Instagram in M1-25). */
+export interface SendErrorMapping {
+  map: (code: number, subcode: number | undefined) => MappedChannelError;
+  timeout: MappedChannelError;
+}
+
+const WHATSAPP_MAPPING: SendErrorMapping = {
+  map: (code) => mapWhatsAppErrorCode(code),
+  timeout: TIMEOUT_ERROR,
+};
+
 /** Turn anything a Graph call threw into a `ChannelSendError`. */
-export function toChannelSendError(error: unknown): ChannelSendError {
+export function toChannelSendError(
+  error: unknown,
+  mapping: SendErrorMapping = WHATSAPP_MAPPING,
+): ChannelSendError {
   if (error instanceof ChannelSendError) return error;
   if (error instanceof GraphTimeoutError || error instanceof GraphNetworkError) {
-    return new ChannelSendError(TIMEOUT_ERROR, { cause: error });
+    return new ChannelSendError(mapping.timeout, { cause: error });
   }
   if (error instanceof MetaApiError) {
-    return new ChannelSendError(mapWhatsAppErrorCode(error.code), {
+    return new ChannelSendError(mapping.map(error.code, error.subcode), {
       cause: error,
       fbtraceId: error.fbtraceId,
     });
   }
-  return new ChannelSendError(mapWhatsAppErrorCode(0), { cause: error });
+  return new ChannelSendError(mapping.map(0, undefined), { cause: error });
 }
