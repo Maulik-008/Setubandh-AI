@@ -3,6 +3,9 @@ import { Inject, Logger } from '@nestjs/common';
 import {
   ChannelSendError,
   GraphClient,
+  messagingErrorMapping,
+  MetaMessagingSender,
+  openPageCredentials,
   openWhatsappCredentials,
   toChannelSendError,
   WhatsAppSender,
@@ -20,6 +23,7 @@ import {
   sql,
   waTemplates,
   type Database,
+  type MessengerChannelMeta,
 } from '@setubandh/db';
 import {
   MESSAGE_SEND_JOB,
@@ -38,6 +42,14 @@ export type MessageSendOutcome =
   | { status: 'sent'; externalId: string }
   | { status: 'failed'; code: string }
   | { status: 'skipped'; reason: 'missing' | 'not_queued' };
+
+type LoadedMessage = NonNullable<Awaited<ReturnType<MessageSendProcessor['load']>>>;
+type SendableMedia = Extract<
+  LoadedMessage['content'],
+  { type: 'image' | 'video' | 'audio' | 'document' }
+>;
+const isSendableMedia = (content: LoadedMessage['content']): content is SendableMedia =>
+  ['image', 'video', 'audio', 'document'].includes(content.type);
 
 /** A send that cannot succeed by retrying, with the reason shown under the message. */
 class FinalFailure extends Error {
@@ -88,47 +100,15 @@ export class MessageSendProcessor extends WorkerHost {
         );
       }
       if (!row.recipient) {
-        throw new FinalFailure('no_recipient', 'This customer has no WhatsApp number to reply to.');
+        throw new FinalFailure(
+          'no_recipient',
+          'This customer has no address on this channel to reply to.',
+        );
       }
-      const { accessToken } = openWhatsappCredentials(this.box, row.credentials);
-      const sender = new WhatsAppSender(this.graph, {
-        phoneNumberId: row.phoneNumberId,
-        accessToken,
-      });
-      const content = row.content;
-      let result: { externalId: string };
-      if (content.type === 'text') {
-        result = await sender.sendText(row.recipient, content.text);
-      } else if (
-        content.type === 'image' ||
-        content.type === 'video' ||
-        content.type === 'audio' ||
-        content.type === 'document'
-      ) {
-        if (!row.storageKey || !row.mime) {
-          throw new FinalFailure('file_missing', 'The attached file is no longer available.');
-        }
-        const bytes = await this.storage.get(data.tenantId, row.storageKey);
-        result = await sender.sendMedia(row.recipient, {
-          kind: content.type,
-          bytes,
-          mime: row.mime,
-          filename: row.filename ?? undefined,
-          caption: 'caption' in content ? (content.caption ?? undefined) : undefined,
-        });
-      } else if (content.type === 'template') {
-        const template = await this.template(data.tenantId, row.channelId, content);
-        result = await sender.sendTemplate(row.recipient, {
-          name: content.name,
-          language: content.language,
-          parameters: templatePlaceholders(template).map((p, i) => ({
-            ...p,
-            value: content.variables[i] ?? '',
-          })),
-        });
-      } else {
-        throw new FinalFailure('unsupported', 'This kind of message cannot be sent yet.');
-      }
+      const result =
+        row.channelType === 'whatsapp'
+          ? await this.sendWhatsApp(data, row)
+          : await this.sendMessaging(data, row);
       await this.markSent(data, createdAt, row.channelId, result.externalId);
       await this.publish(data, row.conversationId, 'sent');
       this.logger.log(
@@ -137,7 +117,7 @@ export class MessageSendProcessor extends WorkerHost {
       );
       return { status: 'sent', externalId: result.externalId };
     } catch (error) {
-      const failure = this.classify(error, job);
+      const failure = this.classify(error, job, row.channelType);
       if (!failure) {
         this.logger.warn(
           {
@@ -160,11 +140,80 @@ export class MessageSendProcessor extends WorkerHost {
     }
   }
 
+  private async sendWhatsApp(
+    data: MessageSendJob,
+    row: LoadedMessage,
+  ): Promise<{ externalId: string }> {
+    const { accessToken } = openWhatsappCredentials(this.box, row.credentials);
+    const sender = new WhatsAppSender(this.graph, { phoneNumberId: row.assetId, accessToken });
+    const content = row.content;
+    if (content.type === 'text') return sender.sendText(row.recipient!, content.text);
+    if (isSendableMedia(content)) {
+      const file = await this.file(data, row);
+      return sender.sendMedia(row.recipient!, {
+        kind: content.type,
+        ...file,
+        caption: 'caption' in content ? (content.caption ?? undefined) : undefined,
+      });
+    }
+    if (content.type === 'template') {
+      const template = await this.template(data.tenantId, row.channelId, content);
+      return sender.sendTemplate(row.recipient!, {
+        name: content.name,
+        language: content.language,
+        parameters: templatePlaceholders(template).map((p, i) => ({
+          ...p,
+          value: content.variables[i] ?? '',
+        })),
+      });
+    }
+    throw new FinalFailure('unsupported', 'This kind of message cannot be sent yet.');
+  }
+
+  /** Messenger and Instagram (M1-25): through the Page, with the Page token. */
+  private async sendMessaging(
+    data: MessageSendJob,
+    row: LoadedMessage,
+  ): Promise<{ externalId: string }> {
+    const sender = new MetaMessagingSender(this.graph, {
+      channel: row.channelType === 'instagram' ? 'instagram' : 'messenger',
+      pageId: (row.meta as MessengerChannelMeta).pageId,
+      accessToken: openPageCredentials(this.box, row.credentials).pageAccessToken,
+    });
+    const content = row.content;
+    if (content.type === 'text') return sender.sendText(row.recipient!, content.text);
+    if (isSendableMedia(content)) {
+      const file = await this.file(data, row);
+      return sender.sendMedia(row.recipient!, {
+        kind: content.type,
+        ...file,
+        caption: 'caption' in content ? (content.caption ?? undefined) : undefined,
+      });
+    }
+    throw new FinalFailure('unsupported', 'This kind of message cannot be sent on this channel.');
+  }
+
+  /** The attached file's bytes from object storage. */
+  private async file(data: MessageSendJob, row: LoadedMessage) {
+    if (!row.storageKey || !row.mime) {
+      throw new FinalFailure('file_missing', 'The attached file is no longer available.');
+    }
+    const bytes = await this.storage.get(data.tenantId, row.storageKey);
+    return { bytes, mime: row.mime, filename: row.filename ?? undefined };
+  }
+
   /** Null to retry; otherwise the failure to record now. */
-  private classify(error: unknown, job: Job): { code: string; text: string } | null {
+  private classify(
+    error: unknown,
+    job: Job,
+    channelType: LoadedMessage['channelType'],
+  ): { code: string; text: string } | null {
     if (error instanceof FinalFailure) return { code: error.code, text: error.text };
     const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
-    const sendError: ChannelSendError = toChannelSendError(error);
+    const sendError: ChannelSendError =
+      channelType === 'whatsapp'
+        ? toChannelSendError(error)
+        : toChannelSendError(error, messagingErrorMapping(channelType));
     const mapped = sendError.error;
     const retry =
       mapped.retry === 'backoff' || mapped.retry === 'later'
@@ -213,7 +262,9 @@ export class MessageSendProcessor extends WorkerHost {
           conversationId: messages.conversationId,
           channelId: messages.channelId,
           channelStatus: channels.status,
-          phoneNumberId: channels.externalId,
+          channelType: channels.type,
+          assetId: channels.externalId,
+          meta: channels.externalMeta,
           credentials: channels.credentialsEnc,
           contactId: conversations.contactId,
           storageKey: attachments.storageKey,
@@ -233,7 +284,7 @@ export class MessageSendProcessor extends WorkerHost {
         .where(and(eq(messages.id, data.messageId), eq(messages.createdAt, createdAt)))
         .limit(1);
       if (!found) return undefined;
-      // The customer's id on this channel (the WhatsApp wa_id).
+      // The customer's id on this channel (wa_id, PSID or IGSID).
       const [identity] = await tx
         .select({ externalId: contactIdentities.externalId })
         .from(contactIdentities)

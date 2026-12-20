@@ -1,6 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import {
+  downloadMetaCdnMedia,
   downloadWhatsAppMedia,
   GraphClient,
   MediaTooLargeError,
@@ -60,6 +61,7 @@ export class MediaDownloadProcessor extends WorkerHost {
           status: attachments.status,
           mediaId: attachments.externalMediaId,
           credentials: channels.credentialsEnc,
+          channelType: channels.type,
         })
         .from(attachments)
         .innerJoin(channels, eq(channels.id, attachments.channelId))
@@ -72,12 +74,16 @@ export class MediaDownloadProcessor extends WorkerHost {
     if (!row.mediaId) return this.fail(tenantId, attachmentId, 'no_media_id');
 
     try {
-      const { accessToken } = openWhatsappCredentials(this.box, row.credentials);
-      const media = await downloadWhatsAppMedia(this.graph, {
-        mediaId: row.mediaId,
-        token: accessToken,
-        maxBytes: MEDIA_MAX_BYTES,
-      });
+      // WhatsApp: a Graph lookup with the token. Messenger and Instagram (M1-25): the webhook's
+      // CDN URL, which needs no token.
+      const media =
+        row.channelType === 'whatsapp'
+          ? await downloadWhatsAppMedia(this.graph, {
+              mediaId: row.mediaId,
+              token: openWhatsappCredentials(this.box, row.credentials).accessToken,
+              maxBytes: MEDIA_MAX_BYTES,
+            })
+          : await downloadMetaCdnMedia({ url: row.mediaId, maxBytes: MEDIA_MAX_BYTES });
       const key = attachmentKey(tenantId, attachmentId);
       await this.storage.put(tenantId, key, media.bytes, media.mime);
       await this.db.withTenant(tenantId, null, (tx) =>

@@ -2,7 +2,7 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createSecretBox, sealPageCredentials } from '@setubandh/channels';
 import { migrate } from '@setubandh/db';
-import { META_EVENT_JOB } from '@setubandh/shared';
+import { MEDIA_DOWNLOAD_JOB, MESSAGE_SEND_JOB, META_EVENT_JOB } from '@setubandh/shared';
 import {
   adminQuery,
   createTestDatabase,
@@ -17,6 +17,8 @@ import { uuidv7 } from 'uuidv7';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { ENV } from '../src/core/env';
+import { attachmentKey, MediaDownloadProcessor } from '../src/modules/media';
+import { MessageSendProcessor } from '../src/modules/outbound';
 import { EchoBeforeSendError, MetaEventProcessor } from '../src/modules/webhooks';
 
 // M1-25: Messenger and Instagram deliveries become contacts, conversations and messages; echoes,
@@ -255,6 +257,45 @@ describe('Messenger and Instagram pipeline (M1-25)', () => {
       expect(Date.now() - started).toBeLessThan(5_900);
       expect((await conversationOf(customer))!.contact_name).toBe('Messenger customer');
     }, 15_000);
+
+    it('copies an image from the CDN URL into object storage', async () => {
+      const customer = newCustomer();
+      graph.on('GET', 'photo-1', { body: { pretend: 'jpeg bytes' } });
+      await run(
+        delivery('page', [
+          fromCustomer(customer, {
+            attachments: [{ type: 'image', payload: { url: `${graph.url}/cdn/photo-1` } }],
+          }),
+        ]),
+      );
+      const conversation = await conversationOf(customer);
+      const [attachment] = await q<{ id: string; status: string }>(
+        `SELECT a.id, a.status FROM attachments a JOIN messages m ON m.id = a.message_id
+         WHERE m.conversation_id = $1`,
+        [conversation!.id],
+      );
+      expect(attachment!.status).toBe('pending');
+      // The app's own media worker may get there first; either way the file ends up stored.
+      const outcome = await app.get(MediaDownloadProcessor).process({
+        id: attachment!.id,
+        name: MEDIA_DOWNLOAD_JOB,
+        data: { tenantId: tenant, attachmentId: attachment!.id },
+        attemptsMade: 0,
+        opts: { attempts: 5 },
+      } as unknown as Job);
+      expect(['ready', 'already_done']).toContain(outcome.status);
+      const [stored] = await q<{ status: string; storage_key: string | null }>(
+        `SELECT status, storage_key FROM attachments WHERE id = $1`,
+        [attachment!.id],
+      );
+      expect(stored).toEqual({
+        status: 'ready',
+        storage_key: attachmentKey(tenant, attachment!.id),
+      });
+      // No token goes to the CDN.
+      const cdnCall = graph.calls.find((c) => c.path === 'photo-1')!;
+      expect(cdnCall.headers.authorization).toBeUndefined();
+    });
   });
 
   describe('echoes (AC: a reply typed in Meta Business Suite appears labelled)', () => {
@@ -370,6 +411,73 @@ describe('Messenger and Instagram pipeline (M1-25)', () => {
         ]),
       );
       expect(await statusOf(reply.id)).toBe('read');
+    });
+  });
+
+  describe('AC: agents reply on Messenger and Instagram', () => {
+    const queued = async (
+      object: 'page' | 'instagram',
+      content: Record<string, unknown> = { type: 'text', text: 'Yes, in stock' },
+    ) => {
+      const customer = newCustomer();
+      await run(delivery(object, [fromCustomer(customer, { text: 'Hi' })]));
+      const conversation = await conversationOf(customer);
+      const id = uuidv7();
+      const createdAt = new Date();
+      await q(
+        `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, status, sent_at, created_at)
+         VALUES ($1, $2, $3, $4, 'out', 'agent', $5, $6, 'queued', now(), $7)`,
+        [
+          id,
+          tenant,
+          conversation!.id,
+          conversation!.channel_id,
+          content.type,
+          JSON.stringify(content),
+          createdAt,
+        ],
+      );
+      return { id, createdAt, customer };
+    };
+    const send = (m: { id: string; createdAt: Date }) =>
+      app.get(MessageSendProcessor).process({
+        id: m.id,
+        name: MESSAGE_SEND_JOB,
+        data: { tenantId: tenant, messageId: m.id, messageCreatedAt: m.createdAt.toISOString() },
+        attemptsMade: 0,
+        opts: { attempts: 5 },
+      } as unknown as Job);
+    const row = async (id: string) =>
+      (
+        await q<{ status: string; external_id: string | null; error_text: string | null }>(
+          `SELECT status, external_id, error_text FROM messages WHERE id = $1`,
+          [id],
+        )
+      )[0]!;
+
+    it('sends text to the customer through the Page with the Page token, and records the mid', async () => {
+      for (const object of ['page', 'instagram'] as const) {
+        const m = await queued(object);
+        graph.on('POST', `${PAGE}/messages`, {
+          body: { recipient_id: m.customer, message_id: `m_out-${object}` },
+        });
+        expect(await send(m)).toMatchObject({ status: 'sent', externalId: `m_out-${object}` });
+        const call = graph.calls.filter((c) => c.method === 'POST').at(-1)!;
+        expect(call.headers.authorization).toBe(`Bearer ${TOKEN}`);
+        expect(call.json).toEqual({
+          recipient: { id: m.customer },
+          messaging_type: 'RESPONSE',
+          message: { text: 'Yes, in stock' },
+        });
+        expect(await row(m.id)).toMatchObject({ status: 'sent', external_id: `m_out-${object}` });
+      }
+    });
+
+    it('marks a refused send failed in plain words', async () => {
+      const m = await queued('page');
+      graph.on('POST', `${PAGE}/messages`, { status: 400, body: graphError(551, 'unavailable') });
+      expect(await send(m)).toMatchObject({ status: 'failed', code: '551' });
+      expect((await row(m.id)).error_text).toContain('Messenger could not deliver this message');
     });
   });
 });
