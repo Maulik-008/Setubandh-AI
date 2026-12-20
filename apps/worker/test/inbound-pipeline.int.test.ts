@@ -1002,7 +1002,7 @@ describe('inbound pipeline (M1-18)', () => {
   describe('replay (M1-30)', () => {
     const replayJob = (webhookEventId: string) =>
       ({
-        id: `replay:${webhookEventId}:${Date.now()}`,
+        id: `replay-${webhookEventId}-${Date.now()}`,
         name: META_EVENT_JOB,
         data: { webhookEventId, replay: true },
         attemptsMade: 0,
