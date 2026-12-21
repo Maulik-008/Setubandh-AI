@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AuditModule } from '../audit';
 import { AuthModule } from '../auth';
 import { BillingModule } from '../billing';
+import { ApiRateLimitGuard } from './api-rate-limit.guard';
 import { AcceptInviteController, InvitationsController } from './invitations.controller';
 import { InvitationsService } from './invitations.service';
 import { MembersController, OwnershipController } from './members.controller';
@@ -40,6 +41,8 @@ import './tenancy.openapi';
     InvitationsService,
     MembershipService,
     { provide: APP_GUARD, useClass: TenantGuard },
+    // After TenantGuard, so a workspace request is counted against its workspace too (M1-33).
+    { provide: APP_GUARD, useClass: ApiRateLimitGuard },
   ],
   exports: [MembershipService],
 })

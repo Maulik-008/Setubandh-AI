@@ -7,6 +7,7 @@ import { bootApi } from './support/app';
 describe('CORS', () => {
   let app: NestFastifyApplication;
   const appOrigin = new URL(testEnv().APP_URL ?? '').origin;
+  const adminOrigin = new URL(testEnv().ADMIN_URL ?? '').origin;
   beforeAll(async () => {
     app = await bootApi();
   });
@@ -35,6 +36,30 @@ describe('CORS', () => {
       method: 'GET',
       url: '/health/live',
       headers: { origin: 'https://evil.example' },
+    });
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  // M1-33: the allowlist is exactly the two apps.
+  it('allows a preflight from Admin lite for the admin routes', async () => {
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/admin/tenants',
+      headers: { origin: adminOrigin, 'access-control-request-method': 'POST' },
+    });
+    expect(res.statusCode).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe(adminOrigin);
+  });
+
+  it('gives a preflight from any other origin no grant', async () => {
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/v1/members',
+      headers: {
+        origin: 'https://evil.example',
+        'access-control-request-method': 'DELETE',
+        'access-control-request-headers': 'authorization',
+      },
     });
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });

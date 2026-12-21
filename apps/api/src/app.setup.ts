@@ -15,6 +15,27 @@ export const UNVERSIONED_ROUTES = [
   'admin/{*path}',
 ];
 
+/** The API only answers JSON, so its pages may load nothing and be framed by no one (M1-33). */
+export const API_CSP = "default-src 'none'; frame-ancestors 'none'";
+
+/**
+ * Headers every API response carries (M1-33; requirements §14.3). Swagger UI (/v1/docs, never in
+ * production) is a real page, so it keeps the browser defaults for its scripts and styles. HSTS is
+ * only sent in production, where the API is on HTTPS.
+ */
+export function securityHeaders(nodeEnv: AppEnv['NODE_ENV'], url: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+    'cross-origin-resource-policy': 'same-site',
+  };
+  if (!url.startsWith('/v1/docs')) headers['content-security-policy'] = API_CSP;
+  if (nodeEnv === 'production')
+    headers['strict-transport-security'] = 'max-age=31536000; includeSubDomains';
+  return headers;
+}
+
 /**
  * Nest application options shared by main.ts and API tests. `rawBody` keeps the exact request
  * bytes next to the parsed JSON, so webhook signatures are checked on what was signed (M1-15).
@@ -52,6 +73,7 @@ export async function configureApp(app: NestFastifyApplication, env: AppEnv): Pr
     .getInstance()
     .addHook('onRequest', (request, reply, done) => {
       void reply.header('x-request-id', request.id);
+      void reply.headers(securityHeaders(env.NODE_ENV, request.url));
       done();
     });
   if (env.NODE_ENV !== 'production') setupOpenApi(app);

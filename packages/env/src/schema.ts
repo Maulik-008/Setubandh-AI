@@ -44,6 +44,18 @@ const strongSecret = required.refine((v) => v.length >= 32, {
 const httpUrlWithDefault = (fallback: string) =>
   z.preprocess((v) => (v === undefined || v === '' ? fallback : v), httpUrl);
 
+/** A positive whole number with a default when unset or empty (still listed in .env.example). */
+const positiveIntWithDefault = (fallback: number) =>
+  z.preprocess(
+    (v) => (v === undefined || v === '' ? String(fallback) : v),
+    required
+      .refine((v) => /^[1-9]\d{0,6}$/.test(v), { error: 'must be a whole number from 1' })
+      .transform(Number),
+  );
+
+export const API_USER_REQUESTS_PER_MINUTE_DEFAULT = 300;
+export const API_TENANT_REQUESTS_PER_MINUTE_DEFAULT = 3000;
+
 export const META_GRAPH_DEFAULT_URL = 'https://graph.facebook.com';
 export const META_SDK_DEFAULT_URL = 'https://connect.facebook.net/en_US/sdk.js';
 
@@ -103,6 +115,9 @@ export const envSchema = z.object({
   }),
   /** The grievance officer under India's DPDP Act: name, and how to reach them. */
   LEGAL_GRIEVANCE_OFFICER: required,
+  /** API rate limits per signed-in user and per workspace (M1-33; requirements §5.4). */
+  API_USER_REQUESTS_PER_MINUTE: positiveIntWithDefault(API_USER_REQUESTS_PER_MINUTE_DEFAULT),
+  API_TENANT_REQUESTS_PER_MINUTE: positiveIntWithDefault(API_TENANT_REQUESTS_PER_MINUTE_DEFAULT),
 });
 
 export type Env = z.infer<typeof envSchema>;

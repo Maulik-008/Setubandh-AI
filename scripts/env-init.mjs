@@ -90,6 +90,9 @@ const defaults = {
   VAPID_PUBLIC_KEY: vapid.publicKey,
   VAPID_PRIVATE_KEY: vapid.privateKey,
   SENTRY_DSN: '',
+  // Empty: the defaults (300 a minute per user, 3000 per workspace).
+  API_USER_REQUESTS_PER_MINUTE: '',
+  API_TENANT_REQUESTS_PER_MINUTE: '',
 };
 
 const unknown = [];
