@@ -5,6 +5,10 @@ import {
   CHANNEL_CHECK_JOB,
   DATA_DELETION_JOB,
   dataDeletionJobSchema,
+  RETENTION_CRON,
+  RETENTION_FANOUT_JOB,
+  RETENTION_TENANT_JOB,
+  retentionTenantJobSchema,
   CHANNELS_HEALTH_CRON,
   CHANNELS_HEALTH_JOB,
   channelCheckJobSchema,
@@ -22,6 +26,7 @@ import { DATABASE } from '../../core/database';
 import { HomeMetricsService } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
 import { DataDeletionService } from './data-deletion.service';
+import { RetentionService } from './retention.service';
 import { PLATFORM_QUEUE } from './queue';
 
 export { PLATFORM_QUEUE };
@@ -60,6 +65,7 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
     private readonly health: ChannelHealthService,
     private readonly homeMetrics: HomeMetricsService,
     private readonly dataDeletion: DataDeletionService,
+    private readonly retention: RetentionService,
   ) {
     super();
   }
@@ -85,6 +91,11 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
       HOME_METRICS_FANOUT_JOB,
       { pattern: HOME_METRICS_CRON, tz: 'UTC' },
       { name: HOME_METRICS_FANOUT_JOB },
+    );
+    await this.queue.upsertJobScheduler(
+      RETENTION_FANOUT_JOB,
+      { pattern: RETENTION_CRON, tz: 'UTC' },
+      { name: RETENTION_FANOUT_JOB },
     );
     await this.queue.add(AUDIT_PARTITIONS_JOB, {}, { jobId: `${AUDIT_PARTITIONS_JOB}.boot` });
   }
@@ -129,6 +140,16 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
         const parsed = dataDeletionJobSchema.safeParse(job.data);
         if (!parsed.success) throw new UnrecoverableError('Invalid data deletion job');
         return this.dataDeletion.process(parsed.data.requestId);
+      }
+      case RETENTION_FANOUT_JOB: {
+        const queued = await this.retention.fanOut();
+        this.logger.log({ jobId: job.id, queued }, 'Retention queued');
+        return { queued };
+      }
+      case RETENTION_TENANT_JOB: {
+        const parsed = retentionTenantJobSchema.safeParse(job.data);
+        if (!parsed.success) throw new UnrecoverableError('Invalid retention job');
+        return this.retention.run(parsed.data.tenantId);
       }
       default:
         this.logger.warn({ jobId: job.id, jobName: job.name }, 'Unknown platform job');

@@ -6,6 +6,7 @@ import { ENV, type AppEnv } from '../../core/env';
 import { MetricsModule } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
 import { DataDeletionService } from './data-deletion.service';
+import { RetentionService } from './retention.service';
 import { NotificationsProcessor } from './notifications.processor';
 import { WorkerNotificationsService } from './notifications.service';
 import { PlatformProcessor } from './platform.processor';
@@ -26,6 +27,7 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
     PlatformProcessor,
     ChannelHealthService,
     DataDeletionService,
+    RetentionService,
     NotificationsProcessor,
     WorkerNotificationsService,
     PushService,

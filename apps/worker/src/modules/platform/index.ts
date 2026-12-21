@@ -14,3 +14,4 @@ export {
   PlatformProcessor,
 } from './platform.processor';
 export { DataDeletionService } from './data-deletion.service';
+export { RetentionService, RETENTION_BATCH } from './retention.service';
