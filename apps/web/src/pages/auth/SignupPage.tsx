@@ -122,7 +122,8 @@ export function SignupPage() {
                   htmlName="acceptedTerms"
                   value={field.value === true}
                   onChange={(checked) => field.onChange(checked)}
-                  isRequired
+                  // Said under the label, not as a detached "· Required" column (redesign).
+                  description={t('auth.signup.acceptRequired')}
                   status={
                     fieldState.error?.message
                       ? { type: 'error', message: fieldState.error.message }

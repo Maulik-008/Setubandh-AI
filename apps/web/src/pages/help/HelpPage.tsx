@@ -1,6 +1,8 @@
 import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
+import { CATEGORY_CLASSES, LineIcon } from '@setubandh/ui';
+import { MessageCircle, MessagesSquare, Timer, UsersRound, type LucideIcon } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLegalInfo } from '../../api/legal';
@@ -88,6 +90,20 @@ export function HelpArticlePage({ slug }: { slug: HelpSlug }) {
 }
 
 /** The list of help articles (M1-35). */
+/** One hue per guide, by what it is about: channels keep their own hues (static class lists). */
+const GUIDE_CHIP: Record<HelpSlug, string> = {
+  'connect-whatsapp': [CATEGORY_CLASSES.emerald.chip, CATEGORY_CLASSES.emerald.glyph].join(' '),
+  'connect-facebook-instagram': [CATEGORY_CLASSES.blue.chip, CATEGORY_CLASSES.blue.glyph].join(' '),
+  'invite-your-team': [CATEGORY_CLASSES.violet.chip, CATEGORY_CLASSES.violet.glyph].join(' '),
+  '24-hour-window': [CATEGORY_CLASSES.amber.chip, CATEGORY_CLASSES.amber.glyph].join(' '),
+};
+const GUIDE_ICON: Record<HelpSlug, LucideIcon> = {
+  'connect-whatsapp': MessageCircle,
+  'connect-facebook-instagram': MessagesSquare,
+  'invite-your-team': UsersRound,
+  '24-hour-window': Timer,
+};
+
 export function HelpIndexPage() {
   const { t } = useTranslation();
   usePageTitle(t('help.title'));
@@ -97,13 +113,27 @@ export function HelpIndexPage() {
         <Heading level={1}>{t('help.title')}</Heading>
         <p className="text-base leading-relaxed text-pretty">{t('help.lead')}</p>
       </header>
-      <ul className="flex flex-col gap-5">
+      {/* Redesign: each guide is a hairline tile with its category chip; the title is the link. */}
+      <ul className="grid gap-3 sm:grid-cols-2">
         {HELP_SLUGS.map((slug) => (
-          <li key={slug} className="flex flex-col gap-1">
+          <li
+            key={slug}
+            className="flex flex-col gap-3 rounded-[24px] border border-border bg-surface-1 p-5"
+          >
+            <span
+              className={['grid size-9 place-items-center rounded-full', GUIDE_CHIP[slug]].join(
+                ' ',
+              )}
+              aria-hidden
+            >
+              <LineIcon icon={GUIDE_ICON[slug]} />
+            </span>
             <Link href={helpPath(slug)}>
-              <span className="text-lg font-semibold">{HELP_ARTICLES[slug].title}</span>
+              <span className="text-[17px] font-semibold">{HELP_ARTICLES[slug].title}</span>
             </Link>
-            <Text color="secondary">{HELP_ARTICLES[slug].summary}</Text>
+            <Text color="secondary" size="sm">
+              {HELP_ARTICLES[slug].summary}
+            </Text>
           </li>
         ))}
       </ul>

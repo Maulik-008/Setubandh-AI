@@ -66,7 +66,8 @@
       "inviteCodeHelp": "Signup is by invitation during the private beta. Use the code we sent you.",
       "acceptTerms": "I accept the Terms of Service, Privacy Policy and Acceptable Use Policy",
       "readTerms": "Read the",
-      "readTermsEnd": " (each opens in a new tab)."
+      "readTermsEnd": " (each opens in a new tab).",
+      "acceptRequired": "Required to create an account."
     },
     "checkInbox": {
       "title": "Check your inbox",
@@ -112,6 +113,15 @@
       "verify": "The link is missing, used or expired. Enter your email and we will send a new one.",
       "invite": "The invitation link is missing, used or expired. Ask the person who invited you to send it again.",
       "newReset": "Ask for a new link"
+    },
+    "aside": {
+      "eyebrow": "One inbox",
+      "title": "Every customer message, one calm place.",
+      "points": {
+        "channels": "WhatsApp, Instagram and Messenger side by side.",
+        "window": "See how long each 24-hour reply window has left.",
+        "team": "Assign, note and resolve together with your team."
+      }
     }
   },
   "nav": {

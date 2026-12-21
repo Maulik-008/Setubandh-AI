@@ -1,6 +1,6 @@
 import { Link } from '@astryxdesign/core/Link';
 import { LEGAL_PAGES } from '@setubandh/shared';
-import { ColorModeToggle } from '@setubandh/ui';
+import { BrandLockup, ColorModeToggle } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router';
 
@@ -11,9 +11,7 @@ export function LegalLayout() {
     <main className="flex min-h-dvh flex-col items-center bg-body px-4 py-6 sm:px-6 lg:px-8">
       <header className="flex w-full max-w-5xl items-center justify-between">
         <Link href="/" label={t('brand.home')}>
-          <span className="font-mono text-sm font-semibold tracking-tight text-primary">
-            {t('brand.name')}
-          </span>
+          <BrandLockup />
         </Link>
         <ColorModeToggle />
       </header>

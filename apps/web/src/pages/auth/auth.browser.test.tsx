@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { worker } from '../../test/msw';
 import {
   apiError,
@@ -21,6 +21,24 @@ const acceptTerms = async () => {
 };
 
 describe('auth screens (real Chromium, MSW-mocked API)', () => {
+  it('redesign: the lockup heads the page; from lg a showcase tile names what the product does', async () => {
+    await page.viewport(1280, 900);
+    mockSession(false);
+    renderApp('/signup');
+    expect(await screen.findByRole('link', { name: 'Setubandh AI home' })).toBeVisible();
+    const aside = await screen.findByRole('complementary', {
+      name: 'Every customer message, one calm place.',
+    });
+    expect(aside).toBeVisible();
+    expect(aside).toHaveClass('bg-tint-blue');
+    expect(within(aside).getAllByRole('listitem')).toHaveLength(3);
+    // The consent says it is required in words under its label.
+    expect(screen.getByText('Required to create an account.')).toBeVisible();
+
+    await page.viewport(390, 800);
+    await waitFor(() => expect(aside).not.toBeVisible());
+  });
+
   it('sends a signed-out visitor to /login with next, then back after signing in', async () => {
     mockSession(false);
     mockWorkspaces(); // lands in the app shell
