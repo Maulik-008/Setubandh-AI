@@ -1,6 +1,6 @@
 # M1-34 Backups, monitoring, load test
 
-Status: in progress
+Status: done (production-size drill and load runs pending the server)
 
 Plan: `docs/plan/01-mvp-1-unified-inbox.md` M1-34. Requirements: §14.1 (performance targets),
 §14.2 (availability), §14.6 (observability), §15.2 (production topology), §15.5 (backups).
@@ -102,14 +102,16 @@ Out:
 
 ### Load test (`load/`)
 
-- `seed-agents.mjs`: with `DATABASE_ADMIN_URL` and `JWT_ACCESS_SECRET` of a test environment,
+- `seed-agents.mjs`: on the sandbox database (admin URL and `JWT_ACCESS_SECRET` from the sandbox env),
   creates 100 workspaces with 3 agents each and 200 conversations per workspace, and writes access
   tokens to a file the inbox script reads. Refuses to run when `NODE_ENV=production`.
 - `k6/webhooks.js`: constant arrival rate 100/s for 10 minutes of signed Meta payloads;
   thresholds `http_req_duration p(99)<300`, `http_req_failed rate<0.001`.
 - `k6/inbox.js`: 300 VUs, each an agent listing the inbox with 1 to 3 s pauses (realistic, under
   the per-user limit); threshold `p(95)<300`.
-- Run with the `grafana/k6` image (pinned).
+- `local-target.mjs`: the built API and worker with `NODE_ENV=production` on the sandbox's Postgres
+  and Valkey (API :3200, metrics :9464/:9465), so the numbers are not a dev server's.
+- Run with the `grafana/k6:1.8.0` image; `load/README.md` has the steps.
 
 ## Acceptance criteria and tests
 
@@ -127,3 +129,33 @@ Out:
 
 - The drill and load runs on the production-size server and staging.
 - Real R2 bucket, real Sentry project, Uptime Kuma monitors, alert email delivery.
+
+## Evidence
+
+Machine: this container, 4 vCPU (Xeon 2.3 GHz), 15 GB RAM, everything on one host (Postgres 18,
+Valkey 8.1, API, worker and k6 together), so the numbers include k6 competing for the CPU.
+Data: 100 workspaces, 300 agents, 30,020 conversations, 85,175 messages at the end.
+
+| Run | Load | Result | Threshold |
+|---|---|---|---|
+| Restore drill (`restore-drill.sh`) | 210,074 messages, WAL replay of 5,000 later writes | 3 s from drill start, PASSED (`docs/runbooks/restore.md`) | completed and timed |
+| `k6/webhooks.js` | 100/s for 10 min, 60,001 signed deliveries | p99 7.63 ms, p95 5.08 ms, max 46 ms; 0 failed; 60,001 stored in `webhook_events` and filed as messages; 0 worker job failures | p99 < 300 ms, failed < 0.1 % |
+| `k6/inbox.js` | 300 agents for 10 min after a 30 s ramp, 122,667 requests (194/s) | list p95 13.34 ms (p99 21.4 ms); counts p95 10.58 ms; 0 failed, no rate-limit refusals | p95 < 300 ms |
+
+Worker during the webhook run (`queue_oldest_waiting_seconds{queue="meta"}` every 10 s): a backlog
+grew in the first minute to 1,495 jobs and 15 s, drained by 2 minutes, then stayed under 0.2 s to
+the end. `webhook_lag_seconds`: 70 % under 50 ms, all under 30 s. The early backlog is the first
+message from each new sender (contact and conversation creation), which the single `meta` worker
+at concurrency 1 handles at about 75 a second; repeat senders go faster than 100 a second. This
+stays under the 60 s `QueueBacklog` alert, but a launch-day burst of only new customers above
+about 75 a second would build a queue. If production shows that, run a second worker replica
+(the inbound writes take a Postgres advisory lock per channel and sender, so two workers do not
+create duplicate contacts or conversations).
+
+## Decisions
+
+- The production compose, backups, alerting and dashboards are config in `infra/prod/`, checked by
+  the CI `ops-config` job; the real server, R2, Sentry project and SMTP are not reachable here.
+- Load numbers come from the built apps in production mode, not the dev servers; the sandbox's own
+  app processes must be stopped first because their worker shares Valkey.
+- k6 stays a Docker image, not a dependency.

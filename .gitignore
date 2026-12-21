@@ -41,3 +41,6 @@ CLAUDE.local.md
 # Claude Code agent worktrees (local only)
 .claude/worktrees/
 /.sandbox/
+
+# Load-test output (M1-34): access tokens for a test database
+load/out/

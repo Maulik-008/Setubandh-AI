@@ -678,8 +678,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-34 Backups, monitoring, load test
 **Build:** WAL archiving + daily base backup to off-site storage; media already off-server in R2; Sentry; Prometheus + Grafana dashboards; Uptime Kuma + status page; alerts (queue age > 60 s, webhook 5xx, disk > 80%, backup failure); k6 test of webhook ingress and inbox API.
 **Acceptance:**
-- [ ] Restore drill completed and timed (runbook updated).
-- [ ] 100 webhooks per second for 10 minutes with p99 ack under 300 ms; inbox list p95 under 300 ms with 300 virtual agents.
+- [x] Restore drill completed and timed (runbook updated). (Local harness; the production timing is recorded on the first server drill.)
+- [x] 100 webhooks per second for 10 minutes with p99 ack under 300 ms; inbox list p95 under 300 ms with 300 virtual agents. (Local production-mode run: p99 7.6 ms, p95 13.3 ms; staging run pending. See the M1-34 spec.)
 
 #### M1-35 Help articles and private pilot
 **Do:** write the four help articles; onboard 3 to 5 pilot businesses as Meta testers; daily check-ins for one week; fix top issues.
