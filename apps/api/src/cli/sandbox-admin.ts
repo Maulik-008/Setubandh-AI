@@ -1,10 +1,11 @@
 // Sandbox only (M1-30): seed the demo platform admin with a fixed TOTP secret, or print its
-// current code (--code). Run by `pnpm sandbox`; refuses outside a local sandbox.
+// current code (--code). It also opens signup until an admin picks a mode (M1-31). Run by
+// `pnpm sandbox` before the demo owner signs up; refuses outside a local sandbox.
 import { stdout } from 'node:process';
 import { parseArgs } from 'node:util';
 import { createDatabase } from '@setubandh/db';
 import { loadEnvOrExit } from '@setubandh/env';
-import { adminTotp, createPlatformAdmin } from '../modules/platform-admin';
+import { adminTotp, createPlatformAdmin, openSandboxSignup } from '../modules/platform-admin';
 
 /** Not secrets: these only ever unlock the local sandbox, whose Meta and keys are fake. */
 export const SANDBOX_ADMIN = {
@@ -34,6 +35,8 @@ async function main(): Promise<void> {
   }
   const db = createDatabase(env.DATABASE_URL, { max: 1 });
   try {
+    const signup = await openSandboxSignup(db);
+    stdout.write(`signup ${signup}\n`);
     await createPlatformAdmin(
       db,
       // The sandbox has no network to the breach list; its password is fixed and local.

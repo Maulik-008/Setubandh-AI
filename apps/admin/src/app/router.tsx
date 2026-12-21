@@ -54,6 +54,7 @@ export const routes: RouteObject[] = [
                 ...page(() => import('../pages/WebhookDetailPage'), 'WebhookDetailPage'),
               },
               { path: 'channels', ...page(() => import('../pages/ChannelsPage'), 'ChannelsPage') },
+              { path: 'signup', ...page(() => import('../pages/SignupPage'), 'SignupPage') },
               { path: 'audit', ...page(() => import('../pages/AuditPage'), 'AuditPage') },
               { path: '*', ...page(() => import('../pages/NotFoundPage'), 'NotFoundPage') },
             ],

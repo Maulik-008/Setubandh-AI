@@ -46,6 +46,28 @@ async function mockAdminApi(page: Page, signedIn: boolean) {
     }
     if (path === `/admin/webhook-events/${EVENT_ID}`) return route.fulfill(json(WEBHOOK));
     if (path === '/admin/channels/health') return route.fulfill(json(CHANNEL_HEALTH));
+    if (path === '/admin/signup')
+      return route.fulfill(json({ mode: 'invite_code', updatedAt: null }));
+    if (path === '/admin/invite-codes') {
+      return route.fulfill(
+        json({
+          items: [
+            {
+              id: '01936f9e-0000-7000-8000-0000000000c1',
+              hint: 'WXYZ',
+              label: 'Kesari pilot',
+              maxUses: 3,
+              usedCount: 1,
+              expiresAt: '2027-01-31T18:29:59.999Z',
+              revokedAt: null,
+              state: 'active',
+              createdAt: '2026-12-18T12:00:00.000Z',
+            },
+          ],
+          nextCursor: null,
+        }),
+      );
+    }
     if (path === '/admin/audit-logs') {
       return route.fulfill(json({ items: [AUDIT_ENTRY], nextCursor: null }));
     }
@@ -56,6 +78,10 @@ async function mockAdminApi(page: Page, signedIn: boolean) {
 }
 
 async function expectAccessible(page: Page) {
+  // A dialog fades in; measure contrast once every animation has finished.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== 'running'),
+  );
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
@@ -75,6 +101,7 @@ const SCREENS = [
   { path: `/webhooks/${EVENT_ID}`, heading: 'Webhook event' },
   { path: '/channels', heading: 'Channel health' },
   { path: '/audit', heading: 'Audit log' },
+  { path: '/signup', heading: 'Signup' },
 ] as const;
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -104,6 +131,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
           expect(overflow, `${screen.path} at ${width}px scrolls sideways`).toBeLessThanOrEqual(0);
         }
       }
+    });
+
+    test('M1-31: the limits and invite code dialogs are axe clean', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await mockAdminApi(page, true);
+      await page.goto(`/tenants/${TENANT_ID}`);
+      await page.getByRole('button', { name: 'Edit limits' }).click();
+      await expect(page.getByRole('dialog', { name: 'Edit limits' })).toBeVisible();
+      await expectAccessible(page);
+
+      await page.goto('/signup');
+      await page.getByRole('button', { name: 'Create code' }).click();
+      await expect(page.getByRole('dialog', { name: 'Create invite code' })).toBeVisible();
+      await expectAccessible(page);
     });
   });
 }

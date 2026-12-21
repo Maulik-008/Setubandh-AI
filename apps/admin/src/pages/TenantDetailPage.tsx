@@ -15,6 +15,7 @@ import { useTenant, useTenantAction } from '../api/admin';
 import { errorMessage } from '../api/client';
 import { useAdminCan } from '../auth/AdminSession';
 import { AuditTable } from '../components/AuditTable';
+import { LimitsSection } from '../components/LimitsSection';
 import { channelName, formatDate, formatDateTime, humanize } from '../components/format';
 import { ReasonDialog } from '../components/ReasonDialog';
 import { ScrollableTable } from '../components/ScrollableTable';
@@ -127,6 +128,10 @@ export function TenantDetailPage() {
           <Link href={`/webhooks?tenantId=${t.id}`}>Webhook events for this tenant</Link>
           <Link href={`/audit?tenantId=${t.id}`}>Full audit log for this tenant</Link>
         </span>
+      </Section>
+
+      <Section title="Limits">
+        <LimitsSection tenant={t} />
       </Section>
 
       <Section title="Members">

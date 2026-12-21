@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { createDatabase } from '@setubandh/db';
 import { adminQuery } from '@setubandh/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { openSandboxSignup } from '../src/modules/platform-admin';
 import { adminLogin, createTestAdmin, type TestAdmin } from './support/admin';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
 
@@ -285,6 +287,28 @@ describe('beta limits and signup mode (M1-31)', () => {
   });
 
   describe('signup mode and invite codes', () => {
+    it('the sandbox opens signup only while no admin has chosen a mode', async () => {
+      const db = createDatabase(t.db.appUrl, { max: 1 });
+      try {
+        await adminQuery(
+          t.db.adminUrl,
+          `UPDATE system_settings SET value = '"invite_code"', updated_by = NULL WHERE key = 'signup_mode'`,
+        );
+        expect(await openSandboxSignup(db)).toBe('opened');
+        expect((await call('GET', '/v1/auth/signup-config', null)).json()).toEqual({
+          mode: 'open',
+        });
+        expect((await setMode('invite_code')).statusCode).toBe(200);
+        expect(await openSandboxSignup(db)).toBe('kept');
+        expect((await call('GET', '/v1/auth/signup-config', null)).json()).toEqual({
+          mode: 'invite_code',
+        });
+      } finally {
+        await db.close();
+        await setMode('open');
+      }
+    });
+
     const createCode = async (body: object = {}) => {
       const res = await asAdmin('POST', '/admin/invite-codes', {
         label: 'Kesari Threads, Surat',

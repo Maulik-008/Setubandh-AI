@@ -1,6 +1,13 @@
 import type {
   AdminAuditList,
   AdminChannelHealth,
+  AdminCreatedInviteCode,
+  AdminCreateInviteCodeRequest,
+  AdminInviteCode,
+  AdminInviteCodeList,
+  AdminSetLimitsRequest,
+  AdminSignupSettings,
+  SignupMode,
   AdminReplayResponse,
   AdminTenantDetail,
   AdminTenantList,
@@ -106,3 +113,60 @@ export const useChannelHealth = () =>
 
 export const useAudit = (filter: AuditFilter) =>
   usePaged<AdminAuditList>(['audit', filter], '/admin/audit-logs', { ...filter });
+
+/** Plan overrides for one tenant (M1-31): the answer is the tenant after the change. */
+export function useSetLimits(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AdminSetLimitsRequest) =>
+      api<AdminTenantDetail>(`/admin/tenants/${id}/limits`, { method: 'POST', body }),
+    onSuccess: async (tenant) => {
+      client.setQueryData(['tenant', id], tenant);
+      await client.invalidateQueries({ queryKey: ['audit'] });
+    },
+  });
+}
+
+export const useSignupSettings = () =>
+  useQuery({
+    queryKey: ['signup'],
+    queryFn: () => api<AdminSignupSettings>('/admin/signup'),
+  });
+
+export function useSetSignupMode() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { mode: SignupMode; reason: string }) =>
+      api<AdminSignupSettings>('/admin/signup', { method: 'PUT', body }),
+    onSuccess: async (settings) => {
+      client.setQueryData(['signup'], settings);
+      await client.invalidateQueries({ queryKey: ['audit'] });
+    },
+  });
+}
+
+export const useInviteCodes = () =>
+  usePaged<AdminInviteCodeList>(['invite-codes'], '/admin/invite-codes', {});
+
+/** Create or revoke an invite code; creating answers the plain code, once. */
+export function useInviteCodeActions() {
+  const client = useQueryClient();
+  const refresh = async () => {
+    await client.invalidateQueries({ queryKey: ['invite-codes'] });
+    await client.invalidateQueries({ queryKey: ['audit'] });
+  };
+  const create = useMutation({
+    mutationFn: (body: AdminCreateInviteCodeRequest) =>
+      api<AdminCreatedInviteCode>('/admin/invite-codes', { method: 'POST', body }),
+    onSuccess: refresh,
+  });
+  const revoke = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      api<AdminInviteCode>(`/admin/invite-codes/${id}/revoke`, {
+        method: 'POST',
+        body: { reason },
+      }),
+    onSuccess: refresh,
+  });
+  return { create, revoke };
+}

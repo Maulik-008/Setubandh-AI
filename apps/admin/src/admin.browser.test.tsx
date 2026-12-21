@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import type { AdminInviteCode } from '@setubandh/shared';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
@@ -309,5 +310,204 @@ describe('channel health and audit (M1-30)', () => {
         .map((l) => l.textContent),
     ).toEqual(['Tenants', 'Audit log']);
     expect(searches[0]).toBe('');
+  });
+});
+
+describe('limits and signup (M1-31)', () => {
+  const INVITE: AdminInviteCode = {
+    id: '01936f9e-0000-7000-8000-0000000000c1',
+    hint: 'WXYZ',
+    label: 'Kesari pilot',
+    maxUses: 3,
+    usedCount: 1,
+    expiresAt: null,
+    revokedAt: null,
+    state: 'active',
+    createdAt: '2026-12-18T12:00:00.000Z',
+  };
+
+  it('shows plan, override and the value that applies, and edits limits with a reason', async () => {
+    mockSession('super_admin');
+    const bodies: Record<string, unknown>[] = [];
+    worker.use(
+      http.get(`/admin/tenants/${TENANT_ID}`, () => HttpResponse.json(tenantDetail())),
+      http.post(`/admin/tenants/${TENANT_ID}/limits`, async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        const base = tenantDetail();
+        return HttpResponse.json(
+          tenantDetail({
+            limits: base.limits.map((l) =>
+              l.key === 'members'
+                ? {
+                    ...l,
+                    override: { value: 8, reason: 'Bigger team', expiresAt: null },
+                    effective: 8,
+                  }
+                : l.key === 'whatsapp'
+                  ? { ...l, override: null, effective: 1 }
+                  : l,
+            ),
+          }),
+        );
+      }),
+      http.get('/admin/tenants', () => list(TENANT_ROWS)),
+      http.get('/admin/audit-logs', () => list([AUDIT_ENTRY])),
+    );
+    renderApp(`/tenants/${TENANT_ID}`);
+    const section = await screen.findByRole('region', { name: 'Limits' });
+    const whatsapp = within(section).getByRole('row', { name: /WhatsApp numbers/ });
+    expect(whatsapp).toHaveTextContent('Two stores');
+    expect(whatsapp).toHaveTextContent('Ends 1 Mar 2027');
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Edit limits' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit limits' });
+    const members = within(dialog).getByRole('textbox', { name: /^Members/ });
+    await userEvent.fill(members, 'lots');
+    await userEvent.fill(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Bigger team');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save limits' }));
+    expect(
+      await within(dialog).findByText('Enter a whole number, or leave it empty to use the plan.'),
+    ).toBeVisible();
+    expect(bodies).toHaveLength(0);
+
+    // Members gets an override; clearing WhatsApp sends null so it goes back to the plan.
+    await userEvent.fill(members, '8');
+    await userEvent.fill(within(dialog).getByRole('textbox', { name: /^WhatsApp numbers/ }), '');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({
+      limits: { members: 8, whatsapp: null },
+      expiresAt: null,
+      reason: 'Bigger team',
+    });
+    await waitFor(() =>
+      expect(within(section).getByRole('row', { name: /^Members/ })).toHaveTextContent(
+        'Bigger team',
+      ),
+    );
+  });
+
+  it('roles without the limits permission see the limits but cannot edit them', async () => {
+    mockSession('support');
+    worker.use(http.get(`/admin/tenants/${TENANT_ID}`, () => HttpResponse.json(tenantDetail())));
+    renderApp(`/tenants/${TENANT_ID}`);
+    const section = await screen.findByRole('region', { name: 'Limits' });
+    expect(within(section).getByRole('row', { name: /Instagram accounts/ })).toBeVisible();
+    expect(within(section).queryByRole('button', { name: 'Edit limits' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Signup' })).toBeNull();
+  });
+
+  it('switches the signup mode with a reason', async () => {
+    mockSession('super_admin');
+    const bodies: unknown[] = [];
+    let mode = 'invite_code';
+    worker.use(
+      http.get('/admin/signup', () => HttpResponse.json({ mode, updatedAt: null })),
+      http.put('/admin/signup', async ({ request }) => {
+        const body = (await request.json()) as { mode: string };
+        bodies.push(body);
+        mode = body.mode;
+        return HttpResponse.json({ mode, updatedAt: '2026-12-20T10:00:00.000Z' });
+      }),
+      http.get('/admin/invite-codes', () => list([INVITE])),
+      http.get('/admin/audit-logs', () => list([])),
+    );
+    renderApp('/signup');
+    const section = await screen.findByRole('region', { name: 'Signup mode' });
+    expect(await within(section).findByText(/needs an invite code/)).toBeVisible();
+    await userEvent.click(within(section).getByRole('button', { name: 'Change mode' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change signup mode' });
+    expect(within(dialog).getByRole('radio', { name: /Open/ })).toBeChecked();
+    await userEvent.fill(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Public launch');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save mode' }));
+    await waitFor(() => expect(bodies).toEqual([{ mode: 'open', reason: 'Public launch' }]));
+    expect(await within(section).findByText(/Anyone with the link/)).toBeVisible();
+  });
+
+  it('creates an invite code, shows it once with copy, and revokes a code with a reason', async () => {
+    mockSession('super_admin');
+    const created: unknown[] = [];
+    const revoked: unknown[] = [];
+    let items = [INVITE];
+    worker.use(
+      http.get('/admin/signup', () => HttpResponse.json({ mode: 'invite_code', updatedAt: null })),
+      http.get('/admin/invite-codes', () => list(items)),
+      http.post('/admin/invite-codes', async ({ request }) => {
+        const body = (await request.json()) as { label: string; maxUses: number };
+        created.push(body);
+        const inviteCode = {
+          ...INVITE,
+          id: '01936f9e-0000-7000-8000-0000000000c2',
+          hint: 'K7PQ',
+          label: body.label,
+          maxUses: body.maxUses,
+          usedCount: 0,
+        };
+        items = [inviteCode, ...items];
+        return HttpResponse.json({ inviteCode, code: 'ABCD-EFGH-K7PQ' }, { status: 201 });
+      }),
+      http.post(`/admin/invite-codes/${INVITE.id}/revoke`, async ({ request }) => {
+        revoked.push(await request.json());
+        items = items.map((c) =>
+          c.id === INVITE.id
+            ? { ...c, state: 'revoked' as const, revokedAt: '2026-12-20T10:00:00.000Z' }
+            : c,
+        );
+        return HttpResponse.json(items.find((c) => c.id === INVITE.id));
+      }),
+      http.get('/admin/audit-logs', () => list([])),
+    );
+    renderApp('/signup');
+    const section = await screen.findByRole('region', { name: 'Invite codes' });
+    expect(await within(section).findByText('Kesari pilot')).toBeVisible();
+    expect(within(section).getByText('1 of 3')).toBeVisible();
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Create code' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create invite code' });
+    await userEvent.fill(within(dialog).getByRole('textbox', { name: /^Uses/ }), '0');
+    await userEvent.fill(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Pilot');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create code' }));
+    // Field errors fade in; wait for them rather than read mid-animation.
+    await waitFor(() => expect(within(dialog).getByText('Say who the code is for.')).toBeVisible());
+    await waitFor(() => expect(within(dialog).getByText('Allow at least 1 use.')).toBeVisible());
+    expect(created).toHaveLength(0);
+
+    await userEvent.fill(within(dialog).getByRole('textbox', { name: /^For/ }), 'Lotus Spa');
+    await userEvent.fill(within(dialog).getByRole('textbox', { name: /^Uses/ }), '2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create code' }));
+    await waitFor(() =>
+      expect(created).toEqual([
+        { label: 'Lotus Spa', maxUses: 2, expiresAt: null, reason: 'Pilot' },
+      ]),
+    );
+    const shown = await screen.findByRole('dialog', { name: 'Invite code created' });
+    await waitFor(() => expect(within(shown).getByText('ABCD-EFGH-K7PQ')).toBeVisible());
+    expect(within(shown).getByText(/not shown again/)).toBeVisible();
+    await userEvent.click(within(shown).getByRole('button', { name: 'Copy code' }));
+    expect(await within(shown).findByRole('button', { name: 'Copied' })).toBeVisible();
+    await userEvent.click(within(shown).getByRole('button', { name: 'Done' }));
+    expect(await within(section).findByText('Lotus Spa')).toBeVisible();
+    // The list shows only the last four characters afterwards.
+    expect(screen.queryByText('ABCD-EFGH-K7PQ')).toBeNull();
+
+    await userEvent.click(
+      within(section).getByRole('button', { name: 'Revoke the code for Kesari pilot' }),
+    );
+    const revoke = await screen.findByRole('dialog', { name: 'Revoke the code for Kesari pilot?' });
+    await userEvent.fill(within(revoke).getByRole('textbox', { name: /Reason/ }), 'Shared online');
+    await userEvent.click(within(revoke).getByRole('button', { name: 'Revoke' }));
+    await waitFor(() => expect(revoked).toEqual([{ reason: 'Shared online' }]));
+    expect(await within(section).findByText('Revoked')).toBeVisible();
+  });
+
+  it('designs the empty invite code list', async () => {
+    mockSession('super_admin');
+    worker.use(
+      http.get('/admin/signup', () => HttpResponse.json({ mode: 'open', updatedAt: null })),
+      http.get('/admin/invite-codes', () => list([])),
+    );
+    renderApp('/signup');
+    expect(await screen.findByRole('heading', { name: 'No invite codes yet' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Signup' })).toBeVisible();
   });
 });

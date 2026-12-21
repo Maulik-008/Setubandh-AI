@@ -313,8 +313,9 @@ try {
   await waitFor(`${SANDBOX_ENV.API_URL}/health/ready`, 'API');
   await waitFor(SANDBOX_ENV.APP_URL, 'Web app');
   await waitFor(SANDBOX_ENV.ADMIN_URL, 'Admin app');
-  const owner = await ensureDemoOwner();
+  // The admin step also opens signup on a fresh sandbox, so it runs before the demo signup.
   const admin = ensureSandboxAdmin();
+  const owner = await ensureDemoOwner();
   say(
     [
       '',
