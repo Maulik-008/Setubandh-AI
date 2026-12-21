@@ -70,6 +70,27 @@ Each phase ships with: updated browser tests where a role/label changed, e2e axe
 
 Routes, permissions, API, data shapes, analytics, test ids, copy meaning, the Astryx components (themed, not replaced), the token values in `packages/ui/src/theme/tokens.ts`.
 
-## Open question for the owner
+## Decision
 
-Order: do all six phases in one go (reviewing each phase's screenshots as it lands), or stop after phases 0 to 2 (kit, shell, inbox) for a look before the rest?
+The owner chose all six phases in one go, reviewing each phase's screenshots as it landed.
+
+## Evidence
+
+Before shots of the app and the prototype were taken from the running app before phase 0. After shots were taken at 1280 and 390 wide, light and dark, after each phase. Every phase passed web unit, browser and e2e tests (chromium desktop and phone, axe in both modes, CSP), `pnpm ui:audit` with 0 errors, typecheck and lint. CI regenerated the screenshot baselines for every view that changed.
+
+| Phase | Commit | What changed |
+|---|---|---|
+| 0 Kit | `feat(ui)` UI-REDESIGN-0 | `BrandLockup`, `WindowRing`, `StatTile`, `avatarName`; pill side nav, segmented control and selected item in the theme; `ChannelChip`, `ChannelWindow`, `CHANNEL_HUE`; kit section on the specimen page |
+| 1 Shell | `feat(web)` UI-REDESIGN-1 | Lockup in the top bar; sidebar channel rows with chip and status dot; inbox count in mono |
+| 2 Inbox | `feat(web)` UI-REDESIGN-2 | Window ring around row and thread avatars, amber "left" label under 2 h; header summary; channel filter as pills; channel chip in the thread header |
+| 3 Home | `feat(web)` UI-REDESIGN-3 | Greeting by time of day with date; three tile families for the numbers; segmented setup strip; ranked waiting list |
+| 4 Settings | `feat(web)` UI-REDESIGN-4 | Pill tabs in one title band; two-column sections from 2xl; seat meter on Members |
+| 5 Auth and reading | `feat(web)` UI-REDESIGN-5 | Lockup header and a blue showcase aside from lg on auth; lockup on legal pages; help index as category tiles |
+| 6 Admin | `feat(admin)` UI-REDESIGN-6 | Lockup with a violet Admin tag in the admin bar and on sign-in |
+
+### Deviations from this plan
+
+- The page title stayed in each page as a compact heading; it did not move into the top bar.
+- Outbound agent bubbles stay teal, because teal means Human in the category map.
+- Count-up numbers on Home and the bubble pop-in were left out: both make screenshot and timing tests unstable for little gain.
+- Channel cards in Settings were not rebuilt as rows with menus.
