@@ -34,14 +34,15 @@ dc exec -T backup cat /textfile/setubandh_backup_wal.prom | grep -v '^#'
 # A failed upload must record status 0 and keep the last success time (the alerts read both).
 dc stop backup > /dev/null # no background push between the two reads
 one() { dc run --rm --no-deps -T "$@"; }
+# shellcheck disable=SC2016 # $2 is awk's, not the shell's
 before=$(one backup awk '/^setubandh_backup_last_success/ {print $2}' /textfile/setubandh_backup_wal.prom)
 one backup sh -c 'echo x > /wal-spool/0000000100000000000000FF'
 if one -e RCLONE_CONFIG_OFFSITE_ENDPOINT=http://127.0.0.1:9 backup wal-push.sh; then
   echo "FAIL: wal-push succeeded against an unreachable bucket"; exit 1
 fi
 after=$(one backup cat /textfile/setubandh_backup_wal.prom)
-echo "$after" | grep -q 'last_status{kind="wal"} 0' || { echo "FAIL: status not 0"; exit 1; }
-echo "$after" | grep -q "last_success_timestamp_seconds{kind=\"wal\"} $before" \
+grep -q 'last_status{kind="wal"} 0' <<< "$after" || { echo "FAIL: status not 0"; exit 1; }
+grep -q "last_success_timestamp_seconds{kind=\"wal\"} $before" <<< "$after" \
   || { echo "FAIL: last success time lost"; echo "$after"; exit 1; }
 echo "failed upload recorded: status 0, last success kept at $before"
 [ -n "${KEEP:-}" ] || dc down -v > /dev/null

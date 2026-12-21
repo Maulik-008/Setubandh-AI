@@ -3,6 +3,7 @@
 # the bucket. WAL comes from the archive (-X none), so the WAL push keeps running alongside.
 # Then base backups older than BACKUP_RETENTION_DAYS (30) and WAL a day older than that go.
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 days=${BACKUP_RETENTION_DAYS:-30}

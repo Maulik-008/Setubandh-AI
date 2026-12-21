@@ -1,0 +1,21 @@
+# Alertmanager (M1-34): every alert goes by email to the on-call address. Values come from the
+# server's environment, filled in by start.sh; names are in infra/prod/env.example.
+global:
+  smtp_smarthost: '${ALERT_SMTP_HOST}'
+  smtp_from: '${ALERT_SMTP_FROM}'
+  smtp_auth_username: '${ALERT_SMTP_USER}'
+  smtp_auth_password: '${ALERT_SMTP_PASS}'
+  smtp_require_tls: true
+
+route:
+  receiver: on-call
+  group_by: ['alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: on-call
+    email_configs:
+      - to: '${ALERT_EMAIL_TO}'
+        send_resolved: true

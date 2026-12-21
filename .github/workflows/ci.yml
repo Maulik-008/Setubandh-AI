@@ -70,6 +70,35 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.189.0
           semgrep scan --config .semgrep/rules.yml --error --metrics off
 
+  ops-config:
+    # M1-34: the production monitoring and backup files parse, and the alert rules pass their tests.
+    name: Production config (promtool, amtool, shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Alert rule tests and Prometheus config
+        working-directory: infra/prod/monitoring/prometheus
+        run: |
+          docker run --rm -v "$PWD:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool \
+            prom/prometheus:v3.5.0 test rules alerts.test.yml
+          docker run --rm -v "$PWD:/etc/prometheus:ro" --entrypoint promtool \
+            prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+      - name: Alertmanager config, as start.sh renders it
+        working-directory: infra/prod/monitoring/alertmanager
+        run: >-
+          docker run --rm -v "$PWD:/etc/alertmanager:ro"
+          -e ALERT_SMTP_HOST=smtp.example.com:587 -e ALERT_SMTP_FROM=alerts@example.com
+          -e ALERT_SMTP_USER=user -e ALERT_SMTP_PASS=pass -e ALERT_EMAIL_TO=oncall@example.com
+          --entrypoint /bin/sh prom/alertmanager:v0.28.1 -c
+          'sed "s|^exec /bin/alertmanager.*|amtool check-config /tmp/alertmanager.yml|"
+          /etc/alertmanager/start.sh > /tmp/check.sh && sh /tmp/check.sh'
+      - name: Shell scripts
+        run: >-
+          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 -x -P SCRIPTDIR
+          infra/prod/deploy.sh infra/prod/backup/*.sh infra/prod/backup/test/*.sh
+          infra/prod/monitoring/alertmanager/start.sh
+
   integration:
     name: Integration tests (Postgres 18, Valkey 8.1, dev stack)
     runs-on: ubuntu-24.04

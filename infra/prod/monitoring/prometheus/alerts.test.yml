@@ -1,0 +1,174 @@
+# promtool test rules alerts.test.yml (M1-34). Each alert fires on bad input and stays quiet on good.
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+
+tests:
+  - name: queue backlog fires after 2 minutes over 60 s, per queue
+    interval: 1m
+    input_series:
+      - series: 'queue_oldest_waiting_seconds{job="worker",queue="outbound"}'
+        values: '0 30 70 130 190 250'
+      - series: 'queue_oldest_waiting_seconds{job="worker",queue="email"}'
+        values: '0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: QueueBacklog
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: QueueBacklog
+        exp_alerts:
+          - exp_labels: { severity: page, queue: outbound }
+            exp_annotations:
+              summary: 'Jobs in the outbound queue have waited over 60 s'
+              runbook: docs/runbooks/incident-response.md#queue-backlog
+
+  - name: webhook 5xx fires, other routes' 5xx do not
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="5xx"}'
+        values: '0+2x10'
+      - series: 'http_request_duration_seconds_count{job="api",route="/v1/conversations",method="GET",status_class="5xx"}'
+        values: '0+5x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WebhookErrors
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: WebhookErrors
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: 'The webhook endpoints are answering 5xx; Meta will retry, then drop deliveries'
+              runbook: docs/runbooks/meta-webhooks.md
+
+  - name: webhook 2xx stays quiet
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="2xx"}'
+        values: '0+100x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebhookErrors
+        exp_alerts: []
+
+  - name: disk over 80% fires; 70% and tmpfs do not
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node",mountpoint="/",fstype="ext4"}'
+        values: '15x15'
+      - series: 'node_filesystem_size_bytes{job="node",mountpoint="/",fstype="ext4"}'
+        values: '100x15'
+      - series: 'node_filesystem_avail_bytes{job="node",mountpoint="/data",fstype="ext4"}'
+        values: '30x15'
+      - series: 'node_filesystem_size_bytes{job="node",mountpoint="/data",fstype="ext4"}'
+        values: '100x15'
+      - series: 'node_filesystem_avail_bytes{job="node",mountpoint="/run",fstype="tmpfs"}'
+        values: '1x15'
+      - series: 'node_filesystem_size_bytes{job="node",mountpoint="/run",fstype="tmpfs"}'
+        values: '100x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DiskAlmostFull
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels: { severity: page, job: node, mountpoint: /, fstype: ext4 }
+            exp_annotations:
+              summary: 'Disk / is over 80% full'
+              runbook: docs/runbooks/incident-response.md#disk-almost-full
+
+  - name: a failed backup run fires; a good one clears it
+    interval: 1m
+    input_series:
+      - series: 'setubandh_backup_last_status{job="node",kind="base"}'
+        values: '1 0 0 0 1 1'
+      - series: 'setubandh_backup_last_status{job="node",kind="wal"}'
+        values: '1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels: { severity: page, job: node, kind: base }
+            exp_annotations:
+              summary: 'The last base backup failed'
+              runbook: docs/runbooks/restore.md
+      - eval_time: 5m
+        alertname: BackupFailed
+        exp_alerts: []
+
+  # Unix times are seconds since 0 in promtool: time() equals the eval time.
+  - name: base backup older than 26 hours fires
+    interval: 1h
+    input_series:
+      - series: 'setubandh_backup_last_success_timestamp_seconds{job="node",kind="base"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BackupBaseTooOld
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupBaseTooOld
+        exp_alerts:
+          - exp_labels: { severity: page, job: node, kind: base }
+            exp_annotations:
+              summary: 'No good base backup for 26 hours'
+              runbook: docs/runbooks/restore.md
+
+  - name: WAL push older than 10 minutes fires; recent pushes do not
+    interval: 1m
+    input_series:
+      # Pushes every minute until minute 5 (value = the minute in seconds), then nothing new.
+      - series: 'setubandh_backup_last_success_timestamp_seconds{job="node",kind="wal"}'
+        values: '0 60 120 180 240 300 300 300 300 300 300 300 300 300 300 300 300 300'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BackupWalTooOld
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: BackupWalTooOld
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: BackupWalTooOld
+        exp_alerts:
+          - exp_labels: { severity: page, job: node, kind: wal }
+            exp_annotations:
+              summary: 'No good WAL push for 10 minutes'
+              runbook: docs/runbooks/restore.md
+
+  - name: no backup metrics at all fires after 30 minutes
+    interval: 1m
+    input_series:
+      - series: 'up{job="node"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: BackupMetricsMissing
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: BackupMetricsMissing
+        exp_alerts:
+          - exp_labels: { severity: page, kind: wal }
+            exp_annotations:
+              summary: 'The backup service has written no metrics (not running?)'
+              runbook: docs/runbooks/restore.md
+
+  - name: a target down for 2 minutes fires
+    interval: 1m
+    input_series:
+      - series: 'up{job="worker",instance="worker:9464"}'
+        values: '1 0 0 0 0'
+      - series: 'up{job="api",instance="api:9464"}'
+        values: '1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TargetDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels: { severity: page, job: worker, instance: 'worker:9464' }
+            exp_annotations:
+              summary: 'worker is down or cannot be scraped'
+              runbook: docs/runbooks/incident-response.md#service-down

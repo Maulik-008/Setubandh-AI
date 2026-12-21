@@ -1,0 +1,9 @@
+# Dashboards from this folder (M1-34); edits in the UI are not kept.
+apiVersion: 1
+providers:
+  - name: setubandh
+    folder: Setubandh
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/provisioning/dashboards

@@ -64,13 +64,19 @@ Out:
 ### Metrics
 
 - `prom-client` (Apache-2.0) in API and worker, served by a small HTTP server on `METRICS_PORT`
-  (default 9464, internal network only; optional env).
+  (internal network only). Empty turns it off, because local dev runs both apps on one host; the
+  production compose file sets 9464 for both containers.
 - API: `http_request_duration_seconds` histogram (`method`, `route` template, `status_class`).
 - Worker: `queue_jobs{queue,state}` and `queue_oldest_waiting_seconds{queue}` read on scrape,
   `job_failures_total{queue,name}`, `meta_send_errors_total{channel_type,code}`,
   `webhook_lag_seconds` histogram (receipt to processed).
 - Both: Node process metrics.
-- `prometheus/alerts.yml` with `promtool` unit tests (`alerts.test.yml`) run in CI.
+- `prometheus/alerts.yml` with `promtool` unit tests (`alerts.test.yml`) run in CI (job
+  `ops-config`, with `amtool` and `shellcheck`). Rules: `QueueBacklog`, `WebhookErrors`,
+  `DiskAlmostFull`, `BackupFailed`, `BackupBaseTooOld`, `BackupWalTooOld`, `BackupMetricsMissing`,
+  `TargetDown`.
+- Alertmanager emails `ALERT_EMAIL_TO`. It cannot expand environment variables, so
+  `alertmanager/start.sh` fills the SMTP settings in from the environment at start.
 - Grafana: provisioned Prometheus datasource and one dashboard (HTTP latency and errors, queue
   depth and age, job failures, Meta send errors, webhook lag, DB connections, Valkey memory, disk).
 - Uptime Kuma: container only; monitors and status page are set in its UI (listed in the runbook).

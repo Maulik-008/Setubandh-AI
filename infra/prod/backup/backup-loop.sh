@@ -2,6 +2,7 @@
 # The backup service's main loop (M1-34, ADR 0013): push WAL every 30 s, and run the base backup
 # once a day at BACKUP_HOUR (UTC), or at start when no base backup exists yet.
 set -uo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 hour=${BACKUP_HOUR:-2}

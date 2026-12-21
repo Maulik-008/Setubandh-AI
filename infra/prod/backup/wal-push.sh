@@ -2,6 +2,7 @@
 # Move finished WAL segments from the spool to the off-site bucket (M1-34, ADR 0013).
 # archive_command writes each segment as <name>.tmp and renames it, so only whole files move.
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 start=$(date +%s)

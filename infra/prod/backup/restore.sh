@@ -5,6 +5,7 @@
 # The restored server does not archive WAL: archive settings live in the production compose
 # command, never in the data directory.
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 target=${1:?usage: restore.sh <target dir> [base backup]}

@@ -5,6 +5,9 @@ name: setubandh
 
 x-app: &app
   env_file: .env
+  # Metrics for Prometheus on the internal network only (M1-34); Caddy never routes here.
+  environment:
+    METRICS_PORT: '9464'
   restart: unless-stopped
   depends_on:
     postgres: { condition: service_healthy }
@@ -155,7 +158,8 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.28.1
     restart: unless-stopped
-    command: ['--config.file=/etc/alertmanager/alertmanager.yml', '--config.expand-env']
+    # start.sh fills the SMTP settings in from the environment (no expansion in Alertmanager).
+    entrypoint: ['/bin/sh', '/etc/alertmanager/start.sh']
     environment:
       ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:?}
       ALERT_SMTP_FROM: ${ALERT_SMTP_FROM:?}
@@ -164,6 +168,7 @@ services:
       ALERT_SMTP_PASS: ${ALERT_SMTP_PASS:?}
     volumes:
       - ./monitoring/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
     logging: *logging
 
   grafana:
@@ -221,5 +226,6 @@ volumes:
   backup-metrics:
   valkey-data:
   prometheus-data:
+  alertmanager-data:
   grafana-data:
   uptime-kuma-data:

@@ -6,6 +6,7 @@
 #  3. Restore the newest base backup into a throwaway data dir and replay WAL.
 #  4. The restored copy must hold at least what step 1 saw. Prints the time of each step.
 set -euo pipefail
+# shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
 TABLES="tenants users memberships contacts conversations messages webhook_events audit_logs"
