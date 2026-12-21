@@ -73,6 +73,14 @@ describe('parseEnv formats', () => {
     expect(error.message).not.toContain('mysql');
   });
 
+  it('leaves the metrics port off when empty and reads it as a number when set (M1-34)', () => {
+    expect(parseEnv({ ...validEnv(), METRICS_PORT: '' }).METRICS_PORT).toBeUndefined();
+    expect(parseEnv({ ...validEnv(), METRICS_PORT: '9464' }).METRICS_PORT).toBe(9464);
+    expect(() => parseEnv({ ...validEnv(), METRICS_PORT: '70000' })).toThrow(
+      'Invalid environment variable: METRICS_PORT must be a port number (1-65535)',
+    );
+  });
+
   it('returns a frozen object', () => {
     expect(Object.isFrozen(parseEnv(validEnv()))).toBe(true);
   });

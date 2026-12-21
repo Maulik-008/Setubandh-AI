@@ -5,6 +5,7 @@ import { Logger } from 'nestjs-pino';
 import type { AppEnv } from './core/env';
 import { requestIdFor } from './core/request-id';
 import { setupOpenApi } from './core/openapi';
+import { ApiMetrics } from './core/metrics';
 
 /** Routes that live outside /v1 (infrastructure probes, provider webhooks, Admin lite). */
 export const UNVERSIONED_ROUTES = [
@@ -55,7 +56,7 @@ export function createFastifyAdapter(): FastifyAdapter {
 }
 
 /** App-level setup shared by main.ts and API tests, so tests exercise the real configuration. */
-export async function configureApp(app: NestFastifyApplication, env: AppEnv): Promise<void> {
+export async function configureApp(app: NestFastifyApplication, env: AppEnv): Promise<ApiMetrics> {
   await app.register(fastifyCookie);
   // The web app (APP_URL) calls the API on its own host (requirements §4.4): allow exactly that
   // origin, with credentials so the httpOnly refresh cookie travels with /v1/auth/refresh.
@@ -78,5 +79,8 @@ export async function configureApp(app: NestFastifyApplication, env: AppEnv): Pr
       void reply.headers(securityHeaders(env.NODE_ENV, request.url));
       done();
     });
+  const metrics = new ApiMetrics();
+  metrics.instrument(app.getHttpAdapter().getInstance());
   if (env.NODE_ENV !== 'production') setupOpenApi(app);
+  return metrics;
 }

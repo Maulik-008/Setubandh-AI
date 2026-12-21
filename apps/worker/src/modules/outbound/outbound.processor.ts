@@ -39,6 +39,7 @@ import { AppEvents } from '../../core/events';
 import { ObjectStorage } from '../../core/storage';
 import { ChannelHealthService, TenantStatusService } from '../platform';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
+import { WorkerMetrics } from '../../core/metrics';
 
 export type MessageSendOutcome =
   | { status: 'sent'; externalId: string }
@@ -81,6 +82,7 @@ export class MessageSendProcessor extends WorkerHost {
     private readonly events: AppEvents,
     private readonly health: ChannelHealthService,
     private readonly tenantStatus: TenantStatusService,
+    private readonly metrics: WorkerMetrics,
   ) {
     super();
   }
@@ -247,6 +249,7 @@ export class MessageSendProcessor extends WorkerHost {
         ? toChannelSendError(error)
         : toChannelSendError(error, messagingErrorMapping(channelType));
     const mapped = sendError.error;
+    this.metrics.metaSendErrors.inc({ channel_type: channelType, code: String(mapped.code) });
     const retry =
       mapped.retry === 'backoff' || mapped.retry === 'later'
         ? !lastAttempt

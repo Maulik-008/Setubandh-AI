@@ -30,4 +30,29 @@ describe('api boot (M1-02)', () => {
       expect(await api.stop()).toBe(0);
     }
   }, 30_000);
+
+  it('serves /metrics on METRICS_PORT and not on the API port (M1-34)', async () => {
+    const [port, metricsPort] = [await freePort(), await freePort()];
+    const api = app({
+      ...testEnv(),
+      API_URL: `http://127.0.0.1:${port}`,
+      METRICS_PORT: String(metricsPort),
+    });
+    try {
+      await api.waitForOutput('api listening');
+      await fetch(`http://127.0.0.1:${port}/health/live`);
+      // The metrics server starts right after the API port; allow it a moment.
+      let body = '';
+      for (let i = 0; i < 20 && !body.includes('http_request_duration_seconds'); i++) {
+        body = await fetch(`http://127.0.0.1:${metricsPort}/metrics`)
+          .then((r) => r.text())
+          .catch(() => '');
+        if (!body) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(body).toContain('route="/health/live"');
+      expect((await fetch(`http://127.0.0.1:${port}/metrics`)).status).toBe(404);
+    } finally {
+      expect(await api.stop()).toBe(0);
+    }
+  }, 30_000);
 });

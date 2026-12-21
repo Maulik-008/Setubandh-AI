@@ -53,6 +53,9 @@ const positiveIntWithDefault = (fallback: number) =>
       .transform(Number),
   );
 
+/** A port, or undefined when unset or empty (the feature it turns on stays off). */
+const optionalPort = z.preprocess((v) => (v === '' ? undefined : v), port.optional());
+
 export const API_USER_REQUESTS_PER_MINUTE_DEFAULT = 300;
 export const API_TENANT_REQUESTS_PER_MINUTE_DEFAULT = 3000;
 
@@ -118,6 +121,11 @@ export const envSchema = z.object({
   /** API rate limits per signed-in user and per workspace (M1-33; requirements §5.4). */
   API_USER_REQUESTS_PER_MINUTE: positiveIntWithDefault(API_USER_REQUESTS_PER_MINUTE_DEFAULT),
   API_TENANT_REQUESTS_PER_MINUTE: positiveIntWithDefault(API_TENANT_REQUESTS_PER_MINUTE_DEFAULT),
+  /**
+   * Prometheus metrics of the API and the worker (M1-34), served on this port on the internal
+   * network only. Empty turns them off (local dev runs both apps on one host).
+   */
+  METRICS_PORT: optionalPort,
 });
 
 export type Env = z.infer<typeof envSchema>;

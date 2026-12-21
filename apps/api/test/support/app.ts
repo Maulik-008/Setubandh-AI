@@ -5,6 +5,7 @@ import { AppError, z } from '@setubandh/shared';
 import { AppModule } from '../../src/app.module';
 import { APP_OPTIONS, configureApp, createFastifyAdapter } from '../../src/app.setup';
 import { ENV } from '../../src/core/env';
+import type { ApiMetrics } from '../../src/core/metrics';
 import { ZodBody } from '../../src/core/validation';
 import { UserScoped } from '../../src/core/access';
 import { Public, RequireVerifiedEmail } from '../../src/modules/auth';
@@ -61,6 +62,15 @@ export class ProbeController {
 @Module({ controllers: [ProbeController] })
 class ProbeModule {}
 
+const metricsByApp = new WeakMap<NestFastifyApplication, ApiMetrics>();
+
+/** The metrics registry configureApp made for an app booted by bootApi (M1-34). */
+export function metricsOf(app: NestFastifyApplication): ApiMetrics {
+  const metrics = metricsByApp.get(app);
+  if (!metrics) throw new Error('App was not booted with bootApi');
+  return metrics;
+}
+
 /** Boot the real API (same adapter and setup as main.ts) plus probe routes, with a test env. */
 export async function bootApi(
   envOverrides: Record<string, string> = {},
@@ -76,7 +86,9 @@ export async function bootApi(
         const b = builder.overrideProvider(ENV).useValue(env);
         return override ? override(b) : b;
       },
-      configure: (app) => configureApp(app, env as never),
+      configure: async (app) => {
+        metricsByApp.set(app, await configureApp(app, env as never));
+      },
     },
   );
 }

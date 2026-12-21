@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { spawnApp, testEnv } from '@setubandh/testing';
+import { freePort, spawnApp, testEnv } from '@setubandh/testing';
 import { describe, expect, inject, it } from 'vitest';
 
 const worker = (env: Record<string, string>) =>
@@ -18,5 +18,22 @@ describe('worker boot against real Valkey (M1-02, M1-03)', () => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(app.process.exitCode, 'worker must keep running until stopped').toBeNull();
     expect(await app.stop()).toBe(0);
+  }, 30_000);
+
+  it('serves queue metrics on METRICS_PORT (M1-34)', async () => {
+    const metricsPort = await freePort();
+    const app = worker({
+      ...testEnv(),
+      REDIS_URL: inject('valkeyUrl'),
+      METRICS_PORT: String(metricsPort),
+    });
+    try {
+      await app.waitForOutput('worker started');
+      const body = await fetch(`http://127.0.0.1:${metricsPort}/metrics`).then((r) => r.text());
+      expect(body).toContain('# TYPE queue_jobs gauge');
+      expect(body).toMatch(/queue_jobs\{[^}]*queue="outbound"/);
+    } finally {
+      expect(await app.stop()).toBe(0);
+    }
   }, 30_000);
 });

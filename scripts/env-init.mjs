@@ -93,6 +93,8 @@ const defaults = {
   // Empty: the defaults (300 a minute per user, 3000 per workspace).
   API_USER_REQUESTS_PER_MINUTE: '',
   API_TENANT_REQUESTS_PER_MINUTE: '',
+  // Empty: no metrics server locally (the API and the worker would share the port).
+  METRICS_PORT: '',
 };
 
 const unknown = [];

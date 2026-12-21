@@ -17,6 +17,7 @@ import { uuidv7 } from 'uuidv7';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { ENV } from '../src/core/env';
+import { WorkerMetrics } from '../src/core/metrics';
 import { MessageSendProcessor } from '../src/modules/outbound';
 import { ChannelHealthService } from '../src/modules/platform';
 import { MetaEventProcessor } from '../src/modules/webhooks';
@@ -269,7 +270,14 @@ describe('Channel health (M1-26)', () => {
     it('leaves the channel alone when a send fails for the message itself', async () => {
       const adds = emailAdds();
       graph.on('POST', `${PAGE}/messages`, { status: 400, body: graphError(551, 'unavailable') });
+      const errors = app.get(WorkerMetrics).metaSendErrors;
+      const before = (await errors.get()).values.find((v) => v.labels.code === '551')?.value ?? 0;
       expect(await queued()).toMatchObject({ status: 'failed', code: '551' });
+      // M1-34: the Meta error is counted by channel type and code.
+      const after = (await errors.get()).values.find(
+        (v) => v.labels.code === '551' && v.labels.channel_type === 'messenger',
+      );
+      expect(after?.value).toBe(before + 1);
       expect((await channelRow(messenger)).status).toBe('connected');
       expect(adds).not.toHaveBeenCalled();
     });

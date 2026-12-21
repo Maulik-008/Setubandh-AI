@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { DatabaseModule } from './core/database';
 import { EnvModule } from './core/env';
 import { LoggingModule } from './core/logging';
+import { MetricsModule } from './core/metrics';
 import { EventsModule } from './core/events';
 import { QueueModule } from './core/queue';
 import { StorageModule } from './core/storage';
@@ -22,6 +23,7 @@ import { WebhooksModule } from './modules/webhooks';
     QueueModule,
     StorageModule,
     EventsModule,
+    MetricsModule,
     PlatformModule,
     EmailModule,
     WebhooksModule,
