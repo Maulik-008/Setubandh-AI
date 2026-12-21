@@ -13,7 +13,9 @@
     "build": "swc src -d dist --strip-leading-paths --config-file ../../.swcrc --ignore '**/*.test.ts'",
     "start": "node --enable-source-maps dist/main.js",
     "admin:create": "node --conditions=@setubandh/source --import @swc-node/register/esm-register src/cli/admin-create.ts",
-    "sandbox:admin": "node --conditions=@setubandh/source --import @swc-node/register/esm-register src/cli/sandbox-admin.ts"
+    "sandbox:admin": "node --conditions=@setubandh/source --import @swc-node/register/esm-register src/cli/sandbox-admin.ts",
+    "admin:export-workspace": "node --conditions=@setubandh/source --import @swc-node/register/esm-register src/cli/export-workspace.ts",
+    "admin:delete-workspace": "node --conditions=@setubandh/source --import @swc-node/register/esm-register src/cli/delete-workspace.ts"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^9.1.0",
@@ -34,6 +36,7 @@
     "@socket.io/redis-streams-adapter": "^0.3.1",
     "bullmq": "^6.7.8",
     "fastify": "5.12.8",
+    "fflate": "0.8.3",
     "ioredis": "^6.0.0",
     "jose": "6.2.18",
     "nestjs-pino": "^5.3.2",

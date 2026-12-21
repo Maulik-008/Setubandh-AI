@@ -1,7 +1,9 @@
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -123,6 +125,39 @@ export class StorageService implements OnApplicationShutdown {
   async delete(tenantId: string, key: string): Promise<void> {
     this.assertOwned(tenantId, key);
     await this.s3.send(new DeleteObjectCommand({ Bucket: this.env.S3_BUCKET, Key: key }));
+  }
+
+  /**
+   * Remove every object of a workspace (M1-32, the deletion script): list the prefix a page at a
+   * time and delete each page. Returns how many were removed.
+   */
+  async deletePrefix(tenantId: string): Promise<number> {
+    const prefix = tenantPrefix(tenantId);
+    let removed = 0;
+    let token: string | undefined;
+    do {
+      const page = await this.s3.send(
+        new ListObjectsV2Command({
+          Bucket: this.env.S3_BUCKET,
+          Prefix: prefix,
+          ContinuationToken: token,
+        }),
+      );
+      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [o.Key] : []));
+      for (const key of keys) this.assertOwned(tenantId, key);
+      if (keys.length > 0) {
+        const res = await this.s3.send(
+          new DeleteObjectsCommand({
+            Bucket: this.env.S3_BUCKET,
+            Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
+          }),
+        );
+        if (res.Errors?.length) throw new Error(`Could not delete ${res.Errors.length} objects`);
+        removed += keys.length;
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return removed;
   }
 
   onApplicationShutdown(): void {

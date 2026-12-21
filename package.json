@@ -28,6 +28,8 @@
     "db:migrate": "pnpm --filter @setubandh/db db:migrate",
     "db:seed": "pnpm --filter @setubandh/db db:seed",
     "admin:create": "pnpm --filter @setubandh/api admin:create",
+    "admin:export-workspace": "pnpm --filter @setubandh/api admin:export-workspace",
+    "admin:delete-workspace": "pnpm --filter @setubandh/api admin:delete-workspace",
     "ui:audit": "node scripts/ui-audit.mjs",
     "sandbox:admin-code": "node scripts/sandbox.mjs admin-code"
   },
