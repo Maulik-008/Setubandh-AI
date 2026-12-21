@@ -8,6 +8,7 @@ import { LogOut } from 'lucide-react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { useAdminSession } from '../auth/AdminSession';
 import { humanize } from '../components/format';
+import { AdminMark } from './AdminMark';
 import { NAV_ITEMS } from './nav';
 
 /** The signed-in admin app: side nav, top bar with the colour mode and sign-out, page outlet. */
@@ -25,12 +26,8 @@ export function AdminLayout() {
         <TopNav
           label="Top bar"
           heading={
-            <Link
-              to="/tenants"
-              className="font-mono text-sm font-semibold tracking-tight text-primary"
-              aria-label="Setubandh AI Admin, tenants"
-            >
-              Setubandh AI Admin
+            <Link to="/tenants" className="rounded-full" aria-label="Setubandh AI Admin, tenants">
+              <AdminMark />
             </Link>
           }
           endContent={

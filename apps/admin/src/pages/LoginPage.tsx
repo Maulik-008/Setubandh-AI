@@ -20,6 +20,7 @@ import { safeNext } from '../auth/guards';
 import { FormError } from '../components/FormError';
 import { TextField } from '../components/TextField';
 import { usePageTitle } from '../components/usePageTitle';
+import { AdminMark } from '../shell/AdminMark';
 
 /** Admin sign-in (M1-30): email, password and the 6-digit code, always, in one step. */
 export function LoginPage() {
@@ -57,9 +58,7 @@ export function LoginPage() {
   return (
     <main className="flex min-h-dvh flex-col items-center bg-body px-4 py-6 sm:px-6">
       <header className="flex w-full max-w-5xl items-center justify-between">
-        <span className="font-mono text-sm font-semibold tracking-tight text-primary">
-          Setubandh AI Admin
-        </span>
+        <AdminMark />
         <ColorModeToggle />
       </header>
       <section className="flex w-full flex-1 items-center justify-center py-10">
