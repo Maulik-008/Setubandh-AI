@@ -229,6 +229,13 @@ export const paperPastelTheme = defineTheme({
         boxShadow: `inset 0 0 0 1px ${ld('border')}, var(--shadow-low)`,
       },
     },
+    // Tabs are pills too (inbox views, settings sections): the chosen tab gets a surface step
+    // and weight; the underline indicator is not used in Paper & Pastel.
+    tab: {
+      base: { borderRadius: '9999px' },
+      selected: { backgroundColor: ld('surface-3'), color: 'var(--color-text-primary)' },
+    },
+    'tab-indicator': { base: { display: 'none' } },
     // Pill tabs: a surface track with a raised paper pill for the chosen segment.
     'segmented-control': {
       base: { borderRadius: '9999px', backgroundColor: ld('surface-2') },

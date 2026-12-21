@@ -163,6 +163,10 @@ describe('settings (real Chromium, MSW-mocked API)', () => {
     worker.use(http.get('/v1/workspace/limits', () => limits(3)));
     renderApp('/settings/members');
     expect(await findVisibleText('3 of 5 members, counting pending invitations.')).toBeVisible();
+    // Redesign: the same count as a seat meter, one segment per seat.
+    const meter = screen.getAllByTestId('seat-meter').find((m) => m.checkVisibility())!;
+    expect(meter.children).toHaveLength(5);
+    expect(meter.querySelectorAll('.bg-chip-violet')).toHaveLength(3);
     expect(await findVisibleByRole('button', 'Invite member')).not.toHaveAttribute(
       'aria-disabled',
       'true',

@@ -19,17 +19,20 @@ export function SettingsLayout() {
   const section = useLocation().pathname.split('/')[2] ?? 'workspace';
   return (
     <Stack gap={6}>
-      <Heading level={1}>{t('nav.settings')}</Heading>
-      <TabList
-        value={section}
-        onChange={(value) => void navigate(`/settings/${value}`)}
-        hasDivider
-        overflow="scroll"
-      >
-        {SETTINGS_SECTIONS.map((s) => (
-          <Tab key={s} value={s} label={t(`settings.tabs.${s}`)} href={`/settings/${s}`} />
-        ))}
-      </TabList>
+      {/* Title and section pills share one band, so the first section starts higher. */}
+      <span className="flex flex-col gap-3 border-b border-border pb-4">
+        <Heading level={1}>{t('nav.settings')}</Heading>
+        <TabList
+          value={section}
+          onChange={(value) => void navigate(`/settings/${value}`)}
+          size="sm"
+          overflow="scroll"
+        >
+          {SETTINGS_SECTIONS.map((s) => (
+            <Tab key={s} value={s} label={t(`settings.tabs.${s}`)} href={`/settings/${s}`} />
+          ))}
+        </TabList>
+      </span>
       <Outlet />
     </Stack>
   );

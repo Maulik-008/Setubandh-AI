@@ -25,9 +25,9 @@ import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 /**
  * Connected channels in the sidebar (M1-16). Until the inbox can filter by channel they open
- * Settings › Channels. While loading, or if the list fails, the "connect" hint stays.
+ * Settings › Channels. They are shortcuts, never the current page (Settings is). While loading, or if the list fails, the "connect" hint stays.
  */
-function ChannelNavItems({ pathname }: { pathname: string }) {
+function ChannelNavItems() {
   const { t } = useTranslation();
   const channels = useChannels();
   const connected = (channels.data?.channels ?? []).filter((c) => c.status !== 'disconnected');
@@ -50,7 +50,6 @@ function ChannelNavItems({ pathname }: { pathname: string }) {
       href="/settings/channels"
       label={`${channel.name}, ${t(`inbox.channels.${channel.type}`)}`}
       icon={<ChannelChip type={channel.type} size="sm" />}
-      isSelected={pathname === '/settings/channels'}
       endContent={
         <span
           className={
@@ -124,7 +123,7 @@ function AppFrame() {
         ))}
       </SideNavSection>
       <SideNavSection title={t('shell.channels')}>
-        <ChannelNavItems pathname={pathname} />
+        <ChannelNavItems />
       </SideNavSection>
     </SideNav>
   );

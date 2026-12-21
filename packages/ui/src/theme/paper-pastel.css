@@ -667,6 +667,19 @@
     font-weight: 600;
   }
 
+  .astryx-tab {
+    border-radius: 9999px;
+  }
+
+  .astryx-tab[data-selected="selected"] {
+    background-color: light-dark(hsl(220 15% 94%), hsl(222 12% 14%));
+    color: var(--color-text-primary);
+  }
+
+  .astryx-tab-indicator {
+    display: none;
+  }
+
   .astryx-text[data-color="primary"] { color: var(--color-text-primary); }
 
   .astryx-heading[data-color="primary"] { color: var(--color-text-primary); }

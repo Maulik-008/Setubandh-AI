@@ -69,6 +69,10 @@ export function MembersSettingsPage() {
   );
 }
 
+const SEAT = 'h-1.5 flex-1 rounded-full';
+const SEAT_USED = [SEAT, 'bg-chip-violet'].join(' ');
+const SEAT_FREE = [SEAT, 'bg-surface-4'].join(' ');
+
 /** Invite, with the seat count; disabled with the reason once every seat is taken (M1-31). */
 function InviteControl({ onInvite }: { onInvite: () => void }) {
   const { t } = useTranslation();
@@ -78,7 +82,7 @@ function InviteControl({ onInvite }: { onInvite: () => void }) {
     ? t('settings.members.seatsFull', { count: limits.limits.members })
     : undefined;
   return (
-    <Stack gap={2} align="end">
+    <Stack gap={2} align="start">
       <Button
         variant="primary"
         label={t('settings.members.invite')}
@@ -86,6 +90,14 @@ function InviteControl({ onInvite }: { onInvite: () => void }) {
         tooltip={reason}
         onClick={onInvite}
       />
+      {limits ? (
+        <span className="flex w-40 gap-1" aria-hidden data-testid="seat-meter">
+          {/* One segment per seat; the line below says the same in words. */}
+          {Array.from({ length: Math.min(limits.limits.members, 20) }, (_, i) => (
+            <span key={i} className={i < limits.usage.members ? SEAT_USED : SEAT_FREE} />
+          ))}
+        </span>
+      ) : null}
       {limits ? (
         <Text color="secondary" size="sm" role="status">
           {reason ??

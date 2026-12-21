@@ -546,6 +546,20 @@ export const paperPastelTheme = {
         "color": "var(--color-text-primary)",
         "fontWeight": "600"
       }
+    },
+    "tab": {
+      "base": {
+        "borderRadius": "9999px"
+      },
+      "selected": {
+        "backgroundColor": "light-dark(hsl(220 15% 94%), hsl(222 12% 14%))",
+        "color": "var(--color-text-primary)"
+      }
+    },
+    "tab-indicator": {
+      "base": {
+        "display": "none"
+      }
     }
   },
   __onDark: {
