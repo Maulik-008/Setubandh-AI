@@ -28,7 +28,13 @@
     "loadError": "This page could not load. Check your connection and try again.",
     "createWorkspaceConsent": "Creating a workspace means you accept the",
     "dataDeletion": {
-      "title": "Data deletion"
+      "title": "Data deletion",
+      "statusTitle": "Your request",
+      "code": "Confirmation code {{code}}",
+      "pending": "Received on {{date}}. We are deleting the data.",
+      "completed": "Deleted on {{date}}.",
+      "notFound": "No request has this confirmation code. Check the link Facebook gave you, or write to us.",
+      "loadError": "The status could not load. Check your connection and try again."
     }
   },
   "auth": {

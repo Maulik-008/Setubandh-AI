@@ -15,6 +15,7 @@ export default defineConfig({
     './src/schema/metrics.ts',
     './src/schema/admin.ts',
     './src/schema/billing.ts',
+    './src/schema/privacy.ts',
   ],
   out: './migrations',
   strict: true,

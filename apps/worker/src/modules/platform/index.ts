@@ -13,3 +13,4 @@ export {
   PLATFORM_QUEUE,
   PlatformProcessor,
 } from './platform.processor';
+export { DataDeletionService } from './data-deletion.service';

@@ -7,13 +7,42 @@ import { LEGAL_PAGES, type LegalInfoResponse, type LegalPageSlug } from '@setuba
 import { useTranslation } from 'react-i18next';
 import { useLegalInfo } from '../../api/legal';
 import { usePageTitle } from '../../components/usePageTitle';
-import { LEGAL_CONTENT } from './content';
+import { LEGAL_CONTENT, type LegalDocument } from './content';
 
 const fill = (text: string, info: LegalInfoResponse) =>
   text
     .replaceAll('{entity}', info.entity)
     .replaceAll('{email}', info.email)
     .replaceAll('{grievance}', info.grievanceOfficer);
+
+/** A legal document's lead and sections, with the operator's details filled in (M1-32). */
+export function LegalBody({ doc, info }: { doc: LegalDocument; info: LegalInfoResponse }) {
+  return (
+    <>
+      <p className="text-base leading-relaxed text-pretty">{fill(doc.lead, info)}</p>
+      {doc.sections.map((section) => (
+        <section key={section.heading} className="flex flex-col gap-3">
+          <Heading level={2}>{section.heading}</Heading>
+          {section.blocks.map((block, i) =>
+            Array.isArray(block) ? (
+              <ul key={i} className="flex list-disc flex-col gap-2 ps-5 leading-relaxed">
+                {block.map((item) => (
+                  <li key={item} className="text-pretty">
+                    {fill(item, info)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p key={i} className="leading-relaxed text-pretty">
+                {fill(block, info)}
+              </p>
+            ),
+          )}
+        </section>
+      ))}
+    </>
+  );
+}
 
 /** One legal document (M1-32): Terms, Privacy Policy or Acceptable Use Policy. */
 function LegalPage({ slug }: { slug: LegalPageSlug }) {
@@ -50,29 +79,7 @@ function LegalPage({ slug }: { slug: LegalPageSlug }) {
           endContent={<Button label={t('common.retry')} onClick={() => void info.refetch()} />}
         />
       ) : (
-        <>
-          <p className="text-base leading-relaxed text-pretty">{fill(doc.lead, info.data)}</p>
-          {doc.sections.map((section) => (
-            <section key={section.heading} className="flex flex-col gap-3">
-              <Heading level={2}>{section.heading}</Heading>
-              {section.blocks.map((block, i) =>
-                Array.isArray(block) ? (
-                  <ul key={i} className="flex list-disc flex-col gap-2 ps-5 leading-relaxed">
-                    {block.map((item) => (
-                      <li key={item} className="text-pretty">
-                        {fill(item, info.data)}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p key={i} className="leading-relaxed text-pretty">
-                    {fill(block, info.data)}
-                  </p>
-                ),
-              )}
-            </section>
-          ))}
-        </>
+        <LegalBody doc={doc} info={info.data} />
       )}
     </>
   );

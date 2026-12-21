@@ -24,3 +24,30 @@ export const legalInfoResponseSchema = z
   })
   .openapi('LegalInfo');
 export type LegalInfoResponse = z.infer<typeof legalInfoResponseSchema>;
+
+/** Meta's data deletion callback (M1-32; requirements §5.5). */
+export const DATA_DELETION_PATH = '/data-deletion';
+export const DATA_DELETION_CODE_LENGTH = 12;
+export const DATA_DELETION_STATUSES = ['pending', 'completed'] as const;
+
+/** The status page's code: 12 characters from the invite-code alphabet, any case. */
+export const dataDeletionCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-HJ-NP-Z2-9]{12}$/, 'Enter the 12-character confirmation code.');
+
+/** What Meta expects back: where the person can check, and the code to check with. */
+export const dataDeletionCallbackResponseSchema = z
+  .object({ url: z.url(), confirmation_code: z.string() })
+  .openapi('DataDeletionCallback');
+
+export const dataDeletionStatusResponseSchema = z
+  .object({
+    confirmationCode: z.string(),
+    status: z.enum(DATA_DELETION_STATUSES),
+    requestedAt: z.iso.datetime(),
+    completedAt: z.iso.datetime().nullable(),
+  })
+  .openapi('DataDeletionStatus');
+export type DataDeletionStatusResponse = z.infer<typeof dataDeletionStatusResponseSchema>;

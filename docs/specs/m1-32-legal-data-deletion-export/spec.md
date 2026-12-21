@@ -43,10 +43,10 @@ Out (later tickets or not in the MVP 1 plan):
 - They are required by `packages/env`, so the API does not start without them and an empty placeholder cannot ship. The sandbox and tests set them. (Server config, not `VITE_` build values: one image serves every environment and the CI build needs no legal values.)
 - **The text is a draft that needs legal review before launch.** It is stated here and in the launch checklist, not on the page.
 
-### Data (migration 0029)
+### Data (migrations 0029 and 0030)
 - `users`: `terms_version text`, `terms_accepted_at timestamptz`.
 - `tenants`: `terms_version text`, `terms_accepted_at timestamptz`, `terms_accepted_by uuid` → users (on delete set null).
-- New platform table `data_deletion_requests`:
+- New platform table `data_deletion_requests` (migration 0030, which also allows `webhook_events.error = 'scrubbed'`):
 
   | Column | Notes |
   |---|---|
@@ -70,19 +70,19 @@ Out (later tickets or not in the MVP 1 plan):
 - Web signup: an Astryx `CheckboxInput` with links to the three pages, opening in a new tab. It is checked on submit, and the error shows under it.
 
 ### Meta data deletion (API `modules/webhooks`, already platform scope)
-- `POST /meta/data-deletion`:
-  - It is `@Public` and unversioned (added to `UNVERSIONED_ROUTES`).
-  - It accepts `application/x-www-form-urlencoded`: Fastify gets a content-type parser that keeps the body as a string, and the API reads `signed_request` from it.
+- `POST /webhooks/meta/data-deletion`:
+  - It is `@Public` and unversioned (added to `UNVERSIONED_ROUTES`), next to the webhook so the hooks host serves it.
+  - It accepts `application/x-www-form-urlencoded` (Nest's Fastify adapter already parses it) and JSON, and reads `signed_request`.
 - `parseSignedRequest(value, secret)` in `packages/channels/src/meta/signature.ts`:
   - Splits `sig.payload` and decodes both from base64url.
   - Checks `algorithm === 'HMAC-SHA256'` and compares HMAC-SHA256(payload, app secret) in constant time.
   - Returns `{ userId, issuedAt }` or null.
-  - A bad or missing request answers 400 `VALIDATION_FAILED` and stores nothing.
+  - A bad or missing request answers 422 `VALIDATION_FAILED` and stores nothing.
 - Valid request:
   - Insert a `data_deletion_requests` row and add `platform.data-deletion` `{ requestId }` to the platform queue (rule 6: verify, store, enqueue).
   - Answer `200 { url: APP_URL + '/data-deletion?code=CODE', confirmation_code: CODE }`.
   - A repeated request for the same ID while one is pending returns the pending request's code.
-- `GET /meta/data-deletion/:code`: `@Public`, unversioned, rate limited like the auth routes. Answers `{ confirmationCode, status, requestedAt, completedAt }` or 404 `NOT_FOUND`.
+- `GET /v1/data-deletion/:code`: `@Public`, rate limited like the auth routes, read by the web status page. Answers `{ confirmationCode, status, requestedAt, completedAt }` or 404 `NOT_FOUND`.
 - Logs never contain the ID or the signed request.
 
 ### Worker `platform.data-deletion` (`modules/platform/data-deletion.service.ts`)

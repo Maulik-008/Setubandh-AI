@@ -5,6 +5,7 @@ import { EMAIL_QUEUE, MEDIA_QUEUE, NOTIFICATIONS_QUEUE } from '@setubandh/shared
 import { ENV, type AppEnv } from '../../core/env';
 import { MetricsModule } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
+import { DataDeletionService } from './data-deletion.service';
 import { NotificationsProcessor } from './notifications.processor';
 import { WorkerNotificationsService } from './notifications.service';
 import { PlatformProcessor } from './platform.processor';
@@ -24,6 +25,7 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
   providers: [
     PlatformProcessor,
     ChannelHealthService,
+    DataDeletionService,
     NotificationsProcessor,
     WorkerNotificationsService,
     PushService,

@@ -18,6 +18,8 @@ const AUTH_SCREENS = [
   { path: '/legal/terms', heading: 'Terms of Service' },
   { path: '/legal/privacy', heading: 'Privacy Policy' },
   { path: '/legal/acceptable-use', heading: 'Acceptable Use Policy' },
+  { path: '/data-deletion', heading: 'Data deletion' },
+  { path: '/data-deletion?code=K7M2Q9XR4TBA', heading: 'Data deletion' },
 ];
 const WIDTHS = [375, 1280];
 

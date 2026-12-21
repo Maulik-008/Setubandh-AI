@@ -3,6 +3,8 @@ import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { inArray, sql, tenants, type Database } from '@setubandh/db';
 import {
   CHANNEL_CHECK_JOB,
+  DATA_DELETION_JOB,
+  dataDeletionJobSchema,
   CHANNELS_HEALTH_CRON,
   CHANNELS_HEALTH_JOB,
   channelCheckJobSchema,
@@ -19,6 +21,7 @@ import { UnrecoverableError, type Job, type Queue } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { HomeMetricsService } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
+import { DataDeletionService } from './data-deletion.service';
 import { PLATFORM_QUEUE } from './queue';
 
 export { PLATFORM_QUEUE };
@@ -56,6 +59,7 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
     @Inject(DATABASE) private readonly db: Database,
     private readonly health: ChannelHealthService,
     private readonly homeMetrics: HomeMetricsService,
+    private readonly dataDeletion: DataDeletionService,
   ) {
     super();
   }
@@ -120,6 +124,11 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
         if (!parsed.success) throw new UnrecoverableError('Invalid home metrics job');
         await this.homeMetrics.compute(parsed.data.tenantId, parsed.data.timezone);
         return { ok: true };
+      }
+      case DATA_DELETION_JOB: {
+        const parsed = dataDeletionJobSchema.safeParse(job.data);
+        if (!parsed.success) throw new UnrecoverableError('Invalid data deletion job');
+        return this.dataDeletion.process(parsed.data.requestId);
       }
       default:
         this.logger.warn({ jobId: job.id, jobName: job.name }, 'Unknown platform job');

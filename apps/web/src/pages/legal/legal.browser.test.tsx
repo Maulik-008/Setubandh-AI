@@ -16,7 +16,9 @@ describe('legal pages (M1-32)', () => {
     mockSession(false);
     renderApp(path);
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeVisible();
-    expect(await screen.findByText(/^Version of (21 December 2026|December 21, 2026)$/)).toBeVisible();
+    expect(
+      await screen.findByText(/^Version of (21 December 2026|December 21, 2026)$/),
+    ).toBeVisible();
     expect(screen.getByRole('heading', { level: 2, name: section })).toBeVisible();
     expect(document.title).toContain(title);
   });
@@ -54,5 +56,79 @@ describe('legal pages (M1-32)', () => {
       'href',
       '/legal/privacy',
     );
+  });
+});
+
+describe('data deletion page (M1-32)', () => {
+  const status = (body: object, code = 200) =>
+    worker.use(
+      http.get('/v1/data-deletion/:code', ({ params }) =>
+        HttpResponse.json(
+          code === 200 ? { confirmationCode: String(params.code), ...body } : body,
+          { status: code },
+        ),
+      ),
+    );
+
+  it('explains how to ask for deletion, with the contact details, signed out', async () => {
+    mockSession(false);
+    renderApp('/data-deletion');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Data deletion' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Remove the connection in Facebook' }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Ask that business to delete them, or write to privacy@example.test/),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Your request' })).toBeNull();
+    expect(document.title).toContain('Data deletion');
+  });
+
+  it('shows a received request and a completed one from the code in the link', async () => {
+    mockSession(false);
+    status({ status: 'pending', requestedAt: '2026-12-20T10:00:00.000Z', completedAt: null });
+    const view = renderApp('/data-deletion?code=K7M2Q9XR4TBA');
+    expect(await screen.findByText('Confirmation code K7M2Q9XR4TBA')).toBeVisible();
+    expect(
+      await screen.findByText(
+        /^Received on (20 December 2026|December 20, 2026)\. We are deleting the data\.$/,
+      ),
+    ).toBeVisible();
+    view.unmount();
+
+    status({
+      status: 'completed',
+      requestedAt: '2026-12-20T10:00:00.000Z',
+      completedAt: '2026-12-21T02:00:00.000Z',
+    });
+    renderApp('/data-deletion?code=K7M2Q9XR4TBA');
+    expect(
+      await screen.findByText(/^Deleted on (21 December 2026|December 21, 2026)\.$/),
+    ).toBeVisible();
+  });
+
+  it('says when no request has the code, and offers a retry when the status cannot load', async () => {
+    mockSession(false);
+    status(
+      { error: { code: 'NOT_FOUND', message: 'No request has this confirmation code.' } },
+      404,
+    );
+    const view = renderApp('/data-deletion?code=UNKNOWNCODE2');
+    expect(
+      await screen.findByText(
+        /^No request has this confirmation code\. Check the link Facebook gave you/,
+      ),
+    ).toBeVisible();
+    view.unmount();
+
+    status({ error: { code: 'INTERNAL', message: 'x' } }, 500);
+    renderApp('/data-deletion?code=K7M2Q9XR4TBA');
+    expect(
+      await screen.findByText(
+        'The status could not load. Check your connection and try again.',
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeVisible();
   });
 });

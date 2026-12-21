@@ -223,3 +223,23 @@ export const notificationsPushJobSchema = z
   })
   .strict();
 export type NotificationsPushJob = z.infer<typeof notificationsPushJobSchema>;
+
+/**
+ * Meta data deletion (M1-32; requirements §5.5): the API stores the request and queues its id on
+ * the platform queue; the worker deletes the person's contacts in every workspace. The job id is
+ * `deletion-{requestId}`, and a completed request is skipped, so it runs once.
+ */
+export const DATA_DELETION_JOB = 'platform.data-deletion';
+export const dataDeletionJobSchema = z.object({ requestId: z.uuid() }).strict();
+export type DataDeletionJob = z.infer<typeof dataDeletionJobSchema>;
+
+/**
+ * History retention (M1-32; plan §6.2 `historyMonths`): daily, one `retention.tenant` job per
+ * workspace deletes messages older than its plan allows. The job id carries the date.
+ */
+export const RETENTION_FANOUT_JOB = 'platform.retention';
+/** Every day at 01:47 UTC (off the hour, outside Indian business hours). */
+export const RETENTION_CRON = '47 1 * * *';
+export const RETENTION_TENANT_JOB = 'retention.tenant';
+export const retentionTenantJobSchema = z.object({ tenantId: z.uuid() }).strict();
+export type RetentionTenantJob = z.infer<typeof retentionTenantJobSchema>;

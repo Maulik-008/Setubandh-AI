@@ -31,3 +31,44 @@ export function constantTimeEquals(a: string, b: string): boolean {
   const right = createHmac('sha256', 'compare').update(b, 'utf8').digest();
   return timingSafeEqual(left, right);
 }
+
+export interface SignedRequest {
+  /** The person's app-scoped ID. */
+  userId: string;
+  issuedAt: number | null;
+}
+
+const BASE64URL = /^[A-Za-z0-9_-]+={0,2}$/;
+
+/**
+ * Meta's `signed_request` (data deletion callback, requirements §5.5): `<signature>.<payload>`,
+ * both base64url; the signature is HMAC-SHA256 of the payload text with the app secret. Returns
+ * null for anything malformed, unsigned or signed with another secret.
+ */
+export function parseSignedRequest(value: unknown, appSecret: string): SignedRequest | null {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  const [sig, payload, extra] = value.split('.');
+  if (!sig || !payload || extra !== undefined) return null;
+  if (!BASE64URL.test(sig) || !BASE64URL.test(payload)) return null;
+  const given = Buffer.from(sig, 'base64url');
+  const expected = createHmac('sha256', appSecret).update(payload).digest();
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof data !== 'object' || data === null) return null;
+  const { algorithm, user_id: userId, issued_at: issuedAt } = data as Record<string, unknown>;
+  if (typeof algorithm !== 'string' || algorithm.toUpperCase() !== 'HMAC-SHA256') return null;
+  if (typeof userId !== 'string' || !/^[0-9A-Za-z_-]{1,64}$/.test(userId)) return null;
+  return { userId, issuedAt: typeof issuedAt === 'number' ? issuedAt : null };
+}
+
+/** A `signed_request` as Meta would send it (tests and the local sandbox). */
+export function signRequest(payload: Record<string, unknown>, appSecret: string): string {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = createHmac('sha256', appSecret).update(body).digest('base64url');
+  return `${sig}.${body}`;
+}

@@ -176,3 +176,34 @@ export const LEGAL_CONTENT: Record<LegalPageSlug, LegalDocument> = {
     ],
   },
 };
+
+/** The data deletion instructions (M1-32; requirements §5.5): the URL given to Meta. */
+export const DATA_DELETION_CONTENT: LegalDocument = {
+  lead: 'If you messaged a business on Facebook Messenger or Instagram and that business uses Setubandh AI, you can have the data we received about you deleted.',
+  sections: [
+    {
+      heading: 'Remove the connection in Facebook',
+      blocks: [
+        [
+          'Open Facebook and go to Settings and privacy, then Settings.',
+          'Choose Apps and websites, find Setubandh AI and select Remove.',
+          'Select Send request under data deletion. Facebook gives you a confirmation code and a link back to this page, where you can check the status.',
+        ],
+      ],
+    },
+    {
+      heading: 'What we delete',
+      blocks: [
+        'In every workspace where your Messenger or Instagram account appears, we delete your contact, your conversations, the messages and media in them, and the team’s notes about them. Stored copies of the messages Meta sent us are cleared too. This normally finishes within a day.',
+        'Meta gives each app its own ID for you. If you used Facebook only to sign in to Setubandh AI, we never stored that ID, so there is nothing to delete and the request completes straight away.',
+      ],
+    },
+    {
+      heading: 'WhatsApp and other requests',
+      blocks: [
+        'WhatsApp conversations are held by the business you wrote to, under your phone number. Ask that business to delete them, or write to {email} and we will help them answer you.',
+        'For any other question about your data, write to {email}. Our grievance officer is {grievance}.',
+      ],
+    },
+  ],
+};

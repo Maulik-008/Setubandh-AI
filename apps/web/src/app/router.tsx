@@ -73,6 +73,10 @@ export const routes: RouteObject[] = [
             path: 'legal/acceptable-use',
             ...page(() => import('../pages/legal/LegalPage'), 'AcceptableUsePage'),
           },
+          {
+            path: 'data-deletion',
+            ...page(() => import('../pages/legal/DataDeletionPage'), 'DataDeletionPage'),
+          },
         ],
       },
       {

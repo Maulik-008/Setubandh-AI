@@ -14,6 +14,8 @@ export const AUDIT_ACTIONS = [
   'channel.needs_attention',
   'channel.disconnected',
   'channel.reconnected',
+  // M1-32: a person asked Meta to delete their data; the ID is never stored here.
+  'contact.deleted_by_request',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -30,5 +32,8 @@ export const PLATFORM_AUDIT_ACTIONS = [
   // M1-31
   'invite_code.create',
   'invite_code.revoke',
+  // M1-32: the export and deletion scripts.
+  'tenant.export',
+  'tenant.delete',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];

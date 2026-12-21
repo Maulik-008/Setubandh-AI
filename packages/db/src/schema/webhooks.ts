@@ -10,7 +10,8 @@ export const WEBHOOK_SOURCES = ['meta'] as const;
 export type WebhookSource = (typeof WEBHOOK_SOURCES)[number];
 
 /** Why the worker could not process an event; `null` when it was processed normally. */
-export const WEBHOOK_EVENT_ERRORS = ['unrouted', 'status_target_missing'] as const;
+/** `scrubbed` (M1-32): the payload was replaced after a data deletion request. */
+export const WEBHOOK_EVENT_ERRORS = ['unrouted', 'status_target_missing', 'scrubbed'] as const;
 export type WebhookEventError = (typeof WEBHOOK_EVENT_ERRORS)[number];
 
 /**

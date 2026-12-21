@@ -171,6 +171,32 @@ const SAVED_REPLIES = [
   },
 ];
 
+/** Public endpoints: the signup mode (M1-31), the legal details and a data deletion status (M1-32). */
+export async function mockPublicApi(page: Page) {
+  const json = (body: unknown, status = 200) => ({ status, json: body });
+  await page.route('**/v1/auth/signup-config', (route) => route.fulfill(json({ mode: 'open' })));
+  await page.route('**/v1/legal', (route) =>
+    route.fulfill(
+      json({
+        version: '2026-12-21',
+        entity: 'Setubandh AI (test)',
+        email: 'privacy@example.test',
+        grievanceOfficer: 'Grievance Officer, privacy@example.test',
+      }),
+    ),
+  );
+  await page.route('**/v1/data-deletion/*', (route) =>
+    route.fulfill(
+      json({
+        confirmationCode: 'K7M2Q9XR4TBA',
+        status: 'pending',
+        requestedAt: '2026-12-20T10:00:00.000Z',
+        completedAt: null,
+      }),
+    ),
+  );
+}
+
 export async function mockSignedInApi(
   page: Page,
   options: { emailVerified?: boolean; channels?: object[]; home?: object } = {},
@@ -411,17 +437,7 @@ export async function mockSignedInApi(
       }),
     ),
   );
-  await page.route('**/v1/auth/signup-config', (route) => route.fulfill(json({ mode: 'open' })));
-  await page.route('**/v1/legal', (route) =>
-    route.fulfill(
-      json({
-        version: '2026-12-21',
-        entity: 'Setubandh AI (test)',
-        email: 'privacy@example.test',
-        grievanceOfficer: 'Grievance Officer, privacy@example.test',
-      }),
-    ),
-  );
+  await mockPublicApi(page);
   await page.route('**/v1/workspace', (route) => {
     const ws = route.request().headers()['x-workspace-id'];
     const isA = ws === WS_A;
@@ -494,6 +510,7 @@ export const test = base.extend<Fixtures>({
   },
   mockApi: async ({ page }, use) => {
     await use(async (target = page) => {
+      await mockPublicApi(target);
       await target.route('**/v1/auth/refresh', (route) =>
         route.fulfill({
           status: 401,

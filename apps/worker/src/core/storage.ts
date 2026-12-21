@@ -1,4 +1,9 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { ENV, type AppEnv } from './env';
 
@@ -52,6 +57,24 @@ export class ObjectStorage implements OnApplicationShutdown {
         ContentLength: bytes.byteLength,
       }),
     );
+  }
+
+  /**
+   * Remove objects of one workspace (M1-32: data deletion and retention), up to 1,000 per call as
+   * S3 allows. A key that is already gone counts as removed.
+   */
+  async delete(tenantId: string, keys: string[]): Promise<void> {
+    for (const key of keys) this.check(tenantId, key);
+    for (let i = 0; i < keys.length; i += 1000) {
+      const batch = keys.slice(i, i + 1000);
+      const res = await this.s3.send(
+        new DeleteObjectsCommand({
+          Bucket: this.env.S3_BUCKET,
+          Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+        }),
+      );
+      if (res.Errors?.length) throw new Error(`Could not delete ${res.Errors.length} objects`);
+    }
   }
 
   onApplicationShutdown(): void {

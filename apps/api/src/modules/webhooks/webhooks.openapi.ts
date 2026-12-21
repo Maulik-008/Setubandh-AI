@@ -1,4 +1,9 @@
-import { metaVerifyQuerySchema, z } from '@setubandh/shared';
+import {
+  dataDeletionCallbackResponseSchema,
+  dataDeletionStatusResponseSchema,
+  metaVerifyQuerySchema,
+  z,
+} from '@setubandh/shared';
 import { registerRoute } from '../../core/openapi';
 
 registerRoute({
@@ -22,4 +27,39 @@ registerRoute({
     body: { content: { 'application/json': { schema: z.object({}).loose() } } },
   },
   responses: { 200: { description: 'Stored and queued (empty body)' } },
+});
+registerRoute({
+  method: 'post',
+  path: '/webhooks/meta/data-deletion',
+  tags: ['webhooks'],
+  summary:
+    "Meta's data deletion callback: verifies signed_request, stores the request and queues the deletion",
+  request: {
+    body: {
+      content: {
+        'application/x-www-form-urlencoded': {
+          schema: z.object({ signed_request: z.string() }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Where the person can check the status, and the code',
+      content: { 'application/json': { schema: dataDeletionCallbackResponseSchema } },
+    },
+  },
+});
+registerRoute({
+  method: 'get',
+  path: '/v1/data-deletion/{code}',
+  tags: ['webhooks'],
+  summary: 'The status of a data deletion request, by its confirmation code (public, rate limited)',
+  request: { params: z.object({ code: z.string() }) },
+  responses: {
+    200: {
+      description: 'The request',
+      content: { 'application/json': { schema: dataDeletionStatusResponseSchema } },
+    },
+  },
 });

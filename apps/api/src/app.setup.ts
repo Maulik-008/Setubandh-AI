@@ -7,7 +7,13 @@ import { requestIdFor } from './core/request-id';
 import { setupOpenApi } from './core/openapi';
 
 /** Routes that live outside /v1 (infrastructure probes, provider webhooks, Admin lite). */
-export const UNVERSIONED_ROUTES = ['health/live', 'health/ready', 'webhooks/meta', 'admin/{*path}'];
+export const UNVERSIONED_ROUTES = [
+  'health/live',
+  'health/ready',
+  'webhooks/meta',
+  'webhooks/meta/data-deletion',
+  'admin/{*path}',
+];
 
 /**
  * Nest application options shared by main.ts and API tests. `rawBody` keeps the exact request
