@@ -107,7 +107,7 @@ describe('message history retention (M1-32)', () => {
       .useValue({
         ...testEnv(),
         NODE_ENV: 'test',
-        REDIS_URL: `${inject('valkeyUrl')}/12`,
+        REDIS_URL: `${inject('valkeyUrl')}/14`,
         DATABASE_URL: testDb.appUrl,
         S3_ENDPOINT: s3Info.endpoint,
         S3_BUCKET: s3Info.bucket,

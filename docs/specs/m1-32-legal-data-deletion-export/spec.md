@@ -1,6 +1,6 @@
 # M1-32 Legal pages, data deletion and export
 
-Status: in progress
+Status: done (legal review, real operator details and Meta calling the real callback are pending)
 
 References:
 - plan §4.1 (data export and deletion on request in MVP 1), §4.7 (launch must-haves: legal pages, consent, Meta data deletion callback), §9 ticket M1-32, §12 launch checklist
@@ -16,7 +16,7 @@ In:
 - **Consent at signup:**
   - A required checkbox. The accepted legal version, the time and the user are stored on the user and on the workspace.
   - A workspace created later records its creator's acceptance of the current version.
-- **Meta data deletion callback:** `POST /meta/data-deletion` parses Meta's `signed_request` and answers `{ url, confirmation_code }`. A public status endpoint and page show the request's state. The worker deletes the person's data idempotently.
+- **Meta data deletion callback:** `POST /webhooks/meta/data-deletion` parses Meta's `signed_request` and answers `{ url, confirmation_code }`. A public status endpoint and page show the request's state. The worker deletes the person's data idempotently.
 - **Admin scripts:**
   - `pnpm admin:export-workspace` writes a ZIP of CSV and JSON with one workspace's contacts, conversations, messages and notes.
   - `pnpm admin:delete-workspace` deletes a workspace, its rows and its stored files.
@@ -117,7 +117,7 @@ Out (later tickets or not in the MVP 1 plan):
 - Both scripts refuse an unknown admin email, a missing reason or an unknown workspace, with a plain message and exit 1.
 
 ### Retention (worker)
-- `platform.retention` runs daily at 01:47 UTC and fans out `retention.tenant` `{ tenantId }` for each non-deleted workspace.
+- `platform.retention` runs daily at 01:47 UTC and fans out `retention.tenant` `{ tenantId }` for each workspace (a deleted workspace has no row).
 - Per workspace:
   - The months come from the plan plus an active `historyMonths` override (the same rule as M1-31).
   - In batches of 500, with `withTenant`, it deletes attachments (stored object first) and `message_external_ids` older than the cutoff by `message_created_at`, then messages older than the cutoff by `created_at`.
@@ -139,11 +139,29 @@ Out (later tickets or not in the MVP 1 plan):
 
 | Criterion | Tests |
 |---|---|
-| Data deletion callback returns a confirmation code and the status URL works (plan M1-32) | Channels unit: `parseSignedRequest` accepts a valid request and refuses a wrong signature, a wrong algorithm and malformed input. API int: a valid form-encoded `signed_request` answers 200 with `url` and `confirmation_code`, stores a pending row and queues one job. A bad signature answers 400 and stores nothing. A repeat while pending returns the same code. `GET /meta/data-deletion/:code` shows pending, then completed; an unknown code answers 404. Worker int: the job deletes the matching Messenger contact with conversations, messages, notes, attachments (and their objects), external ids and notifications in one workspace. A WhatsApp identity with the same external id and every other contact are left untouched. It scrubs webhook payloads holding the ID, completes with the count and clears `scoped_id`, and a rerun changes nothing. Browser (web): the status page shows Received and Deleted and the unknown-code state. |
+| Data deletion callback returns a confirmation code and the status URL works (plan M1-32) | Channels unit: `parseSignedRequest` accepts a valid request and refuses a wrong signature, a wrong algorithm and malformed input. API int: a valid form-encoded `signed_request` answers 200 with `url` and `confirmation_code`, stores a pending row and queues one job. A bad signature answers 422 and stores nothing. A repeat while pending returns the same code. `GET /v1/data-deletion/:code` shows pending, then completed; an unknown code answers 404. Worker int: the job deletes the matching Messenger and Instagram contacts in two workspaces with conversations, messages, notes, attachments (and their objects), external ids and notifications. A WhatsApp identity with the same external id and every other contact are left untouched. It scrubs webhook payloads holding the ID, completes with the count and clears `scoped_id`, and a rerun changes nothing. Browser (web): the status page shows Received and Deleted and the unknown-code state. |
 | Export contains contacts, conversations and messages of one workspace only (plan M1-32) | API int: with two workspaces seeded, the export ZIP for one holds CSV and JSON for contacts, identities, conversations, messages and notes with exactly that workspace's rows (ids checked against the other workspace), a manifest with the counts and correct CSV escaping (comma, quote, newline). It writes `tenant.export` with the reason. An unknown admin, missing reason or unknown workspace is refused. |
-| Deleted tenant leaves no rows outside billing tables (P10-01) | API int (admin URL): delete-workspace refuses a wrong slug. On success, no table with a `tenant_id` column has a row for the workspace (checked over `information_schema`, except `platform_audit_logs`), the tenants row is gone, the other workspace is untouched, every stored object under the prefix is deleted (fake S3), and `tenant.delete` is in `platform_audit_logs`. |
+| Deleted tenant leaves no rows outside billing tables (P10-01) | API int (admin URL): delete-workspace refuses a wrong slug. On success, no table with a `tenant_id` column has a row for the workspace (checked over the catalogue, partitions through their parents, except `platform_audit_logs`), the tenants row is gone, the other workspace is untouched, every stored object under the prefix is deleted (SeaweedFS), and `tenant.delete` is in `platform_audit_logs`. |
 | Legal pages live and accepted version stored per tenant (P10-06) | API int: signup without `acceptedTerms` answers 422 with the message. Signup stores `LEGAL_VERSION` on the user and the tenant. A second workspace records its creator's acceptance. Browser (web): the signup checkbox error and the links; each legal page renders its title and version; the create-workspace dialog line. e2e: axe on the three legal pages and the data deletion page in both modes at 375 and 1280. |
-| Nightly retention (plan M1-32) | Worker int: messages, attachments (and objects) and external ids older than 12 months are deleted and newer ones stay. An override of 24 months keeps a 13-month-old message. Previews of stale conversations are cleared. Other workspaces are unaffected. A rerun deletes nothing. The fan-out skips deleted workspaces. |
+| Nightly retention (plan M1-32) | Worker int: messages, attachments (and objects) and external ids older than 12 months are deleted and newer ones stay. An active override of 3 months keeps a 3-month-old message, 0 counts as 1 month, an expired override falls back to the plan. More than one batch is deleted. Previews of stale conversations are cleared. Other workspaces are unaffected. A rerun deletes nothing. The fan-out queues one job per workspace with the day in the job id. |
+
+## Decisions
+- **Operator details are server config** (`LEGAL_ENTITY`, `LEGAL_EMAIL`, `LEGAL_GRIEVANCE_OFFICER`, served by `GET /v1/legal`), not `VITE_` build values: one image serves every environment and the CI build needs no legal values. `packages/env` requires them, so the API does not start with them missing. Existing local `.env` files need the three names (`pnpm env:check` lists them).
+- **Callback path** `POST /webhooks/meta/data-deletion`, next to the webhook, so the hooks host forwards it; the status is `GET /v1/data-deletion/:code` for the web page. A refused request answers 422 `VALIDATION_FAILED`, the app's code for invalid input.
+- **The table came in migration 0030** (0029 was already generated for consent); 0030 also lets `webhook_events.error` be `scrubbed`.
+- **Scrubbing** replaces the payload of stored `page` and `instagram` deliveries whose text contains the ID as a quoted JSON string, so a longer ID that contains it is not touched.
+- **Export columns** are the Drizzle column names (camelCase); `attachments` is listed by name, kind and size without storage keys or Meta media ids. Media files are not in the ZIP.
+- **Deletion also removes `webhook_events`** rows of the workspace: they have no foreign key (they can arrive unrouted), and they hold customer messages.
+- **Retention floor of 1 month**: a plan or override of 0 would empty a live inbox, so it counts as 1.
+- **Signed-out e2e mocks the public endpoints** (`mockPublicApi`): before this, the legal pages were checked by axe with their error state. The signup mode endpoint moved there too.
+
+## Evidence
+- Unit: `packages/channels/test/signed-request.test.ts` (3 tests); API unit suite 49.
+- API integration: `data-deletion.int.test.ts` (7), `workspace-export-delete.int.test.ts` (4), consent cases in `auth.int.test.ts` and `workspaces.int.test.ts`; full suite 298 passed.
+- Worker integration: `data-deletion.int.test.ts` (2), `retention.int.test.ts` (4); full suite 78 passed.
+- Browser (web): `src/pages/legal/legal.browser.test.tsx` (9), signup consent in `auth.browser.test.tsx`, create-workspace line in `shell.browser.test.tsx`; full suite 167 passed.
+- e2e: the three legal pages and `/data-deletion` (with and without a code) axe clean in both modes at 375 and 1280 px, now with real content (the signed-out mocks serve the public endpoints).
+- Sandbox, end to end: a signed `signed_request` for a Messenger customer of Demo Boutique answered a code and URL; the worker deleted the contact, its conversation and 6 messages, scrubbed the 5 stored payloads naming the ID, completed the request with `scoped_id` cleared and wrote `contact.deleted_by_request`; the ID never appeared in the logs; a forged request got 422; the status page showed "Deleted on December 21, 2026" and an unknown code showed the not-found notice. `admin:export-workspace` exported Demo Boutique (5,020 contacts, 5,074 messages) and refused a missing reason; `admin:delete-workspace` refused a wrong slug, then deleted a test workspace with `tenant.delete` audited. The retention schedule is registered for 01:47 UTC and a manual fan-out ran one job per workspace.
 
 ## Not verifiable here
 - Meta calling the real callback URL from the app dashboard (needs the Meta app; staging check with M1-36 App Review).

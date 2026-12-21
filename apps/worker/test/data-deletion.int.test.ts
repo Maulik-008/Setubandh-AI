@@ -154,7 +154,7 @@ describe('Meta data deletion job (M1-32)', () => {
     const env = {
       ...testEnv(),
       NODE_ENV: 'test',
-      REDIS_URL: `${inject('valkeyUrl')}/11`,
+      REDIS_URL: `${inject('valkeyUrl')}/13`,
       DATABASE_URL: testDb.appUrl,
       S3_ENDPOINT: s3Info.endpoint,
       S3_BUCKET: s3Info.bucket,

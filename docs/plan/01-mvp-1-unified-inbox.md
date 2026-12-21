@@ -665,8 +665,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-32 Legal pages, data deletion and export
 **Build:** Terms, Privacy, Acceptable Use pages; consent stored at signup; Meta data deletion callback with status URL; admin scripts for workspace export (ZIP of CSV + JSON) and deletion; nightly retention job (12 months).
 **Acceptance:**
-- [ ] Data deletion callback returns a confirmation code and the status URL works.
-- [ ] Export contains contacts, conversations and messages of one workspace only.
+- [x] Data deletion callback returns a confirmation code and the status URL works.
+- [x] Export contains contacts, conversations and messages of one workspace only.
 
 ### Week 8: Hardening and pilot
 
