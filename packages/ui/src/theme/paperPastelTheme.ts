@@ -212,5 +212,34 @@ export const paperPastelTheme = defineTheme({
         borderColor: 'var(--color-border)',
       },
     },
+    // Redesign phase 0 (docs/specs/ui-redesign): selection is a quiet surface step plus weight,
+    // never a grey slab or a strong accent fill. Kind-level, so every page gets the same state.
+    'side-nav-item': {
+      base: { borderRadius: '9999px' },
+      selected: {
+        backgroundColor: ld('surface-3'),
+        color: 'var(--color-text-primary)',
+        fontWeight: '600',
+      },
+    },
+    // A selected row is a raised hairline card on the list (inbox, notifications).
+    item: {
+      selected: {
+        backgroundColor: ld('card'),
+        boxShadow: `inset 0 0 0 1px ${ld('border')}, var(--shadow-low)`,
+      },
+    },
+    // Pill tabs: a surface track with a raised paper pill for the chosen segment.
+    'segmented-control': {
+      base: { borderRadius: '9999px', backgroundColor: ld('surface-2') },
+    },
+    'segmented-control-item': {
+      base: { borderRadius: '9999px' },
+      selected: {
+        backgroundColor: ld('card'),
+        color: 'var(--color-text-primary)',
+        boxShadow: `inset 0 0 0 1px ${ld('border')}`,
+      },
+    },
   },
 });

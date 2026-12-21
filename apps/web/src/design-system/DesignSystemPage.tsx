@@ -6,6 +6,7 @@ import { ButtonsSection } from './ButtonsSection';
 import { CategorySection } from './CategorySection';
 import { ConversationsSection } from './ConversationsSection';
 import { FormSection } from './FormSection';
+import { KitSection } from './KitSection';
 
 /**
  * Design-system specimen page (M1-05): every core Astryx component in the Paper & Pastel theme,
@@ -27,6 +28,7 @@ export function DesignSystemPage() {
         <ColorModeToggle />
       </header>
       <main className="flex flex-col gap-6">
+        <KitSection />
         <ButtonsSection />
         <FormSection />
         <CategorySection />

@@ -9,15 +9,9 @@ import {
   type CategoryHue,
 } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
-import { CHANNEL_ICON } from '../../../channels/channelIcons';
+import { CHANNEL_HUE, CHANNEL_ICON } from '../../../channels/channelIcons';
 import { formatActivity } from './format';
 
-/** Each channel keeps one category hue across the app (WhatsApp is emerald, as in Settings). */
-const CHANNEL_HUE: Record<ChannelType, CategoryHue> = {
-  whatsapp: 'emerald',
-  instagram: 'coral',
-  messenger: 'blue',
-};
 /** Static class lists per channel: never built by concatenating a hue (Tailwind must see them). */
 export const CHANNEL_BADGE: Record<ChannelType, string> = {
   whatsapp: [
@@ -34,7 +28,7 @@ export const CHANNEL_BADGE: Record<ChannelType, string> = {
   ].join(' '),
 };
 
-export const channelHue = (type: ChannelType) => CHANNEL_HUE[type];
+export const channelHue = (type: ChannelType): CategoryHue => CHANNEL_HUE[type];
 
 interface Props {
   conversation: ConversationListItem;

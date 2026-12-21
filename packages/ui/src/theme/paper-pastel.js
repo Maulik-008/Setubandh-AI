@@ -340,7 +340,9 @@ export const paperPastelTheme = {
     },
     "item": {
       "selected": {
-        "--color-text-secondary": "light-dark(#474747, #c6c6c6)"
+        "--color-text-secondary": "light-dark(#474747, #c6c6c6)",
+        "backgroundColor": "light-dark(hsl(220 20% 98%), hsl(222 15% 9%))",
+        "boxShadow": "inset 0 0 0 1px light-dark(hsl(220 15% 90%), hsl(222 12% 16%)), var(--shadow-low)"
       }
     },
     "tree-list-item": {
@@ -452,12 +454,15 @@ export const paperPastelTheme = {
     },
     "segmented-control": {
       "base": {
-        "padding": "var(--spacing-1)"
+        "padding": "var(--spacing-1)",
+        "borderRadius": "9999px",
+        "backgroundColor": "light-dark(hsl(220 17% 96%), hsl(222 13% 11.5%))"
       }
     },
     "segmented-control-item": {
       "base": {
-        "--color-text-secondary": "light-dark(#474747, #c6c6c6)"
+        "--color-text-secondary": "light-dark(#474747, #c6c6c6)",
+        "borderRadius": "9999px"
       },
       "size:sm": {
         "height": "calc(var(--size-element-sm) - 8px)"
@@ -469,7 +474,9 @@ export const paperPastelTheme = {
         "height": "calc(var(--size-element-lg) - 8px)"
       },
       "selected": {
-        "boxShadow": "none"
+        "boxShadow": "inset 0 0 0 1px light-dark(hsl(220 15% 90%), hsl(222 12% 16%))",
+        "backgroundColor": "light-dark(hsl(220 20% 98%), hsl(222 15% 9%))",
+        "color": "var(--color-text-primary)"
       }
     },
     "switch": {
@@ -528,6 +535,16 @@ export const paperPastelTheme = {
     "section": {
       "base": {
         "padding": "var(--spacing-3)"
+      }
+    },
+    "side-nav-item": {
+      "base": {
+        "borderRadius": "9999px"
+      },
+      "selected": {
+        "backgroundColor": "light-dark(hsl(220 15% 94%), hsl(222 12% 14%))",
+        "color": "var(--color-text-primary)",
+        "fontWeight": "600"
       }
     }
   },

@@ -10,3 +10,7 @@ export { LineIcon } from './LineIcon';
 export { CATEGORY_BADGE_VARIANT, CATEGORY_CLASSES } from './palette';
 export { ICON_STROKE_WIDTH } from './theme/icons';
 export { CATEGORY_HUES, paperPastelTokens, type CategoryHue } from './theme/tokens';
+export { BrandLockup } from './kit/BrandLockup';
+export { StatTile, type StatTileVariant } from './kit/StatTile';
+export { WindowRing, type WindowRingTone } from './kit/WindowRing';
+export { avatarName } from './kit/avatarName';
