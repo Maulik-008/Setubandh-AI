@@ -5,10 +5,12 @@ import { loadEnvOrExit } from '@setubandh/env';
 import { AppModule } from './app.module';
 import { APP_OPTIONS, configureApp, createFastifyAdapter } from './app.setup';
 import { startMetricsServer } from './core/metrics';
+import { flushSentry, initSentry } from './core/sentry';
 
 /** API entry point. Config is validated before anything else (M1-02). */
 async function bootstrap(): Promise<void> {
   const env = loadEnvOrExit();
+  initSentry(env);
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, createFastifyAdapter(), {
     ...APP_OPTIONS,
     bufferLogs: true,
@@ -25,6 +27,7 @@ async function bootstrap(): Promise<void> {
     close: async () => {
       metricsServer?.close();
       await app.close();
+      await flushSentry();
     },
   });
 }

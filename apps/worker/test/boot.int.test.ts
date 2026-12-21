@@ -20,12 +20,13 @@ describe('worker boot against real Valkey (M1-02, M1-03)', () => {
     expect(await app.stop()).toBe(0);
   }, 30_000);
 
-  it('serves queue metrics on METRICS_PORT (M1-34)', async () => {
+  it('serves queue metrics on METRICS_PORT, with Sentry on (M1-34)', async () => {
     const metricsPort = await freePort();
     const app = worker({
       ...testEnv(),
       REDIS_URL: inject('valkeyUrl'),
       METRICS_PORT: String(metricsPort),
+      SENTRY_DSN: 'http://key@127.0.0.1:9/1',
     });
     try {
       await app.waitForOutput('worker started');

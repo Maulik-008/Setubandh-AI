@@ -15,6 +15,7 @@ import { Queue, type Job, type Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
 import { ENV, type AppEnv } from './env';
+import { isFinalFailure, reportJobFailure } from './sentry';
 
 /** The job states shown as `queue_jobs{state}`. */
 export const QUEUE_STATES = ['waiting', 'active', 'delayed', 'failed', 'prioritized'] as const;
@@ -24,7 +25,8 @@ export const QUEUE_STATES = ['waiting', 'active', 'delayed', 'failed', 'prioriti
  *
  * - `queue_jobs{queue,state}` and `queue_oldest_waiting_seconds{queue}` are read from Valkey on
  *   each scrape, for every queue a processor in this app consumes.
- * - `job_failures_total{queue,name}` counts failed attempts (a retried job counts each time).
+ * - `job_failures_total{queue,name}` counts failed attempts (a retried job counts each time);
+ *   the last failed attempt is also reported to Sentry (core/sentry.ts).
  * - `meta_send_errors_total{channel_type,code}` counts errors Meta returned on a send.
  * - `webhook_lag_seconds` is the time from storing a Meta delivery to processing it (replays of
  *   old events are left out).
@@ -142,8 +144,10 @@ export class WorkerMetrics implements OnApplicationBootstrap, OnApplicationShutd
   private watch(host: WorkerHost<Worker>): void {
     const worker = host.worker;
     const name = worker.name;
-    worker.on('failed', (job: Job | undefined) => {
+    worker.on('failed', (job: Job | undefined, error: Error) => {
       this.jobFailures.inc({ queue: name, name: job?.name ?? 'unknown' });
+      // Errors go to Sentry once a job is out of attempts; retried attempts are only counted.
+      if (job && isFinalFailure(job, error)) reportJobFailure(name, job, error);
     });
     worker.on('completed', (job: Job) => {
       const data = job.data as { replay?: unknown } | undefined;

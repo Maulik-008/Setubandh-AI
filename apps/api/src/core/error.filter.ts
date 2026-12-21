@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { AppError, logSafeError, type ErrorCode, type ErrorResponse } from '@setubandh/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { reportError } from './sentry';
 
 /** Generic codes for framework errors that carry only an HTTP status (never domain codes). */
 const CODE_BY_STATUS: Partial<Record<number, ErrorCode>> = {
@@ -53,6 +54,7 @@ export class AppErrorFilter implements ExceptionFilter {
       // Never log the raw error: a failed query's message carries its parameters (rule 7).
       const safe = logSafeError(exception);
       this.logger.error({ err: safe, code: error.code }, safe.message ?? safe.type);
+      reportError(exception, request.id);
     }
     sendError(reply, request.id, error);
   }

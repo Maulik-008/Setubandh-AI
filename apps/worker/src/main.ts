@@ -3,15 +3,22 @@ import { NestFactory } from '@nestjs/core';
 import { loadEnvOrExit } from '@setubandh/env';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
+import { flushSentry, initSentry } from './core/sentry';
 
 /** Worker entry point: config first (M1-02), then BullMQ processors (M1-03). */
 async function bootstrap(): Promise<void> {
-  loadEnvOrExit();
+  const env = loadEnvOrExit();
+  initSentry(env);
   const app = await NestFactory.createApplicationContext(AppModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
   await app.init();
   process.stdout.write('worker started\n');
-  closeOnSignal(app);
+  closeOnSignal({
+    close: async () => {
+      await app.close();
+      await flushSentry();
+    },
+  });
 }
 
 /** Finish in-flight jobs (Nest closes BullMQ workers), then exit 0; force-exit after 25 s. */

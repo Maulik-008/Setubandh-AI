@@ -19,3 +19,4 @@ export {
   type FakePushDelivery,
   type FakePushService,
 } from './fake-push';
+export { startFakeSentry, type FakeSentry, type FakeSentryItem } from './fake-sentry';

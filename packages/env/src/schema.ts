@@ -111,6 +111,8 @@ export const envSchema = z.object({
   VAPID_PUBLIC_KEY: required,
   VAPID_PRIVATE_KEY: required,
   SENTRY_DSN: presentMayBeEmpty,
+  /** Release tag on Sentry events (M1-34): the image tag in production. May be empty. */
+  SENTRY_RELEASE: z.preprocess((v) => v ?? '', z.string()),
   /** Shown on the legal pages (M1-32): the company that runs the service and how to reach it. */
   LEGAL_ENTITY: required,
   LEGAL_EMAIL: required.refine((v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), {

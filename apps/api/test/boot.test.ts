@@ -31,12 +31,14 @@ describe('api boot (M1-02)', () => {
     }
   }, 30_000);
 
-  it('serves /metrics on METRICS_PORT and not on the API port (M1-34)', async () => {
+  it('serves /metrics on METRICS_PORT and not on the API port, with Sentry on (M1-34)', async () => {
     const [port, metricsPort] = [await freePort(), await freePort()];
     const api = app({
       ...testEnv(),
       API_URL: `http://127.0.0.1:${port}`,
       METRICS_PORT: String(metricsPort),
+      // Sentry on (nothing listens there): the process must still boot and stop cleanly.
+      SENTRY_DSN: 'http://key@127.0.0.1:9/1',
     });
     try {
       await api.waitForOutput('api listening');

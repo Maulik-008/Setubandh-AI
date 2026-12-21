@@ -22,3 +22,7 @@ overrides:
   # Windows command and argument injection (one critical and two high advisories, incl.
   # GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f), pulled in by eslint and @swc/cli. Same major.
   cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
+  # M1-34: @sentry/node lists its build-tool plugins as a dependency, and they pull in the Sentry
+  # CLI (FSL-1.1, not open source) and a native parser. Only its bundler subpaths use them; the
+  # API and the worker import the main entry, so they are left out of the install.
+  '@sentry/node>@sentry/bundler-plugins': '-'
