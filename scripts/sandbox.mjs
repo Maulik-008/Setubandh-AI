@@ -72,6 +72,9 @@ const SANDBOX_ENV = {
   SMTP_USER: '',
   SMTP_PASS: '',
   SMTP_FROM: 'Setubandh Sandbox <sandbox@setubandh.local>',
+  LEGAL_ENTITY: 'Setubandh AI (sandbox)',
+  LEGAL_EMAIL: 'privacy@setubandh.local',
+  LEGAL_GRIEVANCE_OFFICER: 'Sandbox Grievance Officer, privacy@setubandh.local',
   SENTRY_DSN: '',
   // For the compose file's interpolation (S3 keys, bucket, CORS origin).
   COMPOSE_PROJECT_NAME: 'setubandh-sandbox',
@@ -83,6 +86,7 @@ const DEMO_USERS = {
     email: 'owner@sandbox.test',
     password: 'Sandbox-Owner-2026!',
     workspaceName: 'Demo Boutique',
+    acceptedTerms: true,
   },
 };
 

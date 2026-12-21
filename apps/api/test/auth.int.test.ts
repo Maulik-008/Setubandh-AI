@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { adminQuery as runAdminQuery } from '@setubandh/testing';
+import { ACCEPT_TERMS_MESSAGE, LEGAL_VERSION } from '@setubandh/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootAuthApi, refreshCookie, type AuthTestApp } from './support/auth-app';
 
@@ -30,6 +31,7 @@ describe('auth core (FR-AUTH-01..04)', () => {
         email,
         password: PASSWORD,
         workspaceName: 'Asha Boutique',
+        acceptedTerms: true,
         timezone: 'Asia/Kolkata',
       },
     });
@@ -73,6 +75,64 @@ describe('auth core (FR-AUTH-01..04)', () => {
       { role: 'owner', name: 'Asha Boutique', timezone: 'Asia/Kolkata', currency: 'INR' },
     ]);
     expect(t.outbox.tokenFor(email)).toBeTruthy();
+  });
+
+  it('AC (M1-32): stores the accepted legal version on the user and the workspace', async () => {
+    const { res, email } = await signup();
+    expect(res.statusCode).toBe(202);
+    const [row] = await adminQuery<{
+      user_version: string;
+      user_at: Date | null;
+      tenant_version: string;
+      tenant_at: Date | null;
+      by_user: boolean;
+    }>(
+      `SELECT u.terms_version AS user_version, u.terms_accepted_at AS user_at,
+              t.terms_version AS tenant_version, t.terms_accepted_at AS tenant_at,
+              t.terms_accepted_by = u.id AS by_user
+         FROM users u JOIN memberships m ON m.user_id = u.id JOIN tenants t ON t.id = m.tenant_id
+        WHERE u.email = $1`,
+      [email],
+    );
+    expect(row).toMatchObject({
+      user_version: LEGAL_VERSION,
+      tenant_version: LEGAL_VERSION,
+      by_user: true,
+    });
+    expect(row!.user_at).toBeTruthy();
+    expect(row!.tenant_at).toBeTruthy();
+  });
+
+  it('M1-32: the legal pages read the version and the operator details without signing in', async () => {
+    const res = await t.app.inject({ method: 'GET', url: '/v1/legal' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      version: LEGAL_VERSION,
+      entity: 'Setubandh AI (test)',
+      email: 'privacy@example.test',
+      grievanceOfficer: 'Grievance Officer, privacy@example.test',
+    });
+  });
+
+  it('AC (M1-32): refuses a signup without consent and creates nothing', async () => {
+    const email = `${randomUUID()}@example.com`;
+    for (const acceptedTerms of [undefined, false]) {
+      const res = await t.app.inject({
+        method: 'POST',
+        url: '/v1/auth/signup',
+        headers: { 'x-forwarded-for': ip() },
+        payload: {
+          name: 'Asha',
+          email,
+          password: PASSWORD,
+          workspaceName: 'Asha Boutique',
+          acceptedTerms,
+        },
+      });
+      expect(res.statusCode).toBe(422);
+      expect(JSON.stringify(res.json())).toContain(ACCEPT_TERMS_MESSAGE);
+    }
+    expect(await adminQuery(`SELECT 1 FROM users WHERE email = $1`, [email])).toHaveLength(0);
   });
 
   it('answers a signup with an existing email the same way, and tells the owner instead', async () => {

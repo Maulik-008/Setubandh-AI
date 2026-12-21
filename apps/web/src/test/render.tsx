@@ -40,6 +40,15 @@ export function mockSession(signedIn: boolean | ReturnType<typeof sessionBody>) 
     ),
     // Signup is open unless a test says otherwise (M1-31).
     http.get('/v1/auth/signup-config', () => HttpResponse.json({ mode: 'open' })),
+    // The legal pages' operator details (M1-32).
+    http.get('/v1/legal', () =>
+      HttpResponse.json({
+        version: '2026-12-21',
+        entity: 'Setubandh AI (test)',
+        email: 'privacy@example.test',
+        grievanceOfficer: 'Grievance Officer, privacy@example.test',
+      }),
+    ),
   );
 }
 

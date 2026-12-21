@@ -41,7 +41,7 @@ describe('files: signed upload and download (requirements §5.2, §12.2)', () =>
       method: 'POST',
       url: '/v1/auth/signup',
       headers,
-      payload: { name, email, password: PASSWORD, workspaceName: name },
+      payload: { name, email, password: PASSWORD, workspaceName: name, acceptedTerms: true },
     });
     const token = (
       await t.app.inject({

@@ -8,7 +8,7 @@ import {
 } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, LogOut, UserRound } from 'lucide-react';
+import { Check, LogOut, Scale, UserRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api } from '../api/client';
@@ -62,6 +62,12 @@ export function ProfileMenu() {
       label: t('shell.profile'),
       icon: <LineIcon icon={UserRound} />,
       onClick: () => void navigate('/settings/profile'),
+    },
+    {
+      id: 'legal',
+      label: t('shell.legal'),
+      icon: <LineIcon icon={Scale} />,
+      onClick: () => void navigate('/legal/terms'),
     },
     {
       id: 'sign-out',

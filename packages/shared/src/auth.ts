@@ -1,3 +1,4 @@
+import { ACCEPT_TERMS_MESSAGE } from './legal';
 import { inviteCodeInputSchema } from './limits';
 import { z } from './zod';
 
@@ -24,6 +25,8 @@ export const signupRequestSchema = z
     timezone: z.string().max(64).optional(),
     /** Needed while signup is by invitation (M1-31); ignored in `open` mode. */
     inviteCode: inviteCodeInputSchema,
+    /** The Terms, Privacy Policy and Acceptable Use Policy at `LEGAL_VERSION` (M1-32). */
+    acceptedTerms: z.literal(true, { error: ACCEPT_TERMS_MESSAGE }),
   })
   .openapi('SignupRequest');
 

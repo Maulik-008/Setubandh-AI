@@ -20,6 +20,7 @@ import {
 } from '@setubandh/db';
 import {
   AppError,
+  LEGAL_VERSION,
   WORKSPACE_FULL_MESSAGE,
   membersLimitMessage,
   type AvailabilityStatus,
@@ -97,7 +98,14 @@ export class TenancyRepository {
       if ((owned?.n ?? 0) >= maxOwned) throw new AppError('WORKSPACE_LIMIT_REACHED');
       const [created] = await tx
         .insert(tenants)
-        .values({ ...tenant, planId: sql`(select id from plans where code = 'beta')` })
+        .values({
+          ...tenant,
+          planId: sql`(select id from plans where code = 'beta')`,
+          // Creating a workspace accepts the current legal version (M1-32, shown in the dialog).
+          termsVersion: LEGAL_VERSION,
+          termsAcceptedAt: sql`now()`,
+          termsAcceptedBy: userId,
+        })
         .returning();
       await tx.insert(memberships).values({ userId, tenantId: created!.id, role: 'owner' });
       return created!;

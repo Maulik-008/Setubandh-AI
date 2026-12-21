@@ -29,4 +29,5 @@ export * from './contacts';
 export * from './home';
 export * from './notifications';
 export * from './limits';
+export * from './legal';
 export * from './admin';

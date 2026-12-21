@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '@setubandh/shared';
 import { adminQuery } from '@setubandh/testing';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
 import { overrideLimit } from './support/limits';
@@ -45,7 +46,7 @@ describe('workspaces, members, invitations and roles', () => {
       'POST',
       '/v1/auth/signup',
       undefined,
-      { name: 'Owner', email, password: PASSWORD, workspaceName },
+      { name: 'Owner', email, password: PASSWORD, workspaceName, acceptedTerms: true },
       null,
     );
     const res = await call(
@@ -285,6 +286,18 @@ describe('workspaces, members, invitations and roles', () => {
     const fourth = await call('POST', '/v1/workspaces', u, { name: 'Four' }, null);
     expect(fourth.statusCode).toBe(409);
     expect(fourth.json().error.code).toBe('WORKSPACE_LIMIT_REACHED');
+  });
+
+  it('AC (M1-32): a new workspace records its creator accepting the current legal version', async () => {
+    const u = await signupAndLogin('First');
+    const created = await call('POST', '/v1/workspaces', u, { name: 'Second' }, null);
+    expect(created.statusCode).toBe(201);
+    const rows = await adminQuery<{ terms_version: string; terms_accepted_by: string }>(
+      t.db.adminUrl,
+      `SELECT terms_version, terms_accepted_by FROM tenants WHERE id = $1::uuid`,
+      [created.json<{ id: string }>().id],
+    );
+    expect(rows).toEqual([{ terms_version: LEGAL_VERSION, terms_accepted_by: u.userId }]);
   });
 
   it('the "Agents can see all conversations" setting changes the agent\'s effective permissions', async () => {

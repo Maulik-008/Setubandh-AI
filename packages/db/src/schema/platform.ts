@@ -53,6 +53,12 @@ export const tenants = pgTable(
     statusBeforeSuspend: text('status_before_suspend').$type<TenantStatus>(),
     /** Admin lite (M1-30): a note only platform admins see. */
     internalNote: text('internal_note'),
+    /** Legal consent (M1-32): the version accepted when the workspace was created, and by whom. */
+    termsVersion: text('terms_version'),
+    termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
+    termsAcceptedBy: uuid('terms_accepted_by').references((): AnyPgColumn => users.id, {
+      onDelete: 'set null',
+    }),
     ...timestamps,
   },
   () => [check('tenants_status_check', oneOf('status', TENANT_STATUSES))],
@@ -73,6 +79,9 @@ export const users = pgTable('users', {
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   /** The workspace the switcher opens next time (FR-AUTH-07). */
   lastTenantId: uuid('last_tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
+  /** Legal consent at signup (M1-32). */
+  termsVersion: text('terms_version'),
+  termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
   ...timestamps,
 });
 

@@ -32,6 +32,7 @@ describe('two-step sign-in (FR-AUTH-05)', () => {
       email,
       password: PASSWORD,
       workspaceName: 'Meera Studio',
+      acceptedTerms: true,
     });
     const token = (await post('/v1/auth/login', { email, password: PASSWORD })).json<{
       accessToken: string;
@@ -177,7 +178,13 @@ describe('two-step sign-in (FR-AUTH-05)', () => {
 
   it('refuses to enable with a wrong code', async () => {
     const email = `${randomUUID()}@example.com`;
-    await post('/v1/auth/signup', { name: 'X', email, password: PASSWORD, workspaceName: 'X' });
+    await post('/v1/auth/signup', {
+      name: 'X',
+      email,
+      password: PASSWORD,
+      workspaceName: 'X',
+      acceptedTerms: true,
+    });
     const token = (await post('/v1/auth/login', { email, password: PASSWORD })).json<{
       accessToken: string;
     }>().accessToken;

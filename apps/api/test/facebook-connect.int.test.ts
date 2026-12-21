@@ -83,6 +83,7 @@ describe('connect Facebook Pages and Instagram (requirements §10.3, FR-CH-02, F
       email,
       password: PASSWORD,
       workspaceName: name,
+      acceptedTerms: true,
     });
     await call('POST', '/v1/auth/verify-email', null, { token: t.outbox.tokenFor(email) });
     const token = await login(email);

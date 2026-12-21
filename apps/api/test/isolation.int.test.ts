@@ -121,6 +121,7 @@ describe('tenant isolation suite: every workspace endpoint (requirements §5.2)'
       email,
       password: PASSWORD,
       workspaceName: name,
+      acceptedTerms: true,
     });
     // Verified, so routes that need a confirmed email (connect a channel) reach the tenant check.
     await call('POST', '/v1/auth/verify-email', null, null, { token: t.outbox.tokenFor(email) });

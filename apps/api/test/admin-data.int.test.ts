@@ -90,7 +90,7 @@ describe('admin lite (M1-30)', () => {
   const signup = async (workspaceName: string): Promise<Workspace> => {
     const email = `owner-${randomUUID()}@example.com`;
     await call('POST', '/v1/auth/signup', null, {
-      payload: { name: 'Owner', email, password: PASSWORD, workspaceName },
+      payload: { name: 'Owner', email, password: PASSWORD, workspaceName, acceptedTerms: true },
     });
     await call('POST', '/v1/auth/verify-email', null, {
       payload: { token: t.outbox.tokenFor(email) },

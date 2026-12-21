@@ -4,6 +4,7 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { ColorModeToggle } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router';
+import { LegalLinks } from '../legal/LegalLayout';
 
 /**
  * Public auth screens: paper canvas, one centred card, marketing-size form padding
@@ -28,6 +29,7 @@ export function AuthLayout() {
           </Stack>
         </Card>
       </section>
+      <LegalLinks />
     </main>
   );
 }

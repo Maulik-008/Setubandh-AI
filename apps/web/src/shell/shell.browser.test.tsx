@@ -121,6 +121,12 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     renderApp('/');
     await screen.findByRole('heading', { level: 1, name: 'Create your workspace' });
     await userEvent.fill(screen.getByLabelText(/^Business name/), 'Kesari Threads');
+    // M1-32: creating a workspace accepts the current legal version, and says so.
+    expect(screen.getByText(/Creating a workspace means you accept the/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Acceptable Use Policy' })).toHaveAttribute(
+      'href',
+      '/legal/acceptable-use',
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(created).toMatchObject({ name: 'Kesari Threads' });

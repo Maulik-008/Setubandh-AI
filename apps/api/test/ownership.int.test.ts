@@ -108,7 +108,7 @@ describe('ownership: assignment and status (M1-23)', () => {
       'POST',
       '/v1/auth/signup',
       null,
-      { name: 'Owner', email, password: PASSWORD, workspaceName: 'Shop' },
+      { name: 'Owner', email, password: PASSWORD, workspaceName: 'Shop', acceptedTerms: true },
       '',
     );
     const token = await login(email);
@@ -210,7 +210,13 @@ describe('ownership: assignment and status (M1-23)', () => {
         'POST',
         '/v1/auth/signup',
         null,
-        { name: 'Other', email: otherEmail, password: PASSWORD, workspaceName: 'Other' },
+        {
+          name: 'Other',
+          email: otherEmail,
+          password: PASSWORD,
+          workspaceName: 'Other',
+          acceptedTerms: true,
+        },
         '',
       );
       const [other] = await q<{ id: string }>(

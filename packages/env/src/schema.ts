@@ -96,6 +96,13 @@ export const envSchema = z.object({
   VAPID_PUBLIC_KEY: required,
   VAPID_PRIVATE_KEY: required,
   SENTRY_DSN: presentMayBeEmpty,
+  /** Shown on the legal pages (M1-32): the company that runs the service and how to reach it. */
+  LEGAL_ENTITY: required,
+  LEGAL_EMAIL: required.refine((v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), {
+    error: 'must be an email address',
+  }),
+  /** The grievance officer under India's DPDP Act: name, and how to reach them. */
+  LEGAL_GRIEVANCE_OFFICER: required,
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -18,6 +18,7 @@ import { WebhooksModule } from './modules/webhooks';
 import { ChannelsModule } from './modules/channels';
 import { ContactsModule } from './modules/contacts';
 import { HomeModule } from './modules/home';
+import { LegalModule } from './modules/legal';
 import { InboxModule } from './modules/inbox';
 import { NotificationsModule } from './modules/notifications';
 import { PlatformAdminModule } from './modules/platform-admin';
@@ -43,6 +44,7 @@ import { SavedRepliesModule } from './modules/saved-replies';
     InboxModule,
     ContactsModule,
     HomeModule,
+    LegalModule,
     RealtimeModule,
     SavedRepliesModule,
     WebhooksModule,

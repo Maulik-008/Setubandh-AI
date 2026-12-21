@@ -98,7 +98,13 @@ describe('notes: private notes and mentions (M1-21)', () => {
     });
     const email = `${randomUUID()}@example.com`;
     await call('POST', '/v1/auth/signup', null, {
-      payload: { name: 'Owner', email, password: PASSWORD, workspaceName: 'Shop' },
+      payload: {
+        name: 'Owner',
+        email,
+        password: PASSWORD,
+        workspaceName: 'Shop',
+        acceptedTerms: true,
+      },
     });
     const owner = await login(email);
     const id = (await call('GET', '/v1/workspaces', owner)).json<{ workspaces: { id: string }[] }>()

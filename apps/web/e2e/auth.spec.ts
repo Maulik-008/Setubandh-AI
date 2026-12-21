@@ -14,6 +14,10 @@ const AUTH_SCREENS = [
   { path: '/invite?token=' + 'i'.repeat(43), heading: 'Join your team' },
   { path: '/verify', heading: 'This link does not work' },
   { path: '/no/such/page', heading: 'Page not found' },
+  // M1-32: the public legal pages.
+  { path: '/legal/terms', heading: 'Terms of Service' },
+  { path: '/legal/privacy', heading: 'Privacy Policy' },
+  { path: '/legal/acceptable-use', heading: 'Acceptable Use Policy' },
 ];
 const WIDTHS = [375, 1280];
 

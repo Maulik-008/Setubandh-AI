@@ -61,6 +61,21 @@ export const routes: RouteObject[] = [
         ],
       },
       {
+        // Legal pages (M1-32) are public and work signed in or out.
+        lazy: async () => ({ Component: (await import('../pages/legal/LegalLayout')).LegalLayout }),
+        children: [
+          { path: 'legal/terms', ...page(() => import('../pages/legal/LegalPage'), 'TermsPage') },
+          {
+            path: 'legal/privacy',
+            ...page(() => import('../pages/legal/LegalPage'), 'PrivacyPage'),
+          },
+          {
+            path: 'legal/acceptable-use',
+            ...page(() => import('../pages/legal/LegalPage'), 'AcceptableUsePage'),
+          },
+        ],
+      },
+      {
         // Links from emails work signed in or out.
         element: <AuthLayout />,
         children: [

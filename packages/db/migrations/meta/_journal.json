@@ -204,6 +204,13 @@
       "when": 1797808886964,
       "tag": "0028_beta_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797811672770,
+      "tag": "0029_legal_consent",
+      "breakpoints": true
     }
   ]
 }

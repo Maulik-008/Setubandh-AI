@@ -52,6 +52,7 @@ describe('beta limits and signup mode (M1-31)', () => {
       email,
       password: PASSWORD,
       workspaceName: 'Shop',
+      acceptedTerms: true,
       ...(inviteCode === undefined ? {} : { inviteCode }),
     });
 

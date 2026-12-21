@@ -25,6 +25,7 @@ describe('password reset, breached passwords, /me, auth rate limit (FR-AUTH-04, 
       email,
       password: PASSWORD,
       workspaceName: 'Ravi Store',
+      acceptedTerms: true,
     });
     return email;
   }
@@ -90,6 +91,7 @@ describe('password reset, breached passwords, /me, auth rate limit (FR-AUTH-04, 
       email: `${randomUUID()}@example.com`,
       password: 'this one is in a breach list',
       workspaceName: 'X',
+      acceptedTerms: true,
     });
     expect(res.statusCode).toBe(422);
     expect(res.json().error.code).toBe('PASSWORD_REJECTED');
@@ -101,6 +103,7 @@ describe('password reset, breached passwords, /me, auth rate limit (FR-AUTH-04, 
       email: `${randomUUID()}@example.com`,
       password: 'short',
       workspaceName: 'X',
+      acceptedTerms: true,
     });
     expect(res.statusCode).toBe(422);
     expect(res.json().error.details.fields.password).toMatch(/10 characters/);

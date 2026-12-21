@@ -73,6 +73,7 @@ describe('connect WhatsApp through Embedded Signup (requirements §10.2, FR-CH-0
       email,
       password: PASSWORD,
       workspaceName: name,
+      acceptedTerms: true,
     });
     if (verified) {
       await call('POST', '/v1/auth/verify-email', null, { token: t.outbox.tokenFor(email) });

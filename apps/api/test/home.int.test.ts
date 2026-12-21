@@ -75,7 +75,13 @@ describe('home: the summary (M1-28)', () => {
       'POST',
       '/v1/auth/signup',
       null,
-      { name: 'Owner', email: ownerEmail, password: PASSWORD, workspaceName: 'Shop' },
+      {
+        name: 'Owner',
+        email: ownerEmail,
+        password: PASSWORD,
+        workspaceName: 'Shop',
+        acceptedTerms: true,
+      },
       '',
     );
     const token = await login(ownerEmail);

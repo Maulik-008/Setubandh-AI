@@ -22,6 +22,15 @@
     "authCode": "6-digit code",
     "recoveryCode": "Recovery code"
   },
+  "legal": {
+    "nav": "Legal",
+    "version": "Version of {{date}}",
+    "loadError": "This page could not load. Check your connection and try again.",
+    "createWorkspaceConsent": "Creating a workspace means you accept the",
+    "dataDeletion": {
+      "title": "Data deletion"
+    }
+  },
   "auth": {
     "backToLogin": "Back to sign in",
     "login": {
@@ -48,7 +57,10 @@
       "submit": "Create account",
       "haveAccount": "Already have an account?",
       "signIn": "Sign in",
-      "inviteCodeHelp": "Signup is by invitation during the private beta. Use the code we sent you."
+      "inviteCodeHelp": "Signup is by invitation during the private beta. Use the code we sent you.",
+      "acceptTerms": "I accept the Terms of Service, Privacy Policy and Acceptable Use Policy",
+      "readTerms": "Read the",
+      "readTermsEnd": " (each opens in a new tab)."
     },
     "checkInbox": {
       "title": "Check your inbox",
@@ -430,6 +442,7 @@
     "availability": "Availability",
     "profile": "Profile",
     "signOut": "Sign out",
+    "legal": "Terms and privacy",
     "profileMenu": "Account menu for {{name}}, {{status}}",
     "loadFailed": "We could not load your workspaces",
     "loadFailedLead": "Check your connection and try again.",

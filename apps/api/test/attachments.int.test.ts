@@ -63,6 +63,7 @@ describe('attachments: signed media URLs (M1-18)', () => {
       email,
       password: PASSWORD,
       workspaceName: 'Shop',
+      acceptedTerms: true,
     });
     owner = await login(email);
     workspaceId = (

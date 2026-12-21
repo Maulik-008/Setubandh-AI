@@ -58,6 +58,7 @@ describe('conversations: the inbox list (M1-20)', () => {
       email,
       password: PASSWORD,
       workspaceName: 'Shop',
+      acceptedTerms: true,
     });
     const owner = await login(email);
     const id = (await call('GET', '/v1/workspaces', owner)).json<{

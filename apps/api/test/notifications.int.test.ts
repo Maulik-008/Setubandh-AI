@@ -92,7 +92,7 @@ describe('notifications: centre, preferences and push (M1-29)', () => {
       'POST',
       '/v1/auth/signup',
       null,
-      { name: 'Owner', email, password: PASSWORD, workspaceName: 'Shop' },
+      { name: 'Owner', email, password: PASSWORD, workspaceName: 'Shop', acceptedTerms: true },
       '',
     );
     const token = await login(email);

@@ -109,6 +109,7 @@ describe('realtime gateway (M1-19)', () => {
       email,
       password: PASSWORD,
       workspaceName: 'Shop',
+      acceptedTerms: true,
     });
     ownerToken = await login(email);
     workspaceId = (

@@ -83,6 +83,9 @@ const defaults = {
   SMTP_USER: '',
   SMTP_PASS: '',
   SMTP_FROM: '"Setubandh AI (local)" <no-reply@localhost>',
+  LEGAL_ENTITY: 'Setubandh AI (local)',
+  LEGAL_EMAIL: 'privacy@localhost.test',
+  LEGAL_GRIEVANCE_OFFICER: 'Local Grievance Officer, privacy@localhost.test',
   // Browser push (M1-29) works locally with a generated pair.
   VAPID_PUBLIC_KEY: vapid.publicKey,
   VAPID_PRIVATE_KEY: vapid.privateKey,

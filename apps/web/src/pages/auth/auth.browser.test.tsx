@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -15,6 +15,9 @@ import {
 
 const fill = async (label: RegExp, value: string) => {
   await userEvent.fill(await screen.findByLabelText(label), value);
+};
+const acceptTerms = async () => {
+  await userEvent.click(await screen.findByRole('checkbox', { name: /^I accept the Terms/ }));
 };
 
 describe('auth screens (real Chromium, MSW-mocked API)', () => {
@@ -135,9 +138,32 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
     await fill(/^Work email/, 'asha@example.com');
     await fill(/^Password/, 'a long enough password');
     await fill(/^Business name/, 'Kesari Threads');
+    // M1-32: consent is checked on submit, and the three documents are linked.
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(
+      await findVisibleText(
+        'Accept the Terms, Privacy Policy and Acceptable Use Policy to create an account.',
+      ),
+    ).toBeVisible();
+    expect(body).toEqual({});
+    for (const [name, href] of [
+      ['Terms of Service', '/legal/terms'],
+      ['Privacy Policy', '/legal/privacy'],
+      ['Acceptable Use Policy', '/legal/acceptable-use'],
+    ] as const) {
+      const form = screen.getByRole('button', { name: 'Create account' }).closest('form')!;
+      const link = within(form).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+    await acceptTerms();
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
     expect(await screen.findByRole('heading', { name: 'Check your inbox' })).toBeVisible();
-    expect(body).toMatchObject({ email: 'asha@example.com', workspaceName: 'Kesari Threads' });
+    expect(body).toMatchObject({
+      email: 'asha@example.com',
+      workspaceName: 'Kesari Threads',
+      acceptedTerms: true,
+    });
     expect(body.timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
@@ -163,6 +189,7 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
     await fill(/^Work email/, 'asha@example.com');
     await fill(/^Password/, 'a long enough password');
     await fill(/^Business name/, 'Kesari Threads');
+    await acceptTerms();
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
     expect(await screen.findByRole('heading', { name: 'Check your inbox' })).toBeVisible();
     expect(body.inviteCode).toBe('ABCDEFGHJKMN');
@@ -185,6 +212,7 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
     await fill(/^Work email/, 'asha@example.com');
     await fill(/^Password/, 'a long enough password');
     await fill(/^Business name/, 'Kesari Threads');
+    await acceptTerms();
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
     const code = await screen.findByRole('textbox', { name: /^Invite code/ });
     expect(code).toHaveAccessibleDescription(
@@ -207,6 +235,7 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
     await fill(/^Work email/, 'asha@example.com');
     await fill(/^Password/, 'password1234');
     await fill(/^Business name/, 'Kesari Threads');
+    await acceptTerms();
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
     expect(await findVisibleText('This password has appeared in a data breach.')).toBeVisible();
   });

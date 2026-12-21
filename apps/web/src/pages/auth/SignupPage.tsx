@@ -1,13 +1,14 @@
 import { Button } from '@astryxdesign/core/Button';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { signupRequestSchema, type SignupRequest } from '@setubandh/shared';
+import { LEGAL_PAGES, signupRequestSchema, type SignupRequest } from '@setubandh/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { authApi } from '../../api/auth';
@@ -37,6 +38,8 @@ export function SignupPage() {
       password: '',
       workspaceName: '',
       inviteCode: codeFromLink,
+      // Unchecked until the person ticks it; the schema only accepts `true` (M1-32).
+      acceptedTerms: false as unknown as true,
     },
   });
 
@@ -109,6 +112,38 @@ export function SignupPage() {
               hasAutoFocus={codeRequired}
             />
           ) : null}
+          <Stack gap={2}>
+            <Controller
+              control={form.control}
+              name="acceptedTerms"
+              render={({ field, fieldState }) => (
+                <CheckboxInput
+                  label={t('auth.signup.acceptTerms')}
+                  htmlName="acceptedTerms"
+                  value={field.value === true}
+                  onChange={(checked) => field.onChange(checked)}
+                  isRequired
+                  status={
+                    fieldState.error?.message
+                      ? { type: 'error', message: fieldState.error.message }
+                      : undefined
+                  }
+                />
+              )}
+            />
+            <Text size="sm" color="secondary">
+              {t('auth.signup.readTerms')}{' '}
+              {LEGAL_PAGES.map((legal, i) => (
+                <span key={legal.slug}>
+                  {i === 0 ? null : i === LEGAL_PAGES.length - 1 ? ' and ' : ', '}
+                  <Link href={legal.path} target="_blank" rel="noopener">
+                    {legal.title}
+                  </Link>
+                </span>
+              ))}
+              {t('auth.signup.readTermsEnd')}
+            </Text>
+          </Stack>
           <Button
             type="submit"
             variant="primary"

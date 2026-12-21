@@ -115,6 +115,7 @@ describe('email links end to end (API → queue → worker → SMTP → Mailpit)
           email,
           password: PASSWORD,
           workspaceName: 'Kesari',
+          acceptedTerms: true,
         })
       ).statusCode,
     ).toBe(202);
@@ -133,6 +134,7 @@ describe('email links end to end (API → queue → worker → SMTP → Mailpit)
       email,
       password: PASSWORD,
       workspaceName: 'Ravi Co',
+      acceptedTerms: true,
     });
     await mailTo(email, 'Confirm your email');
     expect((await post('/v1/auth/forgot-password', { email })).statusCode).toBe(202);
@@ -152,6 +154,7 @@ describe('email links end to end (API → queue → worker → SMTP → Mailpit)
       email: owner,
       password: PASSWORD,
       workspaceName: 'Invite Co',
+      acceptedTerms: true,
     });
     const token = (await post('/v1/auth/login', { email: owner, password: PASSWORD })).json<{
       accessToken: string;
@@ -195,12 +198,14 @@ describe('email links end to end (API → queue → worker → SMTP → Mailpit)
       email,
       password: PASSWORD,
       workspaceName: 'Dup Co',
+      acceptedTerms: true,
     });
     await post('/v1/auth/signup', {
       name: 'Dup',
       email,
       password: PASSWORD,
       workspaceName: 'Dup Co',
+      acceptedTerms: true,
     });
     const message = await mailTo(email, 'You already have');
     expect(message.Text).toContain(`${APP_URL}/login`);

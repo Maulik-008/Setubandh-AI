@@ -51,7 +51,13 @@ describe('admin realm (M1-30, FR-ADM-17)', () => {
     admin = await createTestAdmin(t);
     const email = `${randomUUID()}@example.com`;
     await call('POST', '/v1/auth/signup', {
-      payload: { name: 'Owner', email, password: PASSWORD, workspaceName: 'Shop' },
+      payload: {
+        name: 'Owner',
+        email,
+        password: PASSWORD,
+        workspaceName: 'Shop',
+        acceptedTerms: true,
+      },
     });
     tenantToken = (
       await call('POST', '/v1/auth/login', { payload: { email, password: PASSWORD } })

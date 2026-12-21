@@ -1,7 +1,13 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Stack } from '@astryxdesign/core/Stack';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createWorkspaceRequestSchema, type CreateWorkspaceRequest } from '@setubandh/shared';
+import { Link } from '@astryxdesign/core/Link';
+import { Text } from '@astryxdesign/core/Text';
+import {
+  LEGAL_PAGES,
+  createWorkspaceRequestSchema,
+  type CreateWorkspaceRequest,
+} from '@setubandh/shared';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +44,18 @@ export function CreateWorkspaceForm({ onCreated }: { onCreated?: () => void }) {
           autoComplete="organization"
           hasAutoFocus
         />
+        <Text size="sm" color="secondary">
+          {t('legal.createWorkspaceConsent')}{' '}
+          {LEGAL_PAGES.map((legal, i) => (
+            <span key={legal.slug}>
+              {i === 0 ? null : i === LEGAL_PAGES.length - 1 ? ' and ' : ', '}
+              <Link href={legal.path} target="_blank" rel="noopener">
+                {legal.title}
+              </Link>
+            </span>
+          ))}
+          .
+        </Text>
         <Button
           type="submit"
           variant="primary"

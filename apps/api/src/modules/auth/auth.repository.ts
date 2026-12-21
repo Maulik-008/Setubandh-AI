@@ -19,7 +19,7 @@ import {
   or,
   sql,
 } from '@setubandh/db';
-import { SIGNUP_MODES, type SignupMode } from '@setubandh/shared';
+import { LEGAL_VERSION, SIGNUP_MODES, type SignupMode } from '@setubandh/shared';
 import { DATABASE } from '../../core/database';
 
 export interface RequestMeta {
@@ -84,7 +84,14 @@ export class AuthRepository {
       }
       const [user] = await tx
         .insert(users)
-        .values({ name: input.name, email: input.email, passwordHash: input.passwordHash })
+        .values({
+          name: input.name,
+          email: input.email,
+          passwordHash: input.passwordHash,
+          // The signup schema refuses a request without consent (M1-32).
+          termsVersion: LEGAL_VERSION,
+          termsAcceptedAt: input.now,
+        })
         .returning();
       const [tenant] = await tx
         .insert(tenants)
@@ -92,6 +99,9 @@ export class AuthRepository {
           ...input.workspace,
           status: 'trialing',
           planId: sql`(select id from plans where code = 'beta')`,
+          termsVersion: LEGAL_VERSION,
+          termsAcceptedAt: input.now,
+          termsAcceptedBy: user!.id,
         })
         .returning({ id: tenants.id });
       await tx
