@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import { useChannels } from '../../api/channels';
-import { useConversation, useMarkRead } from '../../api/inbox';
+import { useConversation, useConversationCounts, useMarkRead } from '../../api/inbox';
 import { usePageTitle } from '../../components/usePageTitle';
 import { ConversationList } from './inbox/ConversationList';
 import { ContactPanel } from './inbox/contact/ContactPanel';
@@ -25,7 +25,7 @@ const GRID_WITH_CONTACT = [GRID, '2xl:grid-cols-[340px_minmax(0,1fr)_300px]'].jo
 
 /** Inbox (M1-20; plan §4.4, requirements FR-INBOX-01..05, 08). */
 export function InboxPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   usePageTitle(t('nav.inbox'));
   const { conversationId } = useParams();
   const { filters, update, search } = useInboxFilters();
@@ -35,13 +35,26 @@ export function InboxPage() {
   // Opening a conversation clears its unread count (M1-20 AC).
   const conversation = useConversation(conversationId).data;
   const { mutate: markRead } = useMarkRead();
+  const counts = useConversationCounts(filters.channelId).data;
+  const numbers = new Intl.NumberFormat(i18n.language);
   useEffect(() => {
     if (conversationId) markRead(conversationId);
   }, [conversationId, markRead]);
 
   return (
-    <span className="flex flex-col gap-4">
-      <Heading level={1}>{t('nav.inbox')}</Heading>
+    <span className="flex flex-col gap-3">
+      {/* One compact line: the title and what is waiting, so the list starts higher. */}
+      <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <Heading level={1}>{t('nav.inbox')}</Heading>
+        {counts ? (
+          <span className="font-mono text-[12px] text-secondary tabular-nums">
+            {t('inbox.summary', {
+              open: numbers.format(counts.all),
+              unassigned: numbers.format(counts.unassigned),
+            })}
+          </span>
+        ) : null}
+      </span>
       <span className={conversationId ? GRID_WITH_CONTACT : GRID}>
         <section
           aria-label={t('inbox.listLabel')}

@@ -141,6 +141,34 @@ describe('inbox list (M1-20)', () => {
     expect(within(tabs).getByRole('tab', { name: /Unassigned/ })).toHaveTextContent('2');
   });
 
+  it('redesign: each row draws its 24-hour window as a ring, says "left" under 2 hours, and the header sums it up', async () => {
+    mockInbox([
+      conversation(1, { windowExpiresAt: new Date(Date.now() + 90 * 60_000).toISOString() }),
+      conversation(2),
+      conversation(3, { windowExpiresAt: new Date(Date.now() - 60_000).toISOString() }),
+      conversation(4, {
+        status: 'resolved',
+        contact: { id: id(0x9004), name: 'Visitor #1239', phone: null },
+      }),
+    ]);
+    renderApp('/inbox');
+    const rows = await renderedRows();
+    const tone = (row: HTMLElement | undefined) =>
+      row?.querySelector('[data-window-tone]')?.getAttribute('data-window-tone');
+    expect(tone(rows[0])).toBe('warning');
+    expect(rows[0]).toHaveTextContent('1 h left');
+    expect(tone(rows[1])).toBe('open');
+    expect(tone(rows[2])).toBe('closed');
+    expect(rows[2]).toHaveTextContent('Window closed');
+    // Resolved: no urgency; initials come from letters only (not "V#").
+    expect(tone(rows[3])).toBe('none');
+    // Astryx draws initials as generated content on the fallback plate.
+    const plate = rows[3]!.querySelector('.astryx-avatar-fallback') as HTMLElement;
+    const drawn = ['::before', '::after'].map((p) => getComputedStyle(plate, p).content).join(' ');
+    expect(drawn).toContain('"V"');
+    expect(await screen.findByText('3 open · 2 unassigned')).toHaveClass('font-mono');
+  });
+
   it('a view tab and the channel filter go into the URL and the request', async () => {
     const log = mockInbox([conversation(1)]);
     const { router } = renderApp('/inbox');
@@ -154,12 +182,16 @@ describe('inbox list (M1-20)', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?view=mine'));
     await waitFor(() => expect(log.lists.at(-1)?.get('view')).toBe('mine'));
 
-    await userEvent.click(await findVisibleByRole('combobox', 'Channel'));
-    await userEvent.click(await findVisibleByRole('option', 'Kesari Outlet'));
+    // Redesign: channels are pill radios in a "Channel" group, named with their kind.
+    const group = await screen.findByRole('group', { name: 'Channel' });
+    expect(within(group).getByRole('radio', { name: 'All channels' })).toBeChecked();
+    // The radio itself is visually hidden; a person taps the pill (its label).
+    await userEvent.click(within(group).getByText('Kesari Outlet'));
     await waitFor(() =>
       expect(router.state.location.search).toBe(`?view=mine&channel=${OUTLET_ID}`),
     );
     await waitFor(() => expect(log.lists.at(-1)?.get('channelId')).toBe(OUTLET_ID));
+    expect(within(group).getByRole('radio', { name: 'Kesari Outlet, WhatsApp' })).toBeChecked();
     // Counts follow the channel filter.
     await waitFor(() => expect(log.counts.at(-1)?.get('channelId')).toBe(OUTLET_ID));
   });

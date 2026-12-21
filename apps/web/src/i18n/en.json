@@ -405,7 +405,8 @@
       "openConversation": "{{status}} conversation",
       "show": "Contact details",
       "close": "Close"
-    }
+    },
+    "summary": "{{open}} open · {{unassigned}} unassigned"
   },
   "notFound": {
     "title": "Page not found",

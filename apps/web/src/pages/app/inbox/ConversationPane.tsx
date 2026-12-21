@@ -1,19 +1,19 @@
 import { Avatar } from '@astryxdesign/core/Avatar';
-import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Drawer } from '@astryxdesign/core/Drawer';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
-import { CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
+import { avatarName, LineIcon, WindowRing } from '@setubandh/ui';
 import { ArrowLeft, MessagesSquare, PanelRight, SearchX } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../api/client';
 import { useConversation } from '../../../api/inbox';
 import { ContactPanel } from './contact/ContactPanel';
-import { channelHue } from './ConversationRow';
+import { ChannelChip, windowRing } from '../../../channels/ChannelChip';
+import { CHANNEL_HUE } from '../../../channels/channelIcons';
 import { Can, useWorkspace } from '../../../workspace/WorkspaceProvider';
 import { Composer } from './thread/Composer';
 import { OwnershipBar } from './thread/OwnershipBar';
@@ -82,18 +82,30 @@ export function ConversationPane({
 
   return (
     <span className="flex min-h-0 w-full flex-1 flex-col">
-      <span className="flex flex-col gap-3 border-b border-border px-6 py-4">
+      <span className="flex flex-col gap-3 border-b border-border px-5 py-3">
         {back}
         {conversation ? (
           <span className="flex flex-wrap items-center gap-3">
-            <Avatar name={conversation.contact.name} size="md" tooltip={false} />
+            {/* The signature ring: the 24-hour window drains around the customer. */}
+            <WindowRing
+              {...windowRing(conversation.channel.type, conversation.windowExpiresAt, new Date())}
+              hue={CHANNEL_HUE[conversation.channel.type]}
+              size={46}
+            >
+              <Avatar
+                name={avatarName(conversation.contact.name)}
+                alt={conversation.contact.name}
+                size="md"
+                tooltip={false}
+              />
+            </WindowRing>
             <span className="flex min-w-0 flex-col gap-1">
               <Heading level={2}>{conversation.contact.name}</Heading>
               <span className="flex flex-wrap items-center gap-2">
-                <Badge
-                  variant={CATEGORY_BADGE_VARIANT[channelHue(conversation.channel.type)]}
-                  label={t(`inbox.channels.${conversation.channel.type}`)}
-                />
+                <span className="inline-flex items-center gap-1.5 text-[13px] text-secondary">
+                  <ChannelChip type={conversation.channel.type} size="sm" />
+                  {t(`inbox.channels.${conversation.channel.type}`)}
+                </span>
                 {messagingWindow ? <WindowChip state={messagingWindow} /> : null}
                 {conversation.contact.phone ? (
                   <span className="font-mono text-xs text-secondary tabular-nums">
@@ -102,7 +114,8 @@ export function ConversationPane({
                 ) : null}
               </span>
             </span>
-            <span className="ms-auto flex flex-wrap items-center gap-2">
+            {/* The contact button stays beside the ownership controls instead of on its own line. */}
+            <span className="ms-auto flex items-start gap-2">
               <OwnershipBar conversation={conversation} />
               {/* M1-27: below 2xl the contact panel opens in a drawer; from 2xl it is a column. */}
               <span className="2xl:hidden">

@@ -250,7 +250,12 @@ export async function mockSignedInApi(
     route.fulfill(json({ all: 3, mine: 1, unassigned: 1, resolved: 12 })),
   );
   // M1-21: the first conversation's thread, with an agent reply, an AI reply and a failed send.
-  await page.route('**/v1/conversations/*', (route) => route.fulfill(json(conversations[0])));
+  // Later routes win in Playwright, so let /counts fall through to its own handler above.
+  await page.route('**/v1/conversations/*', (route) =>
+    new URL(route.request().url()).pathname.endsWith('/counts')
+      ? route.fallback()
+      : route.fulfill(json(conversations[0])),
+  );
   await page.route('**/v1/conversations/*/messages*', (route) =>
     route.fulfill(json({ data: INBOX_THREAD.toReversed(), nextCursor: null })),
   );

@@ -1,6 +1,5 @@
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { Selector } from '@astryxdesign/core/Selector';
 import {
   CONVERSATION_SEARCH_MAX,
   CONVERSATION_VIEWS,
@@ -10,9 +9,17 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConversationCounts, type InboxFilters } from '../../../api/inbox';
+import { ChannelChip } from '../../../channels/ChannelChip';
 
 const SEARCH_DELAY_MS = 300;
 const ALL_CHANNELS = 'all';
+// Channel pills: native radios (arrow keys move between them), each a label styled as a pill.
+const PILL =
+  'inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border py-1 ps-1.5 pe-3 text-[13px] transition-[background-color,border-color] duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--color-accent)]';
+const PILL_OFF = [PILL, 'border-border text-secondary hover:bg-surface-2'].join(' ');
+const PILL_ON = [PILL, 'border-transparent bg-surface-3 font-medium text-primary'].join(' ');
+const PILL_ALL_OFF = [PILL_OFF, 'ps-3'].join(' ');
+const PILL_ALL_ON = [PILL_ON, 'ps-3'].join(' ');
 /** The conversation list is the panel the view tabs control. */
 export const INBOX_LIST_ID = 'inbox-conversations';
 const isView = (value: string): value is ConversationView =>
@@ -92,19 +99,41 @@ export function InboxToolbar({ filters, update, channels }: Props) {
         })}
       </TabList>
       {channels.length > 1 ? (
-        <Selector
-          label={t('inbox.channelFilter')}
-          isLabelHidden
-          size="sm"
-          options={[
-            { value: ALL_CHANNELS, label: t('inbox.allChannels') },
-            ...channels.map((channel) => ({ value: channel.id, label: channel.name })),
-          ]}
-          value={filters.channelId ?? ALL_CHANNELS}
-          onChange={(value) => {
-            update({ channelId: !value || value === ALL_CHANNELS ? undefined : value });
-          }}
-        />
+        <fieldset className="-mx-3 min-w-0 overflow-x-auto px-3">
+          <legend className="sr-only">{t('inbox.channelFilter')}</legend>
+          <span className="flex gap-1.5">
+            {[{ id: ALL_CHANNELS, type: null, name: t('inbox.allChannels') }, ...channels].map(
+              (channel) => {
+                const value = channel.id === ALL_CHANNELS ? undefined : channel.id;
+                const isOn = filters.channelId === value;
+                return (
+                  <label
+                    key={channel.id}
+                    className={
+                      channel.type ? (isOn ? PILL_ON : PILL_OFF) : isOn ? PILL_ALL_ON : PILL_ALL_OFF
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="inbox-channel"
+                      className="sr-only"
+                      checked={isOn}
+                      // The kind too: two channels of one business often share a name.
+                      aria-label={
+                        channel.type
+                          ? `${channel.name}, ${t(`inbox.channels.${channel.type}`)}`
+                          : undefined
+                      }
+                      onChange={() => update({ channelId: value })}
+                    />
+                    {channel.type ? <ChannelChip type={channel.type} size="sm" /> : null}
+                    <span className="whitespace-nowrap">{channel.name}</span>
+                  </label>
+                );
+              },
+            )}
+          </span>
+        </fieldset>
       ) : null}
     </span>
   );
