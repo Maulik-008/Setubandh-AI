@@ -20,6 +20,14 @@ describe.each(['web', 'admin'] as const)('the %s policy', (app) => {
     expect(policy['form-action']).toEqual(["'self'"]);
   });
 
+  it('lets errors reach the Sentry host only when one is set (M1-34)', () => {
+    const SENTRY = 'https://o1.ingest.sentry.io';
+    expect(cspDirectives(cspFor(app, MEDIA, SENTRY))['connect-src']).toContain(SENTRY);
+    expect(cspFor(app, MEDIA)).not.toContain('sentry');
+    expect(cspFor(app, MEDIA)).not.toContain('{$SENTRY_ORIGIN}');
+    expect(cspFor(app, MEDIA)).not.toMatch(/ {2}| ;/);
+  });
+
   it('is imported by the shared Caddy config and copied by the image', () => {
     const caddyfile = readFileSync(
       new URL('../../../infra/docker/static-app.Caddyfile', import.meta.url),

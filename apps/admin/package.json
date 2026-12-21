@@ -17,6 +17,7 @@
   "dependencies": {
     "@astryxdesign/core": "0.7.17",
     "@hookform/resolvers": "5.9.2",
+    "@sentry/react": "11.28.0",
     "@setubandh/shared": "workspace:*",
     "@setubandh/ui": "workspace:*",
     "@stylexjs/stylex": "0.19.2",

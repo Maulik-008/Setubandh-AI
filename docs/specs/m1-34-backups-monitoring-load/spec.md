@@ -84,11 +84,21 @@ Out:
 ### Sentry
 
 - `@sentry/node` in API and worker, `@sentry/react` in web and admin (MIT), only when a DSN is set.
-- `sendDefaultPii: false`; `beforeSend` drops request bodies, cookies, query strings and the
-  authorization header; breadcrumbs keep no request or response bodies.
+  The API reports unexpected (5xx) errors from the error filter; the worker reports a job once it
+  will not run again (tags: queue, job name and id, attempts; never job data).
+- Sentry 11 collects bodies, headers and query strings by default: every app passes the shared
+  `SENTRY_DATA_COLLECTION` (all of it off, three harmless request headers kept) and the shared
+  `scrubSentryEvent` / `scrubSentryBreadcrumb` (`packages/shared/src/sentry-scrub.ts`) as
+  `beforeSend` / `beforeBreadcrumb`: no bodies, cookies, auth headers, query strings or user fields
+  but the id; failed-query parameters cut; database error messages (Postgres puts row values in
+  them) replaced by type and SQLSTATE code; console breadcrumbs dropped.
+- `@sentry/node` lists its bundler plugins as a dependency, which pull in the Sentry CLI
+  (FSL-1.1, not open source) and a native parser. A pnpm override leaves them out; only the
+  bundler subpaths use them (ADR 0011 keeps the runtime on open source licences).
 - The browser apps read the DSN at run time from a `<meta>` tag that the app's Caddy fills from
-  `SENTRY_DSN` (Caddy `templates` on `index.html`); the Sentry client loads only then. CSP
-  `connect-src` adds `{$SENTRY_ORIGIN}`.
+  `SENTRY_DSN` (Caddy `templates` on `index.html`); the Sentry client is a separate chunk loaded
+  only then. CSP `connect-src` adds `{$SENTRY_ORIGIN}`. `SENTRY_RELEASE` (the image tag in
+  production) tags every app's events.
 
 ### Load test (`load/`)
 

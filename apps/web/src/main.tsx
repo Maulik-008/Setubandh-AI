@@ -6,9 +6,12 @@ import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { AppProviders } from './app/AppProviders';
 import { routes } from './app/router';
+import { startSentry } from './sentry';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
+
+startSentry();
 
 const router = createBrowserRouter(routes);
 

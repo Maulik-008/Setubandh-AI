@@ -30,6 +30,11 @@
 	# The app's own Content-Security-Policy (csp/web.caddy or csp/admin.caddy).
 	import /etc/caddy/csp.caddy
 
+	# index.html is a template (M1-34): Caddy fills the Sentry <meta> tags from SENTRY_DSN and
+	# SENTRY_RELEASE. "/" is served as the directory index without a rewrite, so it is listed too.
+	@index path / /index.html
+	templates @index
+
 	try_files {path} /index.html
 	file_server
 }

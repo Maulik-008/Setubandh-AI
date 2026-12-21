@@ -8,6 +8,7 @@ x-app: &app
   # Metrics for Prometheus on the internal network only (M1-34); Caddy never routes here.
   environment:
     METRICS_PORT: '9464'
+    SENTRY_RELEASE: ${TAG:?}
   restart: unless-stopped
   depends_on:
     postgres: { condition: service_healthy }
@@ -52,6 +53,7 @@ services:
       MEDIA_ORIGIN: ${MEDIA_ORIGIN:?}
       SENTRY_DSN: ${SENTRY_DSN_WEB:-}
       SENTRY_ORIGIN: ${SENTRY_ORIGIN:-}
+      SENTRY_RELEASE: ${TAG:?}
     logging: *logging
 
   admin:
@@ -60,6 +62,7 @@ services:
     environment:
       SENTRY_DSN: ${SENTRY_DSN_ADMIN:-}
       SENTRY_ORIGIN: ${SENTRY_ORIGIN:-}
+      SENTRY_RELEASE: ${TAG:?}
     logging: *logging
 
   api:
