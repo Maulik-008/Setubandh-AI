@@ -1,3 +1,4 @@
+import { Link } from '@astryxdesign/core/Link';
 import { Button } from '@astryxdesign/core/Button';
 import {
   ChatComposer,
@@ -35,6 +36,7 @@ import { useMembers } from '../../../../api/settings';
 import { useSession } from '../../../../auth/SessionProvider';
 import { TemplateComposer } from './TemplateComposer';
 import { windowSpan } from './useWindow';
+import { helpPath } from '../../../help/slugs';
 
 type Mode = 'reply' | 'note';
 
@@ -319,7 +321,10 @@ export function Composer({
     const span = messagingWindow.msLeft === null ? null : windowSpan(messagingWindow.msLeft);
     return (
       <span className={CLOSED_FRAME}>
-        <span className="flex items-center gap-2">{modeSwitch}</span>
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          {modeSwitch}
+          <Link href={helpPath('24-hour-window')}>{t('help.window')}</Link>
+        </span>
         {channelHasTemplates(channelType) ? (
           <TemplateComposer
             conversationId={conversationId}

@@ -1141,6 +1141,11 @@ describe('the 24-hour window and templates (M1-22)', () => {
     );
     expect(screen.queryByTestId('template-composer')).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Reply to Meera Iyer' })).toBeNull();
+    // M1-35: why, in the help article.
+    expect(screen.getByRole('link', { name: 'Why can’t I reply?' })).toHaveAttribute(
+      'href',
+      '/help/24-hour-window',
+    );
   });
 
   it('shows how to get templates when none is approved', async () => {

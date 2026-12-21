@@ -4,7 +4,7 @@ import { ColorModeToggle } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router';
 
-/** Public reading pages (M1-32): legal documents and data deletion. Signed in or out. */
+/** Public reading pages: legal documents and data deletion (M1-32), help (M1-35). Signed in or out. */
 export function LegalLayout() {
   const { t } = useTranslation();
   return (
@@ -25,7 +25,7 @@ export function LegalLayout() {
   );
 }
 
-/** The legal pages and data deletion, as a row of links (auth screens and legal pages). */
+/** The legal pages, data deletion and help, as a row of links (auth screens and reading pages). */
 export function LegalLinks() {
   const { t } = useTranslation();
   return (
@@ -39,6 +39,7 @@ export function LegalLinks() {
         </Link>
       ))}
       <Link href="/data-deletion">{t('legal.dataDeletion.title')}</Link>
+      <Link href="/help">{t('help.title')}</Link>
     </nav>
   );
 }

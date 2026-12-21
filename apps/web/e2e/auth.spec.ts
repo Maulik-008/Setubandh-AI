@@ -21,32 +21,49 @@ const AUTH_SCREENS = [
   { path: '/data-deletion', heading: 'Data deletion' },
   { path: '/data-deletion?code=K7M2Q9XR4TBA', heading: 'Data deletion' },
 ];
+// M1-35: help, in its own test so each sweep fits the timeout.
+const HELP_SCREENS = [
+  { path: '/help', heading: 'Help' },
+  { path: '/help/connect-whatsapp', heading: 'Connect WhatsApp' },
+  { path: '/help/connect-facebook-instagram', heading: 'Connect Facebook and Instagram' },
+  { path: '/help/invite-your-team', heading: 'Invite your team' },
+  { path: '/help/24-hour-window', heading: 'Why can’t I reply after 24 hours?' },
+];
 const WIDTHS = [375, 1280];
 
 for (const colorScheme of COLOR_SCHEMES) {
   test.describe(`auth screens in ${colorScheme} mode`, () => {
     test.use({ colorScheme });
 
-    test('AC: every auth screen is axe clean at 375 and 1280', async ({
-      page,
-      mockApi,
-      expectAccessible,
-    }, testInfo) => {
-      test.skip(testInfo.project.name !== 'chromium-desktop', 'viewport sweep runs once');
-      await mockApi();
-      for (const width of WIDTHS) {
-        await page.setViewportSize({ width, height: 900 });
-        for (const screen of AUTH_SCREENS) {
-          await page.goto(screen.path);
-          await expect(page.getByRole('heading', { level: 1, name: screen.heading })).toBeVisible();
-          await expectAccessible();
-          const overflow = await page.evaluate(
-            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          );
-          expect(overflow, `${screen.path} at ${width}px scrolls sideways`).toBeLessThanOrEqual(0);
+    for (const [name, screens] of [
+      ['auth', AUTH_SCREENS],
+      ['help', HELP_SCREENS],
+    ] as const) {
+      test(`AC: every ${name} screen is axe clean at 375 and 1280`, async ({
+        page,
+        mockApi,
+        expectAccessible,
+      }, testInfo) => {
+        test.skip(testInfo.project.name !== 'chromium-desktop', 'viewport sweep runs once');
+        await mockApi();
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 900 });
+          for (const screen of screens) {
+            await page.goto(screen.path);
+            await expect(
+              page.getByRole('heading', { level: 1, name: screen.heading }),
+            ).toBeVisible();
+            await expectAccessible();
+            const overflow = await page.evaluate(
+              () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            );
+            expect(overflow, `${screen.path} at ${width}px scrolls sideways`).toBeLessThanOrEqual(
+              0,
+            );
+          }
         }
-      }
-    });
+      });
+    }
 
     test('the sign-in screen matches its baseline', async ({ page, mockApi }) => {
       await mockApi();

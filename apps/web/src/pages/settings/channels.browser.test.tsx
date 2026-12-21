@@ -121,6 +121,13 @@ describe('Settings › Channels: connect WhatsApp (M1-16)', () => {
 
     expect(await findVisibleText('Before you connect')).toBeVisible();
     expect(await findVisibleText(/not active in the regular WhatsApp/)).toBeVisible();
+    // M1-35: the step-by-step articles.
+    expect(
+      (await screen.findAllByRole('link', { name: 'Step-by-step: connect WhatsApp' }))[0],
+    ).toHaveAttribute('href', '/help/connect-whatsapp');
+    expect(
+      screen.getAllByRole('link', { name: 'Step-by-step: connect Facebook and Instagram' })[0],
+    ).toHaveAttribute('href', '/help/connect-facebook-instagram');
     const button = await connectButton();
     await waitFor(() => expectEnabled(button));
     expect(fb.inits).toEqual([

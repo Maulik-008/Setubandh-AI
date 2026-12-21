@@ -9,6 +9,7 @@ import {
 } from 'react-router';
 import { RedirectIfSignedIn, RequireAuth } from '../auth/guards';
 import { AuthLayout } from '../pages/auth/AuthLayout';
+import { HELP_SLUGS, helpPath } from '../pages/help/slugs';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { RouteError } from '../pages/RouteError';
 import { AppLayout } from '../shell/AppLayout';
@@ -61,7 +62,7 @@ export const routes: RouteObject[] = [
         ],
       },
       {
-        // Legal pages (M1-32) are public and work signed in or out.
+        // Legal pages (M1-32) and help (M1-35) are public and work signed in or out.
         lazy: async () => ({ Component: (await import('../pages/legal/LegalLayout')).LegalLayout }),
         children: [
           { path: 'legal/terms', ...page(() => import('../pages/legal/LegalPage'), 'TermsPage') },
@@ -77,6 +78,15 @@ export const routes: RouteObject[] = [
             path: 'data-deletion',
             ...page(() => import('../pages/legal/DataDeletionPage'), 'DataDeletionPage'),
           },
+          // Help articles (M1-35): one route each, so an unknown slug is the not-found page.
+          { path: 'help', ...page(() => import('../pages/help/HelpPage'), 'HelpIndexPage') },
+          ...HELP_SLUGS.map((slug) => ({
+            path: helpPath(slug).slice(1),
+            lazy: async () => {
+              const { HelpArticlePage } = await import('../pages/help/HelpPage');
+              return { Component: () => <HelpArticlePage slug={slug} /> };
+            },
+          })),
         ],
       },
       {

@@ -139,6 +139,10 @@ describe('settings (real Chromium, MSW-mocked API)', () => {
     mockWorkspaces();
     const calls = mockMembersApi();
     renderApp('/settings/members');
+    // M1-35: the help article on roles and invitations.
+    expect(
+      (await screen.findAllByRole('link', { name: 'How roles and invitations work' }))[0],
+    ).toHaveAttribute('href', '/help/invite-your-team');
     await userEvent.click(await findVisibleByRole('button', 'Invite member'));
     await userEvent.fill(await screen.findByLabelText(/^Email/), 'meera@example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }));

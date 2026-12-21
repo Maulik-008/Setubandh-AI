@@ -770,5 +770,15 @@
       "turnOff": "Turn off on this device",
       "failed": "We could not change browser push on this device. Try again."
     }
+  },
+  "help": {
+    "title": "Help",
+    "lead": "Short guides for setting up Setubandh AI and answering customers.",
+    "all": "All help articles",
+    "contact": "Still stuck? Write to us at",
+    "connectWhatsApp": "Step-by-step: connect WhatsApp",
+    "connectFacebook": "Step-by-step: connect Facebook and Instagram",
+    "inviteTeam": "How roles and invitations work",
+    "window": "Why can’t I reply?"
   }
 }

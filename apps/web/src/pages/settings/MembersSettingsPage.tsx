@@ -1,3 +1,4 @@
+import { Link } from '@astryxdesign/core/Link';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -32,6 +33,7 @@ import { usePageTitle } from '../../components/usePageTitle';
 import { Can, useCan, useWorkspace } from '../../workspace/WorkspaceProvider';
 import { InviteDialog } from './InviteDialog';
 import { SettingsSection } from './SettingsSection';
+import { helpPath } from '../help/slugs';
 
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -51,7 +53,10 @@ export function MembersSettingsPage() {
           </Can>
         }
       >
-        <MembersTable />
+        <Stack gap={4}>
+          <Link href={helpPath('invite-your-team')}>{t('help.inviteTeam')}</Link>
+          <MembersTable />
+        </Stack>
       </SettingsSection>
       <Can permission="members.manage">
         <InvitationsSection />

@@ -23,6 +23,7 @@ import { ChannelCard } from './ChannelCard';
 import { ConnectFacebook, type FacebookNotice } from './ConnectFacebook';
 import { ConnectWhatsapp, type ConnectHandle, type ConnectNotice } from './ConnectWhatsapp';
 import { SettingsSection } from './SettingsSection';
+import { helpPath } from '../help/slugs';
 
 /** Where Meta bills message fees (the reminder after a WhatsApp connect, plan §4.2). */
 export const WHATSAPP_MANAGER_URL = 'https://business.facebook.com/wa/manage/home/';
@@ -210,6 +211,10 @@ function BeforeYouConnect() {
           </li>
         ))}
       </ul>
+      <span className="flex flex-col gap-1">
+        <Link href={helpPath('connect-whatsapp')}>{t('help.connectWhatsApp')}</Link>
+        <Link href={helpPath('connect-facebook-instagram')}>{t('help.connectFacebook')}</Link>
+      </span>
     </Stack>
   );
 }
