@@ -483,6 +483,25 @@ interface Fixtures {
  * fixture here that logs in once per worker and reuses the session.
  */
 export const test = base.extend<Fixtures>({
+  // M1-33: every page runs under the shipped Content-Security-Policy (vite preview sends it); a
+  // violation fails the test that caused it.
+  context: async ({ context }, use) => {
+    const violations: string[] = [];
+    await context.exposeBinding('__reportCspViolation', (_source, violation: string) => {
+      violations.push(violation);
+    });
+    await context.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        const report = (window as unknown as { __reportCspViolation: (v: string) => void })
+          .__reportCspViolation;
+        report(
+          `${event.effectiveDirective} blocked ${event.blockedURI || 'inline'} at ${event.sourceFile}:${event.lineNumber}`,
+        );
+      });
+    });
+    await use(context);
+    expect(violations, 'Content-Security-Policy violations').toEqual([]);
+  },
   expectAccessible: async ({ page }, use) => {
     await use(async ({ include, exclude = [] } = {}) => {
       let builder = new AxeBuilder({ page }).withTags([

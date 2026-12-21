@@ -28,6 +28,9 @@ RUN pnpm exec turbo run build --filter=@setubandh/${APP}...
 FROM caddy:2-alpine AS runtime
 ARG APP
 COPY infra/docker/static-app.Caddyfile /etc/caddy/Caddyfile
+COPY infra/docker/csp/${APP}.caddy /etc/caddy/csp.caddy
+# The storage host that signs media and upload URLs (R2), allowed by the CSP. Set per environment.
+ENV MEDIA_ORIGIN=""
 COPY --from=build /repo/apps/${APP}/dist /srv
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1

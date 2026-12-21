@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import {
   adminSession,
   AUDIT_ENTRY,
@@ -10,6 +10,27 @@ import {
   tenantDetail,
   WEBHOOK,
 } from '../src/test/fixtures';
+
+/** M1-33: every page runs under the shipped Content-Security-Policy; a violation fails the test. */
+const test = base.extend({
+  context: async ({ context }, use) => {
+    const violations: string[] = [];
+    await context.exposeBinding('__reportCspViolation', (_source, violation: string) => {
+      violations.push(violation);
+    });
+    await context.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        const report = (window as unknown as { __reportCspViolation: (v: string) => void })
+          .__reportCspViolation;
+        report(
+          `${event.effectiveDirective} blocked ${event.blockedURI || 'inline'} at ${event.sourceFile}:${event.lineNumber}`,
+        );
+      });
+    });
+    await use(context);
+    expect(violations, 'Content-Security-Policy violations').toEqual([]);
+  },
+});
 
 // M1-30: every admin screen is axe clean (WCAG 2.2 AA, serious and critical) in both colour
 // modes at 375 and 1280 px, with no sideways scrolling. The API is mocked.
