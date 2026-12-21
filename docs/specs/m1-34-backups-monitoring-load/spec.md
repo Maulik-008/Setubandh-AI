@@ -1,0 +1,113 @@
+# M1-34 Backups, monitoring, load test
+
+Status: in progress
+
+Plan: `docs/plan/01-mvp-1-unified-inbox.md` M1-34. Requirements: §14.1 (performance targets),
+§14.2 (availability), §14.6 (observability), §15.2 (production topology), §15.5 (backups).
+Decision: ADR 0013 (backup tooling).
+
+## Scope
+
+In:
+
+- Production Compose file for one server (§15.2): edge Caddy, API, worker, Postgres, Valkey,
+  backup, and the monitoring services.
+- Backups: WAL archiving and a daily base backup to an off-site bucket, encrypted client-side,
+  kept 30 days; restore and drill scripts; `docs/runbooks/restore.md`.
+- Metrics: Prometheus metrics from the API and worker on an internal port; exporters for Postgres,
+  Valkey and the host; Prometheus with alert rules; Alertmanager email; Grafana with a provisioned
+  dashboard; Uptime Kuma.
+- Alerts from the plan: queue age over 60 s, webhook 5xx, disk over 80%, backup failure (plus API
+  or worker down).
+- Sentry for the API, worker and both apps, on only when a DSN is set, with bodies, tokens and
+  cookies stripped.
+- k6 scripts for webhook ingress and the inbox list, with a seed script for 300 agents.
+- `docs/runbooks/incident-response.md` (listed for M1-34 in the runbook index).
+
+Out:
+
+- Renting the production server, DNS, the real R2 backup bucket and the real Sentry project
+  (deployment).
+- A staging restore drill (needs staging, Q-08). The drill runs here against the sandbox's local S3.
+- Per-channel outbound limits (recorded in the M1-33 ASVS review).
+
+## Design
+
+### Production Compose (`infra/prod/`)
+
+- `docker-compose.yml` uses the CI images (`ghcr.io/<owner>/setubandh-{api,worker,web,admin}:${TAG}`).
+- Edge `caddy` terminates TLS for four hosts from env (`APP_DOMAIN`, `ADMIN_DOMAIN`, `API_DOMAIN`,
+  `HOOKS_DOMAIN`), proxies to the `web` and `admin` containers and to `api`. `/metrics` is never
+  routed.
+- `postgres` (`pgvector/pgvector:pg18`) with `archive_mode=on`, the spool volume and
+  `archive_timeout=60`. `valkey` with AOF and `noeviction`.
+- Secrets in `/srv/setubandh/.env` (mode 600), never in the file. `deploy.sh` pulls the tag,
+  runs migrations, then restarts `api` and `worker` (the CI job already calls it).
+
+### Backups (`infra/prod/backup/`, ADR 0013)
+
+- Image: `pgvector/pgvector:pg18` plus `rclone` copied from `rclone/rclone:1.76.1`.
+- Remotes from env only: `RCLONE_CONFIG_OFFSITE_*` (S3, R2 in production) and
+  `RCLONE_CONFIG_BACKUP_TYPE=crypt` over `offsite:<bucket>/postgres`.
+- `backup-loop.sh` (the service command): every 30 s `wal-push.sh` moves spooled WAL to
+  `backup:wal/`; once a day at `BACKUP_HOUR` UTC `base-backup.sh` streams
+  `pg_basebackup -Ft -z -X none -D -` to `backup:base/<UTC stamp>.tar.gz`, then prunes.
+- Each run writes `setubandh_backup_last_success_timestamp_seconds`,
+  `setubandh_backup_last_status` and `setubandh_backup_duration_seconds` (labels `kind=base|wal`)
+  to the node exporter's textfile folder.
+- `restore.sh <target dir>`: newest (or named) base backup, `restore_command` through rclone,
+  `recovery.signal`, optional `RECOVERY_TARGET_TIME`.
+- `restore-drill.sh`: restores into a throwaway Postgres container, waits for recovery to end,
+  compares per-table row counts and `max(messages.created_at)` with values read from the source at
+  drill start, prints the time of each step, exits non-zero on any mismatch.
+
+### Metrics
+
+- `prom-client` (Apache-2.0) in API and worker, served by a small HTTP server on `METRICS_PORT`
+  (default 9464, internal network only; optional env).
+- API: `http_request_duration_seconds` histogram (`method`, `route` template, `status_class`).
+- Worker: `queue_jobs{queue,state}` and `queue_oldest_waiting_seconds{queue}` read on scrape,
+  `job_failures_total{queue,name}`, `meta_send_errors_total{channel_type,code}`,
+  `webhook_lag_seconds` histogram (receipt to processed).
+- Both: Node process metrics.
+- `prometheus/alerts.yml` with `promtool` unit tests (`alerts.test.yml`) run in CI.
+- Grafana: provisioned Prometheus datasource and one dashboard (HTTP latency and errors, queue
+  depth and age, job failures, Meta send errors, webhook lag, DB connections, Valkey memory, disk).
+- Uptime Kuma: container only; monitors and status page are set in its UI (listed in the runbook).
+
+### Sentry
+
+- `@sentry/node` in API and worker, `@sentry/react` in web and admin (MIT), only when a DSN is set.
+- `sendDefaultPii: false`; `beforeSend` drops request bodies, cookies, query strings and the
+  authorization header; breadcrumbs keep no request or response bodies.
+- The browser apps read the DSN at run time from a `<meta>` tag that the app's Caddy fills from
+  `SENTRY_DSN` (Caddy `templates` on `index.html`); the Sentry client loads only then. CSP
+  `connect-src` adds `{$SENTRY_ORIGIN}`.
+
+### Load test (`load/`)
+
+- `seed-agents.mjs`: with `DATABASE_ADMIN_URL` and `JWT_ACCESS_SECRET` of a test environment,
+  creates 100 workspaces with 3 agents each and 200 conversations per workspace, and writes access
+  tokens to a file the inbox script reads. Refuses to run when `NODE_ENV=production`.
+- `k6/webhooks.js`: constant arrival rate 100/s for 10 minutes of signed Meta payloads;
+  thresholds `http_req_duration p(99)<300`, `http_req_failed rate<0.001`.
+- `k6/inbox.js`: 300 VUs, each an agent listing the inbox with 1 to 3 s pauses (realistic, under
+  the per-user limit); threshold `p(95)<300`.
+- Run with the `grafana/k6` image (pinned).
+
+## Acceptance criteria and tests
+
+| Criterion | Tests |
+|---|---|
+| Restore drill completed and timed, runbook updated | `restore-drill.sh` run here against the sandbox (seeded data, local S3), timings in Evidence and in `docs/runbooks/restore.md`. |
+| 100 webhooks/s for 10 min, p99 ack under 300 ms | `k6/webhooks.js` run here against the sandbox API; result in Evidence. The production-size run waits for the server. |
+| Inbox list p95 under 300 ms with 300 agents | `k6/inbox.js` with the seeded 300 agents; result in Evidence. |
+| Alerts: queue age, webhook 5xx, disk, backup failure | `promtool test rules` on `alerts.test.yml` (CI and here). |
+| Metrics exposed and not public | API and worker tests: `/metrics` on the metrics port lists the metric names; the API's public port answers 404 for `/metrics`. |
+| Sentry scrubs data | Unit tests of the `beforeSend` scrubbers (API and web). |
+| Backup metrics | The drill run shows the textfile metrics written with status 1; a failed upload writes status 0 (script test). |
+
+## Not verifiable here
+
+- The drill and load runs on the production-size server and staging.
+- Real R2 bucket, real Sentry project, Uptime Kuma monitors, alert email delivery.

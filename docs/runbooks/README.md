@@ -4,7 +4,7 @@ Operational procedures. These are placeholders; each is written in the ticket th
 
 | Runbook | Purpose | Written in |
 |---|---|---|
-| `restore.md` | Restore Postgres from the R2 backup bucket (media lives in R2) into staging; verification script | M1-34 (requirements §15.5) |
+| `restore.md` | Restore Postgres from the backup bucket; monthly drill script and drill log | M1-34 (written) |
 | `meta-token-expiry.md` | A channel token expired or was revoked; how to reconnect and what tenants see | M1-26 |
 | `meta-webhooks.md` | Webhook host and deploy notes, local tunnel test, unrouted events, manual replay | M1-15 (written) |
 | `webhook-replay.md` | Replay stored Meta webhook events from Admin lite after an outage | M1-30 |

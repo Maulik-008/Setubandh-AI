@@ -172,6 +172,10 @@ jobs:
             dockerfile: infra/docker/static-app.Dockerfile
           - app: admin
             dockerfile: infra/docker/static-app.Dockerfile
+          # Postgres with the backup scripts and rclone (M1-34, ADR 0013).
+          - app: postgres
+            dockerfile: infra/prod/backup/Dockerfile
+            context: infra/prod/backup
     steps:
       - uses: actions/checkout@v5
       - name: Image name (GHCR needs a lowercase owner)
@@ -188,7 +192,7 @@ jobs:
       - name: Build (and push on main)
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ${{ matrix.context || '.' }}
           file: ${{ matrix.dockerfile }}
           build-args: APP=${{ matrix.app }}
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}

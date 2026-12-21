@@ -1,8 +1,8 @@
-# Image-scan findings accepted for now (M1-33). Each entry is scoped to one file, says why, and
+# Image-scan findings accepted for now (M1-33, M1-34). Each entry is scoped to one file, says why, and
 # expires: CI fails again on that date, so the decision is made again. Review on every Caddy release.
 vulnerabilities:
-  # Go libraries compiled into the upstream Caddy v2.11.9 binary (web and admin images). No Caddy
-  # release with the fixed modules exists yet. All are denial-of-service or proxy/client issues;
+  # Go libraries compiled into the upstream Caddy v2.11.9 binary (web and admin images) and, for two
+  # of them, rclone v1.76.1 (postgres image). No release of either with the fixed modules exists yet. All are denial-of-service or proxy/client issues;
   # our Caddy only serves static files behind the edge proxy.
   - id: CVE-2026-116591
     paths: [usr/bin/caddy]
@@ -13,13 +13,15 @@ vulnerabilities:
     expired_at: 2027-01-31
     statement: x/net/html DoS; Caddy does not parse HTML for static files.
   - id: CVE-2026-97044
-    paths: [usr/bin/caddy]
+    paths: [usr/bin/caddy, usr/local/bin/rclone]
     expired_at: 2027-01-31
     statement: net/http DoS; waiting for a Caddy release built with Go 1.27.5.
   - id: CVE-2026-97047
-    paths: [usr/bin/caddy]
+    paths: [usr/bin/caddy, usr/local/bin/rclone]
     expired_at: 2027-01-31
-    statement: Malicious backend trailers; we do not reverse proxy from this Caddy.
+    statement: >-
+      Malicious backend trailers; this Caddy does not reverse proxy, and rclone only talks to our
+      own backup bucket.
   - id: CVE-2026-97048
     paths: [usr/bin/caddy]
     expired_at: 2027-01-31
