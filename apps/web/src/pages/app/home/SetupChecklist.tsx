@@ -21,7 +21,10 @@ const STEP_HREF: Record<(typeof HOME_CHECKLIST_ITEMS)[number], string | null> = 
   firstReplySent: '/inbox',
 };
 
-const DONE_ICON = ['shrink-0 text-lg', CATEGORY_CLASSES.emerald.glyph].join(' ');
+const DONE_ICON = ['shrink-0 text-lg', CATEGORY_CLASSES.teal.glyph].join(' ');
+const SEGMENT = 'h-1.5 flex-1 rounded-full transition-[background-color] duration-300';
+const SEGMENT_DONE = [SEGMENT, 'bg-chip-teal'].join(' ');
+const SEGMENT_OPEN = [SEGMENT, 'bg-surface-4'].join(' ');
 
 /**
  * The setup checklist (M1-28) for Owners and Admins, shown until every step is done. A done step
@@ -42,6 +45,16 @@ export function SetupChecklist({ checklist }: { checklist: HomeChecklist }) {
               {t('home.setup.progress', { done, total: HOME_CHECKLIST_ITEMS.length })}
             </Text>
           </Stack>
+          {/* The same progress as a segmented strip; the line above says it in words. */}
+          <span className="flex gap-1.5" aria-hidden data-testid="setup-strip">
+            {HOME_CHECKLIST_ITEMS.map((item) => (
+              <span
+                key={item}
+                className={checklist[item] ? SEGMENT_DONE : SEGMENT_OPEN}
+                data-done={checklist[item] ? 'true' : 'false'}
+              />
+            ))}
+          </span>
           <ol className="flex flex-col gap-3">
             {HOME_CHECKLIST_ITEMS.map((item) => (
               <li key={item} className="flex min-h-11 items-center gap-3">

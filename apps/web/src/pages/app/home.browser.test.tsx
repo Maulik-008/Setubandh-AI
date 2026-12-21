@@ -125,6 +125,24 @@ describe('Home (M1-28)', () => {
     expect(await findVisibleByRole('link', 'Open inbox')).toHaveAttribute('href', '/inbox');
   });
 
+  it('redesign: greets by part of day, features open conversations, ranks the waiting list and strips the checklist', async () => {
+    mockHome();
+    renderApp('/');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+    expect(await screen.findByText(/^Good (morning|afternoon|evening), Asha$/)).toBeVisible();
+    expect(await screen.findByText(/· 3 waiting$/)).toHaveClass('font-mono');
+    const today = await section('Today');
+    const open = await today.findByText('12');
+    expect(open).toHaveClass('font-mono', 'tabular-nums');
+    expect(open.closest('section')).toHaveClass('bg-tint-amber');
+    const waiting = await section('Waiting for a reply');
+    expect(waiting.getByText('01')).toBeVisible();
+    expect(waiting.getByText('03')).toBeVisible();
+    const strip = screen.getByTestId('setup-strip');
+    expect(strip.querySelectorAll('[data-done="true"]')).toHaveLength(2);
+    expect(strip.querySelectorAll('[data-done="false"]')).toHaveLength(3);
+  });
+
   it('says when the numbers will appear before the first rollup', async () => {
     mockHome({
       summary: () => summary({ metrics: null }),

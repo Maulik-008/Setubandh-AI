@@ -2,6 +2,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
+import { Text } from '@astryxdesign/core/Text';
 import { Link } from '@astryxdesign/core/Link';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Stack } from '@astryxdesign/core/Stack';
@@ -12,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { useChannels } from '../../api/channels';
 import { useHomeSummary } from '../../api/home';
 import { usePageTitle } from '../../components/usePageTitle';
+import { useSession } from '../../auth/SessionProvider';
 import { useCan } from '../../workspace/WorkspaceProvider';
 import { ChannelCard } from '../settings/ChannelCard';
 import { HomeNumbers } from './home/HomeNumbers';
@@ -37,8 +39,8 @@ export function HomePage() {
 
   return (
     <Stack gap={6}>
-      <Stack direction="horizontal" justify="between" align="center" gap={3} wrap="wrap">
-        <Heading level={1}>{t('nav.home')}</Heading>
+      <Stack direction="horizontal" justify="between" align="end" gap={3} wrap="wrap">
+        <HomeGreeting waiting={summary.data?.waiting.total ?? null} />
         {hasChannels ? (
           <Button variant="primary" href="/inbox" label={t('home.openInbox')} />
         ) : null}
@@ -86,6 +88,47 @@ export function HomePage() {
   );
 }
 
+/** The part of the day, from the local clock, for the greeting (redesign micro-moment). */
+export function partOfDay(hour: number): 'morning' | 'afternoon' | 'evening' {
+  if (hour < 12) return 'morning';
+  if (hour < 17) return 'afternoon';
+  return 'evening';
+}
+
+/**
+ * The page title stays "Home" (an eyebrow h1, so landmarks and tests keep it); the greeting and
+ * a mono line with today's date and who is waiting carry the visual weight.
+ */
+function HomeGreeting({ waiting }: { waiting: number | null }) {
+  const { t, i18n } = useTranslation();
+  const { state } = useSession();
+  const now = new Date();
+  const first = state.status === 'signedIn' ? state.user.name.split(/\s+/)[0] : '';
+  const date = new Intl.DateTimeFormat(i18n.language, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(now);
+  return (
+    <span className="flex min-w-0 flex-col gap-1.5">
+      <h1 className="font-mono text-[11px] tracking-wider text-secondary uppercase">
+        {t('nav.home')}
+      </h1>
+      {first ? (
+        <Text as="p" size="2xl" weight="semibold">
+          <span className="text-balance">
+            {t(`home.greeting.${partOfDay(now.getHours())}`, { name: first })}
+          </span>
+        </Text>
+      ) : null}
+      <span className="font-mono text-[12px] text-secondary tabular-nums">
+        {date}
+        {waiting ? ` · ${t('home.waitingNow', { count: waiting })}` : ''}
+      </span>
+    </span>
+  );
+}
+
 /** Each active channel's health, as Settings shows it without the actions (M1-26). */
 function ChannelHealth({ channels }: { channels: ChannelResponse[] }) {
   const { t } = useTranslation();
@@ -123,14 +166,14 @@ function FirstChannel() {
       description={t(canConnect ? 'home.empty.description' : 'home.empty.descriptionMember')}
       actions={
         canConnect ? (
-          <>
+          <span className="flex flex-wrap justify-center gap-2">
             <Button
               variant="primary"
               href="/settings/channels"
               label={t('home.empty.connectWhatsapp')}
             />
             <Button href="/settings/channels" label={t('home.empty.connectMeta')} />
-          </>
+          </span>
         ) : undefined
       }
     />

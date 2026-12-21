@@ -178,7 +178,14 @@
       "hoursMinutes": "{{h}} h {{m}} min",
       "days": "{{count}} d",
       "daysHours": "{{d}} d {{h}} h"
-    }
+    },
+    "greeting": {
+      "morning": "Good morning, {{name}}",
+      "afternoon": "Good afternoon, {{name}}",
+      "evening": "Good evening, {{name}}"
+    },
+    "waitingNow_one": "{{count}} waiting",
+    "waitingNow_other": "{{count}} waiting"
   },
   "inbox": {
     "empty": {

@@ -11,7 +11,7 @@ import {
   HOME_WAIT_WARN_MINUTES,
   type HomeSummary,
 } from '@setubandh/shared';
-import { CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
+import { avatarName, CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CHANNEL_ICON } from '../../../channels/channelIcons';
@@ -62,7 +62,7 @@ export function WaitingList({ waiting }: { waiting: HomeSummary['waiting'] }) {
             </Text>
           ) : (
             <ul className="flex flex-col">
-              {waiting.items.map((w) => {
+              {waiting.items.map((w, index) => {
                 const seconds = Math.max(
                   0,
                   Math.floor((now.getTime() - new Date(w.waitingSince).getTime()) / 1000),
@@ -75,16 +75,26 @@ export function WaitingList({ waiting }: { waiting: HomeSummary['waiting'] }) {
                       align="first-line"
                       density="balanced"
                       startContent={
-                        <Avatar
-                          name={w.contactName}
-                          size="md"
-                          tooltip={false}
-                          status={
-                            <span className={CHANNEL_BADGE[w.channelType]} aria-hidden>
-                              <LineIcon icon={CHANNEL_ICON[w.channelType]} />
-                            </span>
-                          }
-                        />
+                        <span className="flex items-center gap-3">
+                          {/* Oldest first: the rank says who to answer next. */}
+                          <span
+                            className="w-5 text-end font-mono text-[11px] text-secondary tabular-nums"
+                            aria-hidden
+                          >
+                            {String(index + 1).padStart(2, '0')}
+                          </span>
+                          <Avatar
+                            name={avatarName(w.contactName)}
+                            alt={w.contactName}
+                            size="md"
+                            tooltip={false}
+                            status={
+                              <span className={CHANNEL_BADGE[w.channelType]} aria-hidden>
+                                <LineIcon icon={CHANNEL_ICON[w.channelType]} />
+                              </span>
+                            }
+                          />
+                        </span>
                       }
                       label={<span className="font-medium text-primary">{w.contactName}</span>}
                       labelLines={1}
