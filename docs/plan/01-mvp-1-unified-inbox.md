@@ -673,7 +673,7 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-33 Security pass
 **Build:** CSP and security headers on both apps (allowing Meta’s SDK domain for the signup popup), CORS allowlist, rate limits per IP / user / tenant, ASVS L2 checklist review, `pnpm audit`, Trivy and Semgrep in CI.
 **Acceptance:**
-- [ ] No high or critical findings open.
+- [x] No high or critical findings open. (Caddy binary Go CVEs accepted until 2027-01-31 in `.trivyignore.yaml`; see `docs/security/asvs-l2-review.md`.)
 
 #### M1-34 Backups, monitoring, load test
 **Build:** WAL archiving + daily base backup to off-site storage; media already off-server in R2; Sentry; Prometheus + Grafana dashboards; Uptime Kuma + status page; alerts (queue age > 60 s, webhook 5xx, disk > 80%, backup failure); k6 test of webhook ingress and inbox API.
