@@ -12,7 +12,7 @@ const arcs = (container: HTMLElement) =>
 describe('kit (real Chromium)', () => {
   it('BrandLockup names the product with or without the wordmark', () => {
     const { rerender } = render(<BrandLockup />);
-    expect(screen.getByTestId('brand-lockup')).toHaveTextContent('SetubandhAI');
+    expect(screen.getByTestId('brand-lockup')).toHaveTextContent('Setubandh AI');
     rerender(<BrandLockup hasWordmark={false} />);
     expect(screen.getByText('Setubandh AI')).toHaveClass('sr-only');
   });

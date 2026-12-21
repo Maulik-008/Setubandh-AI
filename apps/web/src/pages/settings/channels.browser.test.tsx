@@ -165,7 +165,7 @@ describe('Settings › Channels: connect WhatsApp (M1-16)', () => {
     await waitFor(async () => expectDisabled(await connectButton()));
     expect(await findVisibleText(/allows 1 WhatsApp number per workspace/)).toBeVisible();
     // And the sidebar lists the channel.
-    expect(await findVisibleByRole('link', 'Kesari Threads')).toBeVisible();
+    expect(await findVisibleByRole('link', 'Kesari Threads, WhatsApp')).toBeVisible();
   });
 
   it('AC: cancelling the popup sends nothing and says nothing changed', async () => {

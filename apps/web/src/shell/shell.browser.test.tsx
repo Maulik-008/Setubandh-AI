@@ -66,6 +66,22 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
+  it('shows the open conversation count beside Inbox in mono', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    worker.use(
+      http.get('/v1/conversations/counts', () =>
+        HttpResponse.json({ all: 1204, mine: 3, unassigned: 9, resolved: 40 }),
+      ),
+    );
+    renderApp('/');
+    const inbox = await findVisibleByRole('link', 'Inbox');
+    const count = await within(inbox).findByText('999+');
+    expect(count).toHaveClass('font-mono', 'tabular-nums');
+    expect(inbox).toHaveAccessibleName('Inbox');
+    expect(screen.getAllByTestId('brand-lockup')[0]).toBeVisible();
+  });
+
   it('sets my availability from the profile menu', async () => {
     mockSession(true);
     mockWorkspaces();
@@ -203,7 +219,7 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
 });
 
 describe('sidebar channels (M1-24)', () => {
-  it('gives each channel its own icon, so two channels with one name can be told apart', async () => {
+  it('names each channel with its kind and hue chip, so two channels with one name can be told apart', async () => {
     await page.viewport(1280, 800);
     mockSession(true);
     mockWorkspaces();
@@ -245,16 +261,15 @@ describe('sidebar channels (M1-24)', () => {
       ),
     );
     renderApp('/');
-    await waitFor(() =>
-      expect(screen.getAllByRole('link', { name: 'Kesari Threads' })).toHaveLength(2),
-    );
-    const icons = (name: string) =>
-      screen
-        .getAllByRole('link', { name })
-        .map((link) => link.querySelector('svg')?.getAttribute('class') ?? '');
-    const [whatsapp, messenger] = icons('Kesari Threads');
-    expect(whatsapp).toContain('lucide-message-circle');
-    expect(messenger).toContain('lucide-messages-square');
-    expect(icons('@kesari')[0]).toContain('lucide-camera');
+    const whatsappLink = await screen.findByRole('link', { name: 'Kesari Threads, WhatsApp' });
+    const messengerLink = screen.getByRole('link', { name: 'Kesari Threads, Messenger' });
+    const instagramLink = screen.getByRole('link', { name: '@kesari, Instagram' });
+    const chip = (link: HTMLElement) => link.querySelector('[data-channel]');
+    expect(chip(whatsappLink)?.querySelector('svg')).toHaveClass('lucide-message-circle');
+    expect(chip(whatsappLink)).toHaveClass('text-chip-emerald');
+    expect(chip(messengerLink)?.querySelector('svg')).toHaveClass('lucide-messages-square');
+    expect(chip(messengerLink)).toHaveClass('text-chip-blue');
+    expect(chip(instagramLink)?.querySelector('svg')).toHaveClass('lucide-camera');
+    expect(chip(instagramLink)).toHaveClass('text-chip-coral');
   });
 });

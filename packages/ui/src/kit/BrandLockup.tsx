@@ -42,8 +42,9 @@ export function BrandLockup({
         <span
           className={['leading-none font-semibold tracking-tight text-primary', word].join(' ')}
         >
-          Setubandh
-          <span className="ml-1 font-mono text-[0.72em] font-medium tracking-normal text-secondary">
+          {/* A real space, so the visible name matches "Setubandh AI" for voice control. */}
+          Setubandh{' '}
+          <span className="font-mono text-[0.72em] font-medium tracking-normal text-secondary">
             AI
           </span>
         </span>

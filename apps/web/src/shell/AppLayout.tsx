@@ -5,10 +5,11 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
 import { TopNav } from '@astryxdesign/core/TopNav';
-import { ColorModeToggle, LineIcon } from '@setubandh/ui';
+import { BrandLockup, ColorModeToggle, LineIcon } from '@setubandh/ui';
 import { CloudOff } from 'lucide-react';
-import { CHANNEL_ICON } from '../channels/channelIcons';
+import { ChannelChip } from '../channels/ChannelChip';
 import { useChannels } from '../api/channels';
+import { useConversationCounts } from '../api/inbox';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation } from 'react-router';
 import { FullPageSpinner } from '../components/FullPageSpinner';
@@ -42,15 +43,38 @@ function ChannelNavItems({ pathname }: { pathname: string }) {
       </span>
     );
   }
+  // Two channels of one business often share a name, so each row also names its kind.
   return connected.map((channel) => (
     <SideNavItem
       key={channel.id}
       href="/settings/channels"
-      label={channel.name}
-      icon={<LineIcon icon={CHANNEL_ICON[channel.type]} />}
+      label={`${channel.name}, ${t(`inbox.channels.${channel.type}`)}`}
+      icon={<ChannelChip type={channel.type} size="sm" />}
       isSelected={pathname === '/settings/channels'}
+      endContent={
+        <span
+          className={
+            channel.status === 'connected'
+              ? 'size-1.5 rounded-full bg-success'
+              : 'size-1.5 rounded-full bg-warning'
+          }
+          aria-hidden
+        />
+      }
     />
   ));
+}
+
+/** Open conversations beside Inbox, in mono; the label already says what the number counts. */
+function InboxCount() {
+  const counts = useConversationCounts();
+  const all = counts.data?.all;
+  if (!all) return null;
+  return (
+    <span className="font-mono text-[11px] text-secondary tabular-nums" aria-hidden>
+      {all > 999 ? '999+' : all}
+    </span>
+  );
 }
 
 /** The signed-in app (requirements §13.4): sidebar, top bar, mobile pill row, page outlet. */
@@ -95,6 +119,7 @@ function AppFrame() {
             label={t(item.labelKey)}
             icon={<LineIcon icon={item.icon} />}
             isSelected={item.isActive(pathname)}
+            endContent={item.to === '/inbox' ? <InboxCount /> : undefined}
           />
         ))}
       </SideNavSection>
@@ -113,12 +138,14 @@ function AppFrame() {
         <TopNav
           label={t('shell.topBar')}
           heading={
-            <Link
-              to="/"
-              className="font-mono text-sm font-semibold tracking-tight text-primary"
-              aria-label={t('brand.home')}
-            >
-              {t('brand.name')}
+            <Link to="/" aria-label={t('brand.home')} className="rounded-full">
+              {/* The wordmark from sm up; on a phone the mark alone leaves room for the actions. */}
+              <span className="hidden sm:inline-flex">
+                <BrandLockup size="sm" />
+              </span>
+              <span className="inline-flex sm:hidden">
+                <BrandLockup size="sm" hasWordmark={false} />
+              </span>
             </Link>
           }
           endContent={
@@ -132,7 +159,7 @@ function AppFrame() {
       }
       sideNav={sideNav}
     >
-      <span className="mx-auto block w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+      <span className="mx-auto block w-full max-w-6xl px-4 py-5 sm:px-6 lg:px-8">
         <MobileNavPills />
         <Outlet />
       </span>
