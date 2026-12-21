@@ -20,6 +20,9 @@ const test = base.extend({
     });
     await context.addInitScript(() => {
       document.addEventListener('securitypolicyviolation', (event) => {
+        // WebKit reports the <style> Playwright injects to freeze animations for screenshots, with
+        // no source file. Styles the app's code or HTML adds always carry their URL.
+        if (event.effectiveDirective === 'style-src-elem' && !event.sourceFile) return;
         const report = (window as unknown as { __reportCspViolation: (v: string) => void })
           .__reportCspViolation;
         report(
