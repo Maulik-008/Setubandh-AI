@@ -1,0 +1,38 @@
+# Image-scan findings accepted for now (M1-33). Each entry is scoped to one file, says why, and
+# expires: CI fails again on that date, so the decision is made again. Review on every Caddy release.
+vulnerabilities:
+  # Go libraries compiled into the upstream Caddy v2.11.9 binary (web and admin images). No Caddy
+  # release with the fixed modules exists yet. All are denial-of-service or proxy/client issues;
+  # our Caddy only serves static files behind the edge proxy.
+  - id: CVE-2026-116591
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: zstd decoder DoS in klauspost/compress; waiting for a Caddy release.
+  - id: CVE-2026-78661
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: x/net/html DoS; Caddy does not parse HTML for static files.
+  - id: CVE-2026-97044
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: net/http DoS; waiting for a Caddy release built with Go 1.27.5.
+  - id: CVE-2026-97047
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: Malicious backend trailers; we do not reverse proxy from this Caddy.
+  - id: CVE-2026-97048
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: Header parsing in Go stdlib; waiting for a Caddy release built with Go 1.27.5.
+  - id: CVE-2026-97049
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: Content-Disposition parsing in Go stdlib; waiting for a Caddy release.
+  - id: CVE-2026-97050
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: Only with a legacy error-reporting option Caddy does not use.
+  - id: CVE-2026-97053
+    paths: [usr/bin/caddy]
+    expired_at: 2027-01-31
+    statement: HTTPS proxy observation issue; this Caddy makes no proxied requests.

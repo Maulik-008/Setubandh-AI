@@ -19,7 +19,7 @@ export const UNVERSIONED_ROUTES = [
 export const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
 /**
- * Headers every API response carries (M1-33; requirements §14.3). Swagger UI (/v1/docs, never in
+ * Headers every API response carries (M1-33; requirements §14.3; ASVS 8.1.1, 14.4). Swagger UI (/v1/docs, never in
  * production) is a real page, so it keeps the browser defaults for its scripts and styles. HSTS is
  * only sent in production, where the API is on HTTPS.
  */
@@ -29,6 +29,8 @@ export function securityHeaders(nodeEnv: AppEnv['NODE_ENV'], url: string): Recor
     'referrer-policy': 'no-referrer',
     'x-frame-options': 'DENY',
     'cross-origin-resource-policy': 'same-site',
+    // Every answer is for one signed-in person (tokens, messages): no shared or browser caches.
+    'cache-control': 'no-store',
   };
   if (!url.startsWith('/v1/docs')) headers['content-security-policy'] = API_CSP;
   if (nodeEnv === 'production')

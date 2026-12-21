@@ -27,6 +27,8 @@ RUN pnpm exec turbo run build --filter=@setubandh/${APP}...
 
 FROM caddy:2-alpine AS runtime
 ARG APP
+# Alpine fixes that are newer than the caddy image (busybox, OpenSSL), found by the image scan (M1-33).
+RUN apk upgrade --no-cache
 COPY infra/docker/static-app.Caddyfile /etc/caddy/Caddyfile
 COPY infra/docker/csp/${APP}.caddy /etc/caddy/csp.caddy
 # The storage host that signs media and upload URLs (R2), allowed by the CSP. Set per environment.

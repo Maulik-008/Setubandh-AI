@@ -22,6 +22,7 @@ describe('API security headers', () => {
       'x-frame-options': 'DENY',
       'content-security-policy': API_CSP,
       'cross-origin-resource-policy': 'same-site',
+      'cache-control': 'no-store',
     });
   });
 

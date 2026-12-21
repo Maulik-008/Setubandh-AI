@@ -1,7 +1,7 @@
 # CI/CD (ticket M1-06, requirements §15.4, adapted to GitHub Actions per the week 1 decision).
-# Stages: install → lint/format → typecheck → unit → UI audit → build → integration (Testcontainers)
-# → browser + E2E (Playwright) → Docker images (GHCR, tagged with the commit SHA) → staging deploy
-# (switched off until a staging server exists, open question Q-08).
+# Stages: install → lint/format → typecheck → unit → UI audit → build → security scans (M1-33)
+# → integration (Testcontainers) → browser + E2E (Playwright) → Docker images (Trivy scan; GHCR,
+# tagged with the commit SHA) → staging deploy (switched off until a staging server exists, open question Q-08).
 # AI evals (stage 7) arrive with MVP 2.
 name: CI
 
@@ -49,6 +49,26 @@ jobs:
       - run: pnpm test
       - run: pnpm ui:audit
       - run: pnpm build
+
+  security:
+    # M1-33 (requirements §14.3): dependency advisories and the project's Semgrep rules.
+    name: Security scans (pnpm audit, Semgrep)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Dependency advisories (high and critical fail)
+        run: pnpm audit --audit-level high
+      - name: Semgrep (.semgrep/rules.yml)
+        # The image, not the Semgrep action, so the version is pinned here.
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.189.0
+          semgrep scan --config .semgrep/rules.yml --error --metrics off
 
   integration:
     name: Integration tests (Postgres 18, Valkey 8.1, dev stack)
@@ -134,7 +154,7 @@ jobs:
 
   images:
     name: Docker image (${{ matrix.app }})
-    needs: [checks, integration, browser]
+    needs: [checks, security, integration, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -178,8 +198,17 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+          # Also load it into the runner's Docker for the scan below.
+          load: true
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+      - name: Scan the image (Trivy; fixable HIGH and CRITICAL fail)
+        # M1-33. The image, not the Trivy action, so the version is pinned here.
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro"
+          aquasec/trivy:0.77.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --no-progress --ignorefile /src/.trivyignore.yaml
+          ${{ steps.image.outputs.name }}:${{ github.sha }}
 
   deploy-staging:
     name: Deploy to staging

@@ -50,6 +50,9 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 FROM ${NODE_IMAGE} AS runtime
 ARG APP
 ENV NODE_ENV=production APP=${APP}
+# The app runs with node alone. npm (and the tar it bundles) is attack surface the image scan
+# flags and nothing here uses (M1-33).
+RUN npm uninstall --global npm
 COPY --from=prod-deps --chown=node:node /repo /app
 COPY --from=build --chown=node:node /out /app
 WORKDIR /app/apps/${APP}

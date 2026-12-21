@@ -16,3 +16,9 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+
+# Security fixes in transitive dev tooling (M1-33: `pnpm audit --audit-level high` in CI).
+overrides:
+  # Windows command and argument injection (one critical and two high advisories, incl.
+  # GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f), pulled in by eslint and @swc/cli. Same major.
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
