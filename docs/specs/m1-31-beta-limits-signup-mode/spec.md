@@ -1,6 +1,6 @@
 # M1-31 Beta limits and signup mode
 
-Status: in progress
+Status: done (pilot invite codes are handed out in M1-35)
 
 References:
 - plan §4.1 (signup mode), §4.2 "Beta limits", §4.6 (Tenant detail: beta limit overrides; Signup screen), §6.2 (platform tables `plans`, `entitlement_overrides`, `system_settings`, `invite_codes`), §6.3 (`POST /admin/tenants/:id/limits`, `GET/PUT /admin/signup`, CRUD `/admin/invite-codes`), §6.5 (entitlements read from `plans` + `entitlement_overrides`), §9 ticket M1-31
@@ -187,6 +187,20 @@ Not in this ticket:
 | Beta plan limits from plan §4.2 (plan M1-31) | API int: a new workspace gets 5 members, 1 WhatsApp number, 2 Pages, 2 Instagram accounts and 12 months. The 6th member (counting invitations) is refused. Accepting into a full workspace is refused and the invite is left unused. `GET /workspace/limits` returns usage. Isolation: one tenant's override does not change another's limits. |
 | Every admin action is audited with reason (P9-03) | API int: limits, signup mode, invite code create and revoke each write one entry with before, after and reason; the plain code is never in the audit entry. A missing reason answers 422. Support and finance admins get 403 on every new write. |
 | Screens | Browser (admin): limits table and edit dialog; signup mode switch; create code shows it once; revoke. Browser (web): members count and Invite disabled at the limit; channels page uses API limits. e2e: axe on the Signup screen and the tenant limits section in both modes. |
+
+## Decisions made while building
+- The admin limits dialog sends only the keys that change: a filled field sets an override, a cleared field that had one sends `null` (back to the plan). The optional end date applies to every key in that request and is the end of the picked day in the admin's time zone.
+- Signup mode is changed in a dialog with the radio and the reason, so the reason is always asked; picking the current mode is refused on submit.
+- The created code is shown in its own dialog with *Copy code* (Astryx `useClipboard`); the list shows only the last four characters.
+- A Members page at its limit keeps the Invite button focusable with `aria-disabled` and a tooltip, and shows the reason as text too.
+- The sandbox opens signup through `openSandboxSignup` (platform-admin module) only while `system_settings.updated_by` is null, i.e. no admin has chosen a mode yet.
+- Accepting an invitation in a full workspace leaves the invitation unused, so the owner can free a seat and the same link still works.
+
+## Evidence
+- API integration: `apps/api/test/limits.int.test.ts` (13 tests including the sandbox opener) and the channels suite's admin raise test; full API integration suite green.
+- Browser: web settings, channels and auth tests (158 in the web suite); admin `limits and signup (M1-31)` (5 tests, 17 in the admin suite).
+- e2e: admin screens axe clean in both modes at 375 and 1280 px including Signup, plus the Edit limits and Create code dialogs.
+- Sandbox, end to end: an admin raised WhatsApp to 2 (row in `entitlement_overrides`, audit `tenant.change_limits`); Members showed "2 of 5 members, counting pending invitations"; switching to invite code and creating a code returned an XXXX-XXXX-XXXX code that is in neither `invite_codes` nor the audit log; signup with a wrong code showed the refusal under the field; signup through `?code=` in lower case succeeded and the code turned *Used up*; clearing the override and reopening signup were both audited with reasons.
 
 ## Not verifiable here
 - Pilot invite codes handed to real people (M1-35).

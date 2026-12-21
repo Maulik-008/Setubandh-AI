@@ -659,8 +659,8 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 #### M1-31 Beta limits and signup mode
 **Build:** `beta` plan row with limits from Section 4.2; entitlement service with 60-second cache; overrides per tenant; signup mode and invite codes.
 **Acceptance:**
-- [ ] Changing a limit in Admin lite applies within 60 seconds.
-- [ ] With `invite_code` mode, signup without a valid code is refused with a clear message.
+- [x] Changing a limit in Admin lite applies within 60 seconds.
+- [x] With `invite_code` mode, signup without a valid code is refused with a clear message.
 
 #### M1-32 Legal pages, data deletion and export
 **Build:** Terms, Privacy, Acceptable Use pages; consent stored at signup; Meta data deletion callback with status URL; admin scripts for workspace export (ZIP of CSV + JSON) and deletion; nightly retention job (12 months).
