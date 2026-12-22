@@ -1,0 +1,6 @@
+# Content-Security-Policy for Admin lite (M1-33; requirements §14.3). Imported by
+# static-app.Caddyfile. Nothing from Meta. The e2e preview server sends this same line.
+# SENTRY_ORIGIN is the Sentry ingest host (empty: Sentry off), read when the container starts.
+# The one style hash is the <style id="astryx-layer-slide-rules"> element Astryx adds at run time;
+# an Astryx upgrade can change it, and the e2e CSP check then names the blocked element.
+header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-7RCzpugkJ4JcWivB/25TI7s8Lxo575bXK3fGWOd+B9E='; img-src 'self' data:; connect-src 'self' {$SENTRY_ORIGIN}; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"

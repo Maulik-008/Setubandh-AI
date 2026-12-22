@@ -1,0 +1,268 @@
+# CI/CD (ticket M1-06, requirements §15.4, adapted to GitHub Actions per the week 1 decision).
+# Stages: install → lint/format → typecheck → unit → UI audit → build → security scans (M1-33)
+# → integration (Testcontainers) → browser + E2E (Playwright) → Docker images (Trivy scan; GHCR,
+# tagged with the commit SHA) → staging deploy (switched off until a staging server exists, open question Q-08).
+# AI evals (stage 7) arrive with MVP 2.
+name: CI
+
+on:
+  # Every branch push is checked; pull requests show the same run's results.
+  push:
+  workflow_dispatch:
+    inputs:
+      refresh-screenshots:
+        description: Write missing screenshot baselines on CI's browsers and commit them to this branch
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to the same branch cancels the older run; main always finishes.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  TURBO_TELEMETRY_DISABLED: 1
+  FORCE_COLOR: 1
+
+jobs:
+  checks:
+    name: Lint, types, unit tests, UI audit, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4 # version from "packageManager" in package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: No merge-conflict markers committed
+        run: "! git grep -nE '^(<<<<<<<|>>>>>>>)( |$)' -- . ':!pnpm-lock.yaml'"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm ui:audit
+      - run: pnpm build
+
+  security:
+    # M1-33 (requirements §14.3): dependency advisories and the project's Semgrep rules.
+    name: Security scans (pnpm audit, Semgrep)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      # No pnpm cache: this job installs nothing, and the cache step fails on a missing store.
+      # setup-node v5 turns caching on by itself when package.json names a package manager.
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Dependency advisories (high and critical fail)
+        run: pnpm audit --audit-level high
+      - name: Semgrep (.semgrep/rules.yml)
+        # The image, not the Semgrep action, so the version is pinned here.
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.189.0
+          semgrep scan --config .semgrep/rules.yml --error --metrics off
+
+  ops-config:
+    # M1-34: the production monitoring and backup files parse, and the alert rules pass their tests.
+    name: Production config (promtool, amtool, shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Alert rule tests and Prometheus config
+        working-directory: infra/prod/monitoring/prometheus
+        run: |
+          docker run --rm -v "$PWD:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool \
+            prom/prometheus:v3.5.0 test rules alerts.test.yml
+          docker run --rm -v "$PWD:/etc/prometheus:ro" --entrypoint promtool \
+            prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+      - name: Alertmanager config, as start.sh renders it
+        working-directory: infra/prod/monitoring/alertmanager
+        run: >-
+          docker run --rm -v "$PWD:/etc/alertmanager:ro"
+          -e ALERT_SMTP_HOST=smtp.example.com:587 -e ALERT_SMTP_FROM=alerts@example.com
+          -e ALERT_SMTP_USER=user -e ALERT_SMTP_PASS=pass -e ALERT_EMAIL_TO=oncall@example.com
+          --entrypoint /bin/sh prom/alertmanager:v0.28.1 -c
+          'sed "s|^exec /bin/alertmanager.*|amtool check-config /tmp/alertmanager.yml|"
+          /etc/alertmanager/start.sh > /tmp/check.sh && sh /tmp/check.sh'
+      - name: Shell scripts
+        run: >-
+          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 -x -P SCRIPTDIR
+          infra/prod/deploy.sh infra/prod/backup/*.sh infra/prod/backup/test/*.sh
+          infra/prod/monitoring/alertmanager/start.sh
+
+  integration:
+    name: Integration tests (Postgres 18, Valkey 8.1, dev stack)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Includes the tenant isolation suite (packages/db/test/tenant-isolation.int.test.ts).
+      - run: pnpm test:integration
+
+  browser:
+    name: Browser component tests and E2E (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright browsers
+        run: pnpm --filter @setubandh/web exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm test:browser
+      - name: End-to-end tests
+        run: pnpm test:e2e
+        env:
+          # Baselines that do not exist yet (first Firefox/WebKit run) are written, not failed.
+          E2E_UPDATE_SNAPSHOTS: missing
+      - name: Upload new screenshot baselines (review, then commit them)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshot-baselines
+          path: apps/web/e2e/__screenshots__/
+          if-no-files-found: ignore
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 14
+
+  refresh-screenshots:
+    # Screenshot baselines are owned by CI's browser builds. Delete a baseline (or add a new
+    # browser/screen), run this workflow manually with "refresh-screenshots", review the commit.
+    name: Refresh screenshot baselines
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh-screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @setubandh/web exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm test:e2e
+        env:
+          E2E_UPDATE_SNAPSHOTS: missing
+      - name: Commit new baselines
+        run: |
+          git add apps/web/e2e/__screenshots__
+          if git diff --cached --quiet; then echo "No new baselines."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "test(e2e): screenshot baselines from CI browsers"
+          git push
+
+  images:
+    name: Docker image (${{ matrix.app }})
+    needs: [checks, security, integration, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: api
+            dockerfile: infra/docker/node-app.Dockerfile
+          - app: worker
+            dockerfile: infra/docker/node-app.Dockerfile
+          - app: web
+            dockerfile: infra/docker/static-app.Dockerfile
+          - app: admin
+            dockerfile: infra/docker/static-app.Dockerfile
+          # Postgres with the backup scripts and rclone (M1-34, ADR 0013).
+          - app: postgres
+            dockerfile: infra/prod/backup/Dockerfile
+            context: infra/prod/backup
+    steps:
+      - uses: actions/checkout@v5
+      - name: Image name (GHCR needs a lowercase owner)
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/setubandh-${{ matrix.app }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context || '.' }}
+          file: ${{ matrix.dockerfile }}
+          build-args: APP=${{ matrix.app }}
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ github.sha }}
+            ${{ steps.image.outputs.name }}:main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Also load it into the runner's Docker for the scan below.
+          load: true
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+      - name: Scan the image (Trivy; fixable HIGH and CRITICAL fail)
+        # M1-33. The image, not the Trivy action, so the version is pinned here.
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro"
+          aquasec/trivy:0.77.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --no-progress --ignorefile /src/.trivyignore.yaml
+          ${{ steps.image.outputs.name }}:${{ github.sha }}
+
+  deploy-staging:
+    name: Deploy to staging
+    needs: images
+    # Off until a staging server exists (Q-08). Turn on with the repository variable
+    # STAGING_ENABLED=true and the secrets STAGING_HOST, STAGING_USER, STAGING_SSH_KEY.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - name: Pull images, migrate, rolling restart
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+          TAG: ${{ github.sha }}
+        run: |
+          install -m 600 /dev/null key && printf '%s\n' "$SSH_KEY" > key
+          ssh -i key -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
+            "cd /srv/setubandh && TAG=$TAG ./deploy.sh"
+          rm -f key

@@ -1,0 +1,16 @@
+# Credential-free sandbox (`pnpm sandbox`): the dev services under their own project name, data
+# volumes and ports, so the sandbox runs next to `pnpm dev` without touching its data.
+# Used as an override of docker-compose.dev.yml; see docs/guides/sandbox.md.
+name: setubandh-sandbox
+
+services:
+  postgres:
+    ports: !override ['127.0.0.1:55432:5432']
+  valkey:
+    ports: !override ['127.0.0.1:56379:6379']
+  s3:
+    ports: !override ['127.0.0.1:58333:8333']
+  mailpit:
+    ports: !override
+      - '127.0.0.1:51025:1025' # SMTP
+      - '127.0.0.1:58025:8025' # web inbox: http://localhost:58025

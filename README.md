@@ -2,7 +2,7 @@
 
 **An AI sales and support inbox for WhatsApp, Instagram and Messenger.** One shared inbox for a business's team, with an AI assistant that answers customers 24/7 from the business's own products, prices and FAQs, and hands over to a human whenever needed.
 
-> **Status: pre-code (planning complete).** Requirements, milestone plans and a UI prototype are done. Implementation starts at ticket M1-01. The docs use the working name **Orbit** for this product (see requirements Q-01).
+> **Status: foundations in progress.** The monorepo and test harness are in place (M1-01, M1-01a); product features start at M1-09. The docs use the working name **Orbit** for this product (see requirements Q-01).
 
 ## What it is
 
@@ -30,16 +30,16 @@ Dates are indicative. Public beta also depends on Meta App Review approval.
 
 ## Planned tech stack
 
-Details and rationale: [requirements §4](docs/requirements.md).
+Details and rationale: [requirements §4](docs/requirements.md) and [ADR 0011](docs/adr/0011-backend-stack-refresh.md).
 
 | Layer | Choice |
 |---|---|
-| Language / runtime | TypeScript, Node.js 22 |
-| Backend | NestJS 11 (Fastify), modular monolith + BullMQ worker |
-| Data | PostgreSQL 17 (pgvector, RLS for tenant isolation), Redis 7, MinIO (S3) |
+| Language / runtime | TypeScript, Node.js 26 LTS |
+| Backend | NestJS 12 (Fastify), modular monolith + BullMQ worker |
+| Data | PostgreSQL 18 (pgvector, RLS for tenant isolation), Valkey 8.1, Cloudflare R2 (S3 API) |
 | Realtime | Socket.IO |
 | AI | Claude API (Haiku default, Sonnet escalation) |
-| Frontend | React 19, Vite 7, Astryx components themed with Paper & Pastel, Tailwind v4 |
+| Frontend | React 19, Vite 8, Astryx components themed with Paper & Pastel, Tailwind v4 |
 | Monorepo / tooling | pnpm workspaces, Turborepo, Vitest, Playwright |
 | Infra | Docker Compose on a self-hosted VPS, Caddy, GitLab CI / GitHub Actions |
 
@@ -77,12 +77,45 @@ The planned code layout (`apps/api`, `apps/worker`, `apps/web`, `apps/admin`, `p
 
 ## Getting started
 
-There is nothing to install or run yet. To explore:
+Requirements: Node 26 (see `.nvmrc`), pnpm 12 (`corepack enable`), Docker.
 
-1. Open `docs/prototype/setubandh_prototype.html` in a browser.
-2. Read the MVP 1 plan, then the requirements sections it references.
+```bash
+pnpm install
+pnpm env:init   # creates .env with local defaults and random secrets (never commit it)
+pnpm dev        # checks .env, starts the Docker services, then api, worker, web and admin
+```
 
-Once ticket M1-01 and M1-02 are done, this section will document local setup (Node 22, pnpm, Docker) and `pnpm dev`. Copy `.env.example` to `.env` for local configuration; never commit `.env`.
+| What | Where |
+|---|---|
+| Web app | http://localhost:5173 |
+| Admin app | http://localhost:5174 |
+| API | http://localhost:3000 |
+| Email inbox (Mailpit) | http://localhost:8025 |
+| Postgres 18 + pgvector | `127.0.0.1:5432`, database `setubandh` |
+| Valkey 8.1 | `127.0.0.1:6379` |
+| S3 (SeaweedFS, stands in for R2) | http://127.0.0.1:8333 |
+
+Services only: `pnpm dev:services`, stop with `pnpm dev:services:down`, wipe local data with `pnpm dev:services:reset`. Check `.env` without starting anything: `pnpm env:check`. An app that finds a missing or invalid variable stops and names it.
+
+Tests:
+
+```bash
+pnpm --filter @setubandh/web exec playwright install --with-deps   # browsers, once
+pnpm lint && pnpm typecheck && pnpm test
+pnpm test:integration   # real Postgres 18 + Valkey and the dev stack, in Docker
+pnpm test:browser       # React component tests in real Chromium
+pnpm test:e2e           # Playwright: 3 browsers x desktop/phone x light/dark, axe + screenshots
+```
+
+Testing guide: [docs/testing.md](docs/testing.md).
+
+Production images (built by CI for every push, pushed to GHCR from `main`):
+
+```bash
+pnpm build                                                                   # compile packages and apps with SWC
+docker build -f infra/docker/node-app.Dockerfile --build-arg APP=api -t setubandh-api .
+docker build -f infra/docker/static-app.Dockerfile --build-arg APP=web -t setubandh-web .
+```
 
 ## Working with Claude Code
 
@@ -92,6 +125,7 @@ This project is built ticket by ticket with Claude Code. Setup is committed in t
 - `.claude/settings.json` allows safe read-only commands and blocks reading `.env`, force-push, pushing to `main` and destructive deletes.
 - Slash commands: `/ticket <ID>` loads a ticket and proposes a plan before any code; `/rls-check` audits the diff for tenant-isolation gaps; `/ui-review` runs the Paper & Pastel review; `/evals` runs AI evals (MVP 2+).
 - The `paper-pastel-studio` skill in `.claude/skills/` is used for all UI work.
+- Engineering skills from [mattpocock/skills](https://github.com/mattpocock/skills) live in `.claude/skills/` too (for example `/grill-with-docs`, `/tdd`, `/to-tickets`). Domain terms are in [`GLOSSARY.md`](GLOSSARY.md).
 
 Workflow: **one ticket = one branch = one session.** Start with `/ticket M1-01`, review the plan, then implement with tests. Details: [requirements §17](docs/requirements.md).
 

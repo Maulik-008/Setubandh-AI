@@ -1,0 +1,97 @@
+# Project Semgrep rules (M1-33; requirements §14.3). CI runs them with:
+#   semgrep scan --config .semgrep/rules.yml --error --metrics off
+# Each rule names the CLAUDE.md rule or requirement it guards. A finding that is safe gets a
+# `// nosemgrep: <rule-id>` comment with the reason on the line above.
+rules:
+  - id: sql-raw-outside-db
+    message: >-
+      sql.raw() puts text into SQL unescaped. Outside packages/db use sql`` with parameters, or add
+      the query to packages/db (CLAUDE.md rule 1).
+    severity: ERROR
+    languages: [typescript]
+    paths:
+      exclude: [packages/db/, '*.test.ts']
+    patterns:
+      - pattern: sql.raw($X)
+      - pattern-not: sql.raw("...")
+
+  - id: pg-query-template-string
+    message: >-
+      A query built from a template string with values is open to SQL injection. Pass the values
+      as parameters ($1, $2) instead.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: $C.query(`...${$X}...`, ...)
+      - pattern: $C.unsafe(`...${$X}...`, ...)
+    paths:
+      exclude: ['*.test.ts', packages/testing/]
+
+  - id: no-eval
+    message: eval and new Function run strings as code, and the apps' CSP forbids them.
+    severity: ERROR
+    languages: [typescript, javascript]
+    paths:
+      exclude: ['*.test.ts']
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: Function(...)
+
+  - id: child-process-template-string
+    message: >-
+      A shell command built from a template string is open to command injection. Use execFile or
+      spawn with an argument array.
+    severity: ERROR
+    languages: [typescript, javascript]
+    patterns:
+      - pattern-either:
+          - pattern: exec(`...${$X}...`, ...)
+          - pattern: execSync(`...${$X}...`, ...)
+          - pattern: $CP.exec(`...${$X}...`, ...)
+          - pattern: $CP.execSync(`...${$X}...`, ...)
+
+  - id: dangerously-set-inner-html
+    message: >-
+      dangerouslySetInnerHTML renders HTML unescaped (XSS). Render text or components instead.
+    severity: ERROR
+    languages: [typescript]
+    pattern: <$EL dangerouslySetInnerHTML={...} />
+
+  - id: tls-verification-disabled
+    message: TLS certificate checks must stay on.
+    severity: ERROR
+    languages: [typescript, javascript]
+    pattern-either:
+      - pattern: '{ ..., rejectUnauthorized: false, ... }'
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+
+  - id: log-request-body-or-token
+    message: >-
+      Logs never carry request bodies, message text or tokens (CLAUDE.md rule 7). Log ids and
+      outcomes only.
+    severity: ERROR
+    languages: [typescript]
+    patterns:
+      - pattern-either:
+          - pattern: $LOG.$LEVEL(..., $REQ.body, ...)
+          - pattern: '$LOG.$LEVEL(..., { ..., body: $REQ.body, ... }, ...)'
+          - pattern: $LOG.$LEVEL(..., $X.accessToken, ...)
+          - pattern: $LOG.$LEVEL(..., $X.refreshToken, ...)
+          - pattern: $LOG.$LEVEL(..., $X.password, ...)
+          - pattern: '$LOG.$LEVEL(..., { ..., token: $T, ... }, ...)'
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(log|info|warn|error|debug|trace|fatal)$
+
+  - id: hard-coded-secret
+    message: >-
+      This looks like a real secret. Secrets come from the environment, never from the code
+      (CLAUDE.md: no secrets committed).
+    severity: ERROR
+    languages: [generic]
+    paths:
+      exclude: [pnpm-lock.yaml, .semgrep/]
+    pattern-regex: >-
+      (-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bsk_live_[0-9a-zA-Z]{20,}|\brzp_live_[0-9a-zA-Z]{10,}|\bEAA[A-Za-z0-9]{60,}|\bsk-ant-[A-Za-z0-9_-]{20,})

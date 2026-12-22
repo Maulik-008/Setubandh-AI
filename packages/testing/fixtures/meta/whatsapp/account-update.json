@@ -1,0 +1,27 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "field": "account_update",
+          "value": {
+            "phone_number": "15550783881",
+            "event": "ACCOUNT_RESTRICTION",
+            "restriction_info": [
+              {
+                "restriction_type": "RESTRICTED_ADD_PHONE_NUMBER_ACTION",
+                "expiration": "1766400000"
+              }
+            ],
+            "ban_info": {
+              "waba_ban_state": "SCHEDULE_FOR_DISABLE",
+              "waba_ban_date": "1766400000"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550783881",
+              "phone_number_id": "106540352242922"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Riya Sharma"
+                },
+                "wa_id": "16315551181"
+              }
+            ],
+            "messages": [
+              {
+                "from": "16315551181",
+                "id": "wamid.sticker-example",
+                "timestamp": "1765800000",
+                "type": "sticker",
+                "sticker": {
+                  "id": "1003383421387261",
+                  "mime_type": "image/webp",
+                  "sha256": "IN0b8ACD0xL6QVcdr+Ek4ehytD8YEm4k9DdBsU3HT1w=",
+                  "animated": true
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

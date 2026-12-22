@@ -1,0 +1,32 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "106540352242901",
+      "time": 1765800000500,
+      "messaging": [
+        {
+          "sender": {
+            "id": "6781234567890123"
+          },
+          "recipient": {
+            "id": "106540352242901"
+          },
+          "timestamp": 1765800000000,
+          "message": {
+            "mid": "m_sticker-example",
+            "attachments": [
+              {
+                "type": "image",
+                "payload": {
+                  "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=sticker&signature=abc",
+                  "sticker_id": 369239263222822
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

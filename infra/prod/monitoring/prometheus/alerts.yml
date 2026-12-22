@@ -1,0 +1,109 @@
+# Alert rules (M1-34; plan 01 §M1-34, requirements §14.6). Unit tests: alerts.test.yml
+# (`promtool test rules alerts.test.yml`, run in CI). What to do for each: docs/runbooks.
+groups:
+  - name: setubandh
+    rules:
+      - alert: QueueBacklog
+        expr: max by (queue) (queue_oldest_waiting_seconds) > 60
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: 'Jobs in the {{ $labels.queue }} queue have waited over 60 s'
+          runbook: docs/runbooks/incident-response.md#queue-backlog
+
+      - alert: WebhookErrors
+        expr: >
+          sum(rate(http_request_duration_seconds_count{job="api",route=~"/webhooks/.*",status_class="5xx"}[5m]))
+          > 0
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: 'The webhook endpoints are answering 5xx; Meta will retry, then drop deliveries'
+          runbook: docs/runbooks/meta-webhooks.md
+
+      # Uptime Kuma and scanners cause some 4xx; most deliveries refused means a wrong app secret.
+      - alert: WebhooksRefused
+        expr: >
+          sum(increase(http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="4xx"}[10m]))
+          > 5
+          and
+          sum(increase(http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="4xx"}[10m]))
+          > 0.5 * sum(increase(http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST"}[10m]))
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Most of Meta's deliveries are refused (4xx): check META_APP_SECRET"
+          runbook: docs/runbooks/incident-response.md#webhooks-refused
+
+      - alert: JobsFailing
+        expr: sum by (queue) (increase(job_failures_total{job="worker"}[15m])) > 20
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: 'Jobs in the {{ $labels.queue }} queue keep failing'
+          runbook: docs/runbooks/incident-response.md#jobs-failing
+
+      - alert: DiskAlmostFull
+        expr: >
+          1 - node_filesystem_avail_bytes{job="node",fstype!~"tmpfs|overlay|squashfs"}
+          / node_filesystem_size_bytes{job="node",fstype!~"tmpfs|overlay|squashfs"} > 0.8
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: 'Disk {{ $labels.mountpoint }} is over 80% full'
+          runbook: docs/runbooks/incident-response.md#disk-almost-full
+
+      - alert: BackupFailed
+        expr: setubandh_backup_last_status == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: 'The last {{ $labels.kind }} backup failed'
+          runbook: docs/runbooks/restore.md
+
+      - alert: BackupBaseTooOld
+        expr: time() - setubandh_backup_last_success_timestamp_seconds{kind="base"} > 26 * 3600
+        labels: { severity: page }
+        annotations:
+          summary: 'No good base backup for 26 hours'
+          runbook: docs/runbooks/restore.md
+
+      - alert: BackupWalTooOld
+        expr: time() - setubandh_backup_last_success_timestamp_seconds{kind="wal"} > 600
+        labels: { severity: page }
+        annotations:
+          summary: 'No good WAL push for 10 minutes'
+          runbook: docs/runbooks/restore.md
+
+      - alert: BackupMetricsMissing
+        expr: absent(setubandh_backup_last_success_timestamp_seconds{kind="wal"})
+        for: 30m
+        labels: { severity: page }
+        annotations:
+          summary: 'The backup service has written no metrics (not running?)'
+          runbook: docs/runbooks/restore.md
+
+      # The exporters stay up when the thing they watch is down, so TargetDown alone misses these.
+      - alert: PostgresDown
+        expr: pg_up{job="postgres"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: 'Postgres does not answer'
+          runbook: docs/runbooks/incident-response.md#service-down
+
+      - alert: ValkeyDown
+        expr: redis_up{job="valkey"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: 'Valkey does not answer'
+          runbook: docs/runbooks/incident-response.md#service-down
+
+      - alert: TargetDown
+        expr: up{job=~"api|worker|node|postgres|valkey"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: '{{ $labels.job }} is down or cannot be scraped'
+          runbook: docs/runbooks/incident-response.md#service-down

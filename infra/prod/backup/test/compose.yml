@@ -1,0 +1,83 @@
+# Local restore drill harness (M1-34): the production backup setup against a local S3 store.
+#   infra/prod/backup/test/drill.sh
+# Not used in production; docker-compose.yml there wires the same services to R2.
+name: setubandh-backup-drill
+
+x-remotes:
+  &remotes # Plain S3 to the local store, encrypted with rclone crypt exactly as in production.
+  RCLONE_CONFIG_OFFSITE_TYPE: s3
+  RCLONE_CONFIG_OFFSITE_PROVIDER: SeaweedFS
+  RCLONE_CONFIG_OFFSITE_ENDPOINT: http://s3:8333
+  RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: drill-access
+  RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: drill-secret
+  RCLONE_CONFIG_BACKUP_TYPE: crypt
+  RCLONE_CONFIG_BACKUP_REMOTE: offsite:drill-backups/postgres
+  # `rclone obscure` output of throwaway drill passwords (never used anywhere else).
+  RCLONE_CONFIG_BACKUP_PASSWORD: ${DRILL_CRYPT_PASSWORD:?}
+  RCLONE_CONFIG_BACKUP_PASSWORD2: ${DRILL_CRYPT_SALT:?}
+
+services:
+  postgres:
+    build:
+      context: ..
+      # This environment cannot reach the Debian mirror; production images are built with it.
+      args: { APT_UPGRADE: '0' }
+    image: setubandh-postgres:drill
+    user: postgres
+    environment:
+      <<: *remotes
+      POSTGRES_DB: setubandh
+      POSTGRES_USER: orbit_admin
+      POSTGRES_PASSWORD: drill-only
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /wal-spool/%f && cp %p /wal-spool/%f.tmp && mv /wal-spool/%f.tmp /wal-spool/%f
+      - -c
+      - archive_timeout=60
+      # As in production: a restore must work with a raised limit.
+      - -c
+      - max_connections=200
+    volumes:
+      - ${DRILL_PG_VOLUME:-pg-data}:/var/lib/postgresql
+      - pg-socket:/var/run/postgresql
+      - wal-spool:/wal-spool
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U orbit_admin -d setubandh']
+      interval: 2s
+      retries: 30
+
+  s3:
+    image: chrislusf/seaweedfs:4.54
+    command: ['server', '-s3', '-dir=/data', '-ip.bind=0.0.0.0', '-s3.port=8333']
+    environment:
+      AWS_ACCESS_KEY_ID: drill-access
+      AWS_SECRET_ACCESS_KEY: drill-secret
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1']
+      interval: 2s
+      retries: 60
+
+  backup:
+    image: setubandh-postgres:drill
+    user: postgres
+    command: ['backup-loop.sh']
+    depends_on:
+      postgres: { condition: service_healthy }
+      s3: { condition: service_healthy }
+    environment:
+      <<: *remotes
+      BACKUP_HOUR: '99' # never: the drill takes base backups by hand
+    volumes:
+      - pg-socket:/var/run/postgresql
+      - wal-spool:/wal-spool
+      - textfile:/textfile
+
+volumes:
+  pg-data:
+  pg-data-restored:
+  pg-socket:
+  wal-spool:
+  textfile:

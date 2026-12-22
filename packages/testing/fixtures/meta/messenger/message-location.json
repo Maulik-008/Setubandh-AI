@@ -1,0 +1,34 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "106540352242901",
+      "time": 1765800000500,
+      "messaging": [
+        {
+          "sender": {
+            "id": "6781234567890123"
+          },
+          "recipient": {
+            "id": "106540352242901"
+          },
+          "timestamp": 1765800000000,
+          "message": {
+            "mid": "m_location-example",
+            "attachments": [
+              {
+                "type": "location",
+                "payload": {
+                  "coordinates": {
+                    "lat": 19.07,
+                    "long": 72.87
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

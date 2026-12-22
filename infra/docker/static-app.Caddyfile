@@ -1,0 +1,40 @@
+# Serves a single-page app on :8080. TLS, HSTS and the public hostnames live in the edge Caddy
+# (requirements §15.2); this container only serves files.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	# Hashed build assets never change: cache them for a year.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	# Everything else resolves to index.html: always revalidate so new deploys are picked up.
+	@html not path /assets/*
+	header @html Cache-Control "no-cache"
+
+	# Security headers (M1-33; requirements §14.3). HSTS is ignored by browsers over plain HTTP, so
+	# it is safe here behind the edge, which terminates TLS.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Cross-Origin-Opener-Policy same-origin-allow-popups
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		-Server
+	}
+	# The app's own Content-Security-Policy (csp/web.caddy or csp/admin.caddy).
+	import /etc/caddy/csp.caddy
+
+	# index.html is a template (M1-34): Caddy fills the Sentry <meta> tags from SENTRY_DSN and
+	# SENTRY_RELEASE. "/" is served as the directory index without a rewrite, so it is listed too.
+	@index path / /index.html
+	templates @index
+
+	try_files {path} /index.html
+	file_server
+}

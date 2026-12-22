@@ -37,3 +37,10 @@ CLAUDE.local.md
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# Claude Code agent worktrees (local only)
+.claude/worktrees/
+/.sandbox/
+
+# Load-test output (M1-34): access tokens for a test database
+load/out/

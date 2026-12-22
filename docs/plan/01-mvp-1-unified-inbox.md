@@ -286,7 +286,7 @@ Comment permissions (`pages_read_engagement`, `pages_manage_engagement`, `instag
 
 ## 6. Technical scope
 
-Stack exactly as `requirements.md` §4.3: Node.js 22 + NestJS 11 (Fastify), PostgreSQL 17 (+ pgvector installed now, used in MVP 2), Redis 7 + BullMQ, Socket.IO, MinIO, React 19 + Vite 7 + Astryx themed with Paper & Pastel, Tailwind v4 bridge, pnpm + Turborepo.
+Stack exactly as `requirements.md` §4.3 and ADR 0011: Node.js 26 LTS + NestJS 12 (Fastify), PostgreSQL 18 (+ pgvector installed now, used in MVP 2), Valkey 8.1 + BullMQ v6, Socket.IO, Cloudflare R2 (S3 API), React 19 + Vite 8 + Astryx themed with Paper & Pastel, Tailwind v4 bridge, pnpm + Turborepo.
 
 ### 6.1 Apps and modules built in MVP 1
 
@@ -369,6 +369,7 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 | ID | Ticket | Week | Requirements refs |
 |---|---|---|---|
 | M1-01 | Monorepo and tooling | 1 | P0-01 |
+| M1-01a | Test harness (backend + real-browser frontend) | 1 | §16 |
 | M1-02 | Local stack and typed config | 1 | P0-02 |
 | M1-03 | API and worker skeletons | 1 | P0-03 |
 | M1-04 | Database foundation with row-level security | 1 | P0-04 |
@@ -411,49 +412,79 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 
 ### Week 1: Foundations
 
+> **Week 1 decisions (2026-11-23, agreed with the developer):**
+> - Server config lives in a new server-only package `packages/env` (`@setubandh/env`); web and admin may not import it (lint rule).
+> - Every variable in requirements §15.6 is required at boot from M1-02 on. `pnpm env:init` writes a local `.env` with safe placeholder values.
+> - M1-04 proves RLS on a test-only tenant table built with the policy helper; `tenants`, `users`, `memberships` stay platform scope as in §11.2. The first real RLS table comes with M1-12.
+> - If Astryx does not work with Vite 8, `apps/web` and `apps/admin` fall back to Vite 7 (recorded in an ADR).
+> - CI is **GitHub Actions** with images on GitHub Container Registry (the repo is on GitHub). The staging deploy job is written but stays off until a staging server exists (Q-08); "staging updates automatically" moves to a follow-up ticket.
+> - Week 1 tickets are delivered as separate commits on one branch.
+
 #### M1-01 Monorepo and tooling
 **Build:** pnpm workspaces + Turborepo with `apps/api`, `apps/worker`, `apps/web`, `apps/admin`, `packages/shared`, `packages/db`, `packages/channels`, `packages/ui`, `packages/config`. Strict TypeScript, ESLint with `eslint-plugin-boundaries` (module rules from requirements §4.5), Prettier, Vitest.
 **Acceptance:**
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` pass on the empty apps.
-- [ ] Importing another module’s internals (not its service) fails lint.
+- [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` pass on the empty apps.
+- [x] Importing another module’s internals (not its service) fails lint.
+
+**Spec:** [docs/specs/m1-01-monorepo-and-tooling/spec.md](../specs/m1-01-monorepo-and-tooling/spec.md)
+
+#### M1-01a Test harness (backend + real-browser frontend)
+*Added 2026-11-22 so every later ticket can ship tests from day one (requirements §16).*
+**Build:** backend unit tests (Vitest) and integration tests against real Postgres 18 + pgvector and Valkey 8.1 started by Testcontainers; a NestJS (Fastify) test-app helper using `inject`. Frontend: a minimal plain React + Vite shell in `apps/web` (no Astryx; that stays M1-05); component tests in a real browser (Vitest browser mode + Playwright + Testing Library) with MSW for API mocks; Playwright E2E across Chromium, Firefox and WebKit, desktop and phone viewports, light and dark mode, with axe accessibility checks, screenshot comparison, and traces on failure.
+**Acceptance:**
+- [x] `pnpm test` runs unit tests without Docker; `pnpm test:integration` starts Postgres + Valkey containers and proves pgvector is available.
+- [x] A NestJS test app boots on Fastify and answers an injected request.
+- [x] `pnpm test:browser` runs a React component test in real Chromium with an MSW-mocked API call.
+- [x] `pnpm test:e2e` loads the web shell, passes axe with 0 serious or critical issues in light and dark mode, and matches its screenshot baseline.
+- [x] A failing E2E test keeps a trace and screenshot.
+
+**Spec:** [docs/specs/m1-01-monorepo-and-tooling/spec.md](../specs/m1-01-monorepo-and-tooling/spec.md)
 
 #### M1-02 Local stack and typed config
-**Build:** `docker-compose.dev.yml` with Postgres 17 + pgvector, Redis 7, MinIO, Mailpit. Config module validates every env var with Zod at boot.
+**Spec:** [docs/specs/m1-02-local-stack-and-config/spec.md](../specs/m1-02-local-stack-and-config/spec.md)
+**Build:** `docker-compose.dev.yml` with Postgres 18 + pgvector, Valkey 8.1, a local S3-compatible container (SeaweedFS), Mailpit. Config module (`packages/env`) validates every env var with Zod at boot; `pnpm env:init` creates a local `.env`.
 **Acceptance:**
-- [ ] `pnpm dev` starts all services and apps.
-- [ ] Missing env var stops boot with a message naming it.
+- [x] `pnpm dev` starts all services and apps.
+- [x] Missing env var stops boot with a message naming it.
 
 #### M1-03 API and worker skeletons
+**Spec:** [docs/specs/m1-03-api-and-worker-skeletons/spec.md](../specs/m1-03-api-and-worker-skeletons/spec.md)
 **Build:** NestJS on Fastify; Pino logs with `requestId` and `tenantId`; `AppError` + error filter with the response shape from requirements §12.1; `/health/live`, `/health/ready`; OpenAPI in non-production; worker app bootstrapping BullMQ.
 **Acceptance:**
-- [ ] `/health/ready` checks Postgres and Redis.
-- [ ] Every error response has `code`, `message`, `requestId`.
+- [x] `/health/ready` checks Postgres and Redis.
+- [x] Every error response has `code`, `message`, `requestId`.
 
 #### M1-04 Database foundation with row-level security
+**Spec:** [docs/specs/m1-04-database-foundation/spec.md](../specs/m1-04-database-foundation/spec.md)
 **Build:** Drizzle + migrations; roles `orbit_app` (NOBYPASSRLS) and `orbit_admin`; `withTenant(tenantId, userId, fn)` helper using `SET LOCAL`; RLS policy helper; first tables `tenants`, `users`, `memberships`.
 **Acceptance:**
-- [ ] A query on a tenant table outside `withTenant` returns zero rows.
-- [ ] Inserting a row with another tenant’s id inside `withTenant` fails.
+- [x] A query on a tenant table outside `withTenant` returns zero rows.
+- [x] Inserting a row with another tenant’s id inside `withTenant` fails.
 
 #### M1-05 Design system spike (Astryx + Paper & Pastel)
-**Build:** `apps/web` and `apps/admin` on React 19 + Vite 7; install `@astryxdesign/core`, `@stylexjs/stylex`, theme, CLI; `npx @astryxdesign/cli init`; Paper & Pastel theme via `defineTheme`; cascade layers and Tailwind v4 bridge as requirements §13.3.2; Geist; Lucide; light / dark toggle through Astryx `Theme`; demo page with button, input, select, card, table, dialog, badge, toast.
+**Build:** `apps/web` and `apps/admin` on React 19 + Vite 8; install `@astryxdesign/core`, `@stylexjs/stylex`, theme, CLI; `npx @astryxdesign/cli init`; Paper & Pastel theme via `defineTheme`; cascade layers and Tailwind v4 bridge as requirements §13.3.2; Geist; Lucide; light / dark toggle through Astryx `Theme`; demo page with button, input, select, card, table, dialog, badge, toast.
 **Acceptance:**
-- [ ] Both modes match the prototype’s look (white paper / ink, one ink button, pastel chips).
-- [ ] Tailwind utilities override Astryx component defaults (layer order proven).
-- [ ] Paper & Pastel `contrast.py` passes; `audit.py` 0 errors; axe 0 serious issues.
-- [ ] Decision note in `docs/adr/` confirming token names and button variant mapping (answers requirements Q-12).
+- [x] Both modes match the prototype’s look (white paper / ink, one ink button, pastel chips).
+- [x] Tailwind utilities override Astryx component defaults (layer order proven).
+- [x] Paper & Pastel `contrast.py` passes; `audit.py` 0 errors; axe 0 serious issues.
+- [x] Decision note in `docs/adr/` confirming token names and button variant mapping (answers requirements Q-12).
+
+**Spec:** [docs/specs/m1-05-design-system/spec.md](../specs/m1-05-design-system/spec.md) · **Decision:** [ADR 0012](../adr/0012-astryx-paper-pastel-theme.md) (Vite 8 works; no Vite 7 fallback)
 
 #### M1-06 CI pipeline and Docker images
-**Build:** GitLab CI stages: install, lint, typecheck, unit, integration (Testcontainers), UI audit, build, Docker images tagged with commit SHA; deploy to staging on `main`.
+**Spec:** [docs/specs/m1-06-ci-and-images/spec.md](../specs/m1-06-ci-and-images/spec.md)
+**Build:** GitHub Actions stages: install, lint, typecheck, unit, integration (Testcontainers), UI audit, build, E2E, Docker images tagged with commit SHA and pushed to GitHub Container Registry; staging deploy job present but disabled until a staging server exists (Q-08).
 **Acceptance:**
-- [ ] Pipeline green on `main`; images pushed; staging updates automatically.
+- [x] Pipeline green (run #5 on the week 1 branch, all jobs incl. Docker builds); images push to GHCR once merged to `main`.
+- [ ] (Follow-up, needs a server) staging updates automatically.
 
 #### M1-07 Claude Code setup
 **Build:** root `CLAUDE.md` (requirements §17.2, plus “MVP 1 scope only: see docs/plan/01-mvp-1-unified-inbox.md”), `.claude/skills/paper-pastel-studio`, merged Astryx agent docs, `.claude/commands/ticket.md`, `docs/adr/`, `docs/runbooks/`.
 **Acceptance:**
-- [ ] `/ticket M1-09` loads the ticket and asks for a plan.
+- [x] `/ticket M1-09` loads the ticket and asks for a plan.
 
 #### M1-08 Meta platform setup (non-code, weeks 1 to 10)
+**How-to:** [docs/guides/meta-dev-setup.md](../guides/meta-dev-setup.md) (development mode, test assets, what to hand over).
 **Do:** everything in Section 5 in order.
 **Acceptance:**
 - [ ] Business verified; app created; Embedded Signup configuration ID stored in staging config.
@@ -463,182 +494,192 @@ Week 1 starts Monday 23 November 2026. One developer working full time with Clau
 ### Week 2: Accounts and workspaces
 
 #### M1-09 Auth core
+**Spec:** [docs/specs/m1-09-auth-core/spec.md](../specs/m1-09-auth-core/spec.md)
 **Build:** signup, email verification, login, refresh rotation with reuse detection, logout, forgot / reset password, breached-password check, lockout, `GET/PATCH /me`.
 **Acceptance:**
-- [ ] Reused refresh token revokes the family and writes a security audit entry.
-- [ ] 11th failed login in 15 minutes is rejected for that account and IP.
-- [ ] Reset revokes all sessions.
-- [ ] Unverified user gets `EMAIL_NOT_VERIFIED` when trying to connect a channel.
+- [x] Reused refresh token revokes the family and writes a security audit entry.
+- [x] 11th failed login in 15 minutes is rejected for that account and IP.
+- [x] Reset revokes all sessions.
+- [x] Unverified user gets `EMAIL_NOT_VERIFIED` when trying to connect a channel.
 
 #### M1-10 Optional two-step sign-in
+**Spec:** [docs/specs/m1-10-two-step-sign-in/spec.md](../specs/m1-10-two-step-sign-in/spec.md)
 **Build:** TOTP setup with QR, verify, 10 recovery codes, disable with password.
 **Acceptance:**
-- [ ] Login asks for the code when enabled; a recovery code works once.
+- [x] Login asks for the code when enabled; a recovery code works once.
 
 #### M1-11 Workspaces, members, invitations, roles
+**Spec:** [docs/specs/m1-11-workspaces-members-roles/spec.md](../specs/m1-11-workspaces-members-roles/spec.md)
 **Build:** create workspace (cap 3 per user), switcher, invitations (Admin / Agent), accept flow, change role, remove member, transfer ownership, `@RequirePermission` guard, `X-Workspace-Id` tenant guard, setting “Agents can see all conversations”.
 **Acceptance:**
-- [ ] Table-driven test: each role can call exactly the endpoints in Section 3.
-- [ ] Removed member loses access immediately (next request returns `WORKSPACE_NOT_MEMBER`).
-- [ ] A user in two workspaces only sees data of the active one.
+- [x] Table-driven test: each role can call exactly the endpoints in Section 3.
+- [x] Removed member loses access immediately (next request returns `WORKSPACE_NOT_MEMBER`).
+- [x] A user in two workspaces only sees data of the active one.
 
 #### M1-12 Tenant isolation suite and audit log
+**Spec:** [docs/specs/m1-12-isolation-suite-and-audit/spec.md](../specs/m1-12-isolation-suite-and-audit/spec.md)
 **Build:** isolation suite (two seeded tenants, every repository and endpoint asserted); lint rule against raw pool use; tenant and platform audit services with append-only grants.
 **Acceptance:**
-- [ ] Suite runs in CI on every merge and fails if a new tenant table lacks RLS.
-- [ ] Update / delete on audit tables is denied for `orbit_app`.
+- [x] Suite runs in CI on every merge and fails if a new tenant table lacks RLS.
+- [x] Update / delete on audit tables is denied for `orbit_app`.
 
 #### M1-13 App shell, auth screens, settings shell
+**Spec:** [docs/specs/m1-13-app-shell-auth-settings/spec.md](../specs/m1-13-app-shell-auth-settings/spec.md)
 **Build:** sidebar (Home, Inbox, Settings) with workspace switcher and connected channels list; top bar with notifications bell placeholder, theme toggle, profile menu with availability; mobile pill row; auth screens; Settings layout with Workspace, Members, Channels, Saved replies, Profile tabs.
 **Acceptance:**
-- [ ] `audit.py` and axe clean in both modes at 375 and 1280.
-- [ ] Every screen has a URL; browser back works.
+- [x] `audit.py` and axe clean in both modes at 375 and 1280.
+- [x] Every screen has a URL; browser back works.
 
 #### M1-14 Email service and file storage
-**Build:** templated emails (verify, invite, reset, channel needs attention) via SMTP / provider, Mailpit locally; MinIO signed upload / download with permission checks and `tenants/{id}/` prefixes.
+**Spec:** [docs/specs/m1-14-email-and-files/spec.md](../specs/m1-14-email-and-files/spec.md)
+**Build:** templated emails (verify, invite, reset, channel needs attention) via SMTP / provider, Mailpit locally; S3 signed upload / download (R2 in prod) with permission checks and `tenants/{id}/` prefixes.
 **Acceptance:**
-- [ ] All email links work end to end locally.
-- [ ] Tenant A cannot obtain a signed URL for tenant B’s file.
+- [x] All email links work end to end locally.
+- [x] Tenant A cannot obtain a signed URL for tenant B’s file.
 
 ### Week 3: Webhooks and WhatsApp
 
 #### M1-15 Webhook ingress
+**Spec:** [docs/specs/m1-15-webhook-ingress/spec.md](../specs/m1-15-webhook-ingress/spec.md)
 **Build:** `GET /webhooks/meta` verification; `POST` with `X-Hub-Signature-256` check on the raw body; store in `webhook_events`; enqueue `meta.event`; return 200. Separate host `hooks.yourdomain.com`.
 **Acceptance:**
-- [ ] Invalid signature returns 401 and stores nothing.
-- [ ] p99 acknowledgement under 300 ms at 100 requests per second locally.
-- [ ] Unknown asset ids are stored with `tenant_id = null` and visible in Admin lite.
+- [x] Invalid signature returns 401 and stores nothing.
+- [x] p99 acknowledgement under 300 ms at 100 requests per second locally.
+- [x] Unknown asset ids are stored with `tenant_id = null` and visible in Admin lite. (Stored and tested in M1-15; the Webhooks screen in M1-30 lists them with an "Only unrouted events" filter.)
 
 #### M1-16 Connect WhatsApp (Embedded Signup)
+**Spec:** [docs/specs/m1-16-connect-whatsapp/spec.md](../specs/m1-16-connect-whatsapp/spec.md)
 **Build:** Facebook JS SDK launch with configuration ID; session info listener; `POST /channels/whatsapp/embedded-signup` exchanging the code, registering the number with a generated PIN (stored encrypted), subscribing `subscribed_apps`, reading number details, syncing templates; `channel_routes` row; beta limit check; payment-method reminder card.
 **Acceptance:**
-- [ ] Your test number connects from the UI and receives a message in staging.
-- [ ] Token and PIN stored encrypted; never returned by any endpoint.
-- [ ] Second WhatsApp number is refused with `PLAN_LIMIT_REACHED` under beta limits.
-- [ ] Cancelling the popup leaves no half-created channel.
+- [ ] Your test number connects from the UI and receives a message in staging. (Manual check: [meta-dev-setup.md §6a](../guides/meta-dev-setup.md); automated against a fake Graph API.)
+- [x] Token and PIN stored encrypted; never returned by any endpoint.
+- [x] Second WhatsApp number is refused with `PLAN_LIMIT_REACHED` under beta limits.
+- [x] Cancelling the popup leaves no half-created channel.
 
 #### M1-17 WhatsApp adapter
-**Build:** parse every inbound type and status in Section 4.4 into the normalised content shape (requirements Appendix A); send text, media (upload from MinIO), template with variables; `markRead`; error mapping (131047, 131026, 131048, 131056, template errors, Graph 190) to plain-language messages.
+**Spec:** [docs/specs/m1-17-whatsapp-adapter/spec.md](../specs/m1-17-whatsapp-adapter/spec.md)
+**Build:** parse every inbound type and status in Section 4.4 into the normalised content shape (requirements Appendix A); send text, media (upload from object storage), template with variables; `markRead`; error mapping (131047, 131026, 131048, 131056, template errors, Graph 190) to plain-language messages.
 **Acceptance:**
-- [ ] Fixture test for every inbound type and status passes.
-- [ ] Each mapped error produces the agreed message and the right channel state.
+- [x] Fixture test for every inbound type and status passes. (Fixtures from Meta's documented examples; real recordings replace or join them in `packages/testing/fixtures/meta/whatsapp`.)
+- [x] Each mapped error produces the agreed message and the right channel state. (Messages are drafts for review in `packages/channels/src/whatsapp/errors.ts`.)
 
 ### Week 4: Inbound pipeline and inbox list
 
 #### M1-18 Inbound pipeline
-**Build:** `meta.event` processor: resolve tenant by `channel_routes`, upsert contact + identity, find or create the open conversation for contact + channel, insert message idempotently (`message_external_ids`), update `last_inbound_at`, `window_expires_at`, unread counts; `media.download` job saving to MinIO; statuses update message rows (retry up to 5 times if the message row is not there yet); emit `message.received`.
+**Spec:** [docs/specs/m1-18-inbound-pipeline/spec.md](../specs/m1-18-inbound-pipeline/spec.md)
+**Build:** `meta.event` processor: resolve tenant by `channel_routes`, upsert contact + identity, find or create the open conversation for contact + channel, insert message idempotently (`message_external_ids`), update `last_inbound_at`, `window_expires_at`, unread counts; `media.download` job saving to object storage; statuses update message rows (retry up to 5 times if the message row is not there yet); emit `message.received`.
 **Acceptance:**
-- [ ] The same webhook delivered twice creates one message.
-- [ ] A status arriving before its message is applied once the message exists.
-- [ ] Voice notes and images play / show from MinIO.
-- [ ] A suspended tenant still stores inbound messages.
+- [x] The same webhook delivered twice creates one message.
+- [x] A status arriving before its message is applied once the message exists.
+- [x] Voice notes and images play / show from object storage. (Stored and served by signed URL; checked in the sandbox. The thread that shows them comes with M1-21.)
+- [x] A suspended tenant still stores inbound messages.
 
 #### M1-19 Realtime gateway
-**Build:** Socket.IO `/rt` with Redis adapter; auth on connect; `workspace:join` with membership check; rooms `tenant:`, `user:`, `conversation:`; client event bus that patches TanStack Query caches; reconnect refetch.
+**Build:** Socket.IO `/rt` with the Redis Streams adapter on Valkey; auth on connect; `workspace:join` with membership check; rooms `tenant:`, `user:`, `conversation:`; client event bus that patches TanStack Query caches; reconnect refetch.
 **Acceptance:**
-- [ ] A second browser sees a new message within 2 seconds.
-- [ ] An Agent without “see all” does not receive events for conversations assigned to others.
+- [x] A second browser sees a new message within 2 seconds.
+- [x] An Agent without “see all” does not receive events for conversations assigned to others.
 
 #### M1-20 Inbox list
 **Build:** `GET /conversations` with views, channel filter, search, cursor pagination; list UI with virtualisation, counts, unread state, filters in URL.
 **Acceptance:**
-- [ ] 5,000 conversations scroll smoothly.
-- [ ] Search finds a conversation by a word from a message.
-- [ ] Opening a conversation clears its unread count for that user.
+- [x] 5,000 conversations scroll smoothly.
+- [x] Search finds a conversation by a word from a message.
+- [x] Opening a conversation clears its unread count for that user.
 
 ### Week 5: Thread, composer, ownership
 
 #### M1-21 Thread and composer
 **Build:** thread rendering for all types with sender labels and status ticks; failed message with reason + Retry; composer with Reply / Note, emoji, attachments, saved replies (`/` and chips), Enter to send; notes with `@mentions`; saved replies CRUD (shared and personal).
 **Acceptance:**
-- [ ] Every inbound type from M1-17 renders.
-- [ ] An outbound message moves queued → sent → delivered → read live.
-- [ ] A note never reaches the customer; a mention notifies the member.
+- [x] Every inbound type from M1-17 renders.
+- [x] An outbound message moves queued → sent → delivered → read live. (Checked against the fake Meta in the sandbox; the real-Meta run is in `docs/guides/meta-dev-setup.md` §6a.)
+- [x] A note never reaches the customer; a mention notifies the member. (Spec and tests: `docs/specs/m1-21-thread-composer/spec.md`.)
 
 #### M1-22 24-hour window and templates
 **Build:** shared `canSendFreeform(conversation)` in `packages/channels`; header countdown; WhatsApp closed-window template picker with variable inputs and preview; template sync on connect and on `message_template_status_update`; Instagram / Messenger closed-window state.
 **Acceptance:**
-- [ ] Free text is impossible outside the window (UI and API both enforce; API returns `CONVERSATION_WINDOW_CLOSED`).
-- [ ] A template with variables sends and appears in the thread labelled “Template”.
-- [ ] A customer reply reopens the window and the composer returns.
+- [x] Free text is impossible outside the window (UI and API both enforce; API returns `CONVERSATION_WINDOW_CLOSED`).
+- [x] A template with variables sends and appears in the thread labelled “Template”.
+- [x] A customer reply reopens the window and the composer returns.
 
 #### M1-23 Assignment, status, presence
 **Build:** assign / unassign, resolve / reopen, “assign to me when I reply”, system events, viewing / typing presence, availability (online / away).
 **Acceptance:**
-- [ ] Agents can only assign to themselves.
-- [ ] New inbound message reopens a resolved conversation.
-- [ ] Two agents in the same conversation see each other’s presence.
+- [x] Agents can only assign to themselves.
+- [x] New inbound message reopens a resolved conversation.
+- [x] Two agents in the same conversation see each other’s presence.
 
 ### Week 6: Facebook and Instagram
 
 #### M1-24 Connect Facebook Pages and Instagram
 **Build:** Facebook Login for Business with MVP 1 permissions; long-lived token exchange; Page picker; Page tokens stored encrypted; Page `subscribed_apps` for messaging fields; linked Instagram account detection and connect; fix-it guidance for personal or unlinked Instagram accounts; beta limits.
 **Acceptance:**
-- [ ] Test Page and its Instagram account connect and receive messages in staging.
-- [ ] A personal Instagram account shows the guidance instead of an error.
+- [ ] Test Page and its Instagram account connect and receive messages in staging. *(Built and verified against the fake Meta; the staging run waits for the Meta app and test assets, see `docs/specs/m1-24-connect-facebook-instagram/spec.md`.)*
+- [x] A personal Instagram account shows the guidance instead of an error.
 
 #### M1-25 Messenger and Instagram adapters
 **Build:** parse and send per Section 4.4; echoes of messages sent from Meta’s own inbox stored as “Sent outside Orbit”; story replies with preview link; reactions.
 **Acceptance:**
-- [ ] Fixture tests for every listed type pass.
-- [ ] A reply typed in Meta Business Suite appears in Orbit labelled “Sent outside Orbit”.
+- [x] Fixture tests for every listed type pass.
+- [ ] A reply typed in Meta Business Suite appears in Orbit labelled “Sent outside Orbit”. *(Built and verified with the fake Meta's echo, shown as "Sent outside Setubandh AI"; the real Business Suite check waits for the Meta app, see `docs/specs/m1-25-messenger-instagram-adapters/spec.md`.)*
 
 #### M1-26 Channel health
 **Build:** daily `channels.health` job (token debug, number status, quality, limit); auth-error flip to `needs_attention`; notifications; Reconnect flow; Disconnect with webhook unsubscribe.
 **Acceptance:**
-- [ ] Revoking the Page token in Meta flips the channel and notifies Owners and Admins within one failed send or the next daily check.
-- [ ] Reconnect restores `connected` without losing history.
+- [ ] Revoking the Page token in Meta flips the channel and notifies Owners and Admins within one failed send or the next daily check. *(Built and verified against the fake Meta's revoke; the real-Meta run waits for the Meta app, see `docs/specs/m1-26-channel-health/spec.md`.)*
+- [x] Reconnect restores `connected` without losing history.
 
 ### Week 7: Home, contacts, notifications, admin, legal
 
 #### M1-27 Contact panel
 **Build:** contact panel and drawer: editable name, identifiers, tags, first seen, past conversations of the same contact.
 **Acceptance:**
-- [ ] Editing the name updates the list and thread header live.
+- [x] Editing the name updates the list and thread header live.
 
 #### M1-28 Home
 **Build:** `metrics.home` 5-minute rollup; `GET /home/summary`; Home screen per Section 4.3 including empty state and checklist.
 **Acceptance:**
-- [ ] Tiles match raw counts in tests.
-- [ ] Checklist items tick themselves as the actions happen.
+- [x] Tiles match raw counts in tests.
+- [x] Checklist items tick themselves as the actions happen.
 
 #### M1-29 Notifications
 **Build:** notification centre, sound, Web Push (VAPID), preferences, events per Section 4.5, email for channel problems.
 **Acceptance:**
-- [ ] Assigning a conversation pushes a browser notification to the assignee within 3 seconds.
-- [ ] Turning an event off stops it on that channel only.
+- [x] Assigning a conversation pushes a browser notification to the assignee within 3 seconds. (Checked against a fake push service; real FCM/autopush delivery is checked in staging.)
+- [x] Turning an event off stops it on that channel only.
 
 #### M1-30 Admin lite
 **Build:** admin auth realm with mandatory TOTP; screens in Section 4.6; every action audited with reason.
 **Acceptance:**
-- [ ] Admin token is rejected by the tenant API and vice versa.
-- [ ] Suspending a tenant blocks sending within 60 seconds; inbound keeps storing.
-- [ ] Replaying an event processes idempotently.
+- [x] Admin token is rejected by the tenant API and vice versa.
+- [x] Suspending a tenant blocks sending within 60 seconds; inbound keeps storing.
+- [x] Replaying an event processes idempotently.
 
 #### M1-31 Beta limits and signup mode
 **Build:** `beta` plan row with limits from Section 4.2; entitlement service with 60-second cache; overrides per tenant; signup mode and invite codes.
 **Acceptance:**
-- [ ] Changing a limit in Admin lite applies within 60 seconds.
-- [ ] With `invite_code` mode, signup without a valid code is refused with a clear message.
+- [x] Changing a limit in Admin lite applies within 60 seconds.
+- [x] With `invite_code` mode, signup without a valid code is refused with a clear message.
 
 #### M1-32 Legal pages, data deletion and export
 **Build:** Terms, Privacy, Acceptable Use pages; consent stored at signup; Meta data deletion callback with status URL; admin scripts for workspace export (ZIP of CSV + JSON) and deletion; nightly retention job (12 months).
 **Acceptance:**
-- [ ] Data deletion callback returns a confirmation code and the status URL works.
-- [ ] Export contains contacts, conversations and messages of one workspace only.
+- [x] Data deletion callback returns a confirmation code and the status URL works.
+- [x] Export contains contacts, conversations and messages of one workspace only.
 
 ### Week 8: Hardening and pilot
 
 #### M1-33 Security pass
 **Build:** CSP and security headers on both apps (allowing Meta’s SDK domain for the signup popup), CORS allowlist, rate limits per IP / user / tenant, ASVS L2 checklist review, `pnpm audit`, Trivy and Semgrep in CI.
 **Acceptance:**
-- [ ] No high or critical findings open.
+- [x] No high or critical findings open. (Caddy binary Go CVEs accepted until 2027-01-31 in `.trivyignore.yaml`; see `docs/security/asvs-l2-review.md`.)
 
 #### M1-34 Backups, monitoring, load test
-**Build:** WAL archiving + daily base backup to off-site storage; MinIO nightly sync; Sentry; Prometheus + Grafana dashboards; Uptime Kuma + status page; alerts (queue age > 60 s, webhook 5xx, disk > 80%, backup failure); k6 test of webhook ingress and inbox API.
+**Build:** WAL archiving + daily base backup to off-site storage; media already off-server in R2; Sentry; Prometheus + Grafana dashboards; Uptime Kuma + status page; alerts (queue age > 60 s, webhook 5xx, disk > 80%, backup failure); k6 test of webhook ingress and inbox API.
 **Acceptance:**
-- [ ] Restore drill completed and timed (runbook updated).
-- [ ] 100 webhooks per second for 10 minutes with p99 ack under 300 ms; inbox list p95 under 300 ms with 300 virtual agents.
+- [x] Restore drill completed and timed (runbook updated). (Local harness; the production timing is recorded on the first server drill.)
+- [x] 100 webhooks per second for 10 minutes with p99 ack under 300 ms; inbox list p95 under 300 ms with 300 virtual agents. (Local production-mode run: p99 7.6 ms, p95 13.3 ms; staging run pending. See the M1-34 spec.)
 
 #### M1-35 Help articles and private pilot
 **Do:** write the four help articles; onboard 3 to 5 pilot businesses as Meta testers; daily check-ins for one week; fix top issues.

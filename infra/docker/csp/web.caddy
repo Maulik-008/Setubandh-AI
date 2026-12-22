@@ -1,0 +1,8 @@
+# Content-Security-Policy for the web app (M1-33; requirements §14.3). Imported by
+# static-app.Caddyfile. MEDIA_ORIGIN is the storage host that signs media and upload URLs (R2),
+# read when the container starts. Meta's SDK and login frames are allowed for Embedded Signup and
+# Facebook Login. The e2e preview server sends this same line (infra/docker/csp/read.mjs).
+# SENTRY_ORIGIN is the Sentry ingest host (empty: Sentry off), read when the container starts.
+# The one style hash is the <style id="astryx-layer-slide-rules"> element Astryx adds at run time;
+# an Astryx upgrade can change it, and the e2e CSP check then names the blocked element.
+header Content-Security-Policy "default-src 'self'; script-src 'self' https://connect.facebook.net; style-src 'self' 'sha256-7RCzpugkJ4JcWivB/25TI7s8Lxo575bXK3fGWOd+B9E='; img-src 'self' data: blob: {$MEDIA_ORIGIN}; media-src 'self' blob: {$MEDIA_ORIGIN}; connect-src 'self' {$MEDIA_ORIGIN} https://graph.facebook.com https://www.facebook.com {$SENTRY_ORIGIN}; frame-src https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
