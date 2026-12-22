@@ -5,7 +5,13 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
 import { TopNav } from '@astryxdesign/core/TopNav';
-import { BrandLockup, ColorModeToggle, LineIcon } from '@setubandh/ui';
+import {
+  BrandLockup,
+  ColorModeToggle,
+  LineIcon,
+  PageHeaderProvider,
+  PageHeaderSlot,
+} from '@setubandh/ui';
 import { CloudOff } from 'lucide-react';
 import { ChannelChip } from '../channels/ChannelChip';
 import { useChannels } from '../api/channels';
@@ -76,7 +82,10 @@ function InboxCount() {
   );
 }
 
-/** The signed-in app (requirements §13.4): sidebar, top bar, mobile pill row, page outlet. */
+/**
+ * The signed-in app (requirements §13.4): sidebar, top bar with the page's title, mobile pill
+ * row, page outlet.
+ */
 export function AppLayout() {
   return (
     <WorkspaceProvider>
@@ -109,7 +118,15 @@ function AppFrame() {
   if (workspaces.length === 0) return <CreateFirstWorkspace />;
 
   const sideNav = (
-    <SideNav header={<WorkspaceSwitcher />}>
+    <SideNav
+      header={<WorkspaceSwitcher />}
+      footer={
+        // On a phone the top bar gives its room to the page title; the switch moves in here.
+        <span className="flex px-3 py-2 sm:hidden">
+          <ColorModeToggle />
+        </span>
+      }
+    >
       <SideNavSection title={t('shell.mainNav')} isHeaderHidden>
         {NAV_ITEMS.map((item) => (
           <SideNavItem
@@ -129,39 +146,53 @@ function AppFrame() {
   );
 
   return (
-    <AppShell
-      height="fill"
-      mobileNav={{ breakpoint: 'lg' }}
-      banner={<UnverifiedBanner />}
-      topNav={
-        <TopNav
-          label={t('shell.topBar')}
-          heading={
-            <Link to="/" aria-label={t('brand.home')} className="rounded-full">
-              {/* The wordmark from sm up; on a phone the mark alone leaves room for the actions. */}
-              <span className="hidden sm:inline-flex">
-                <BrandLockup size="sm" />
+    <PageHeaderProvider>
+      <AppShell
+        height="fill"
+        mobileNav={{ breakpoint: 'lg' }}
+        banner={<UnverifiedBanner />}
+        topNav={
+          <TopNav
+            label={t('shell.topBar')}
+            heading={
+              // The brand column is as wide as the sidebar plus the content's padding, so the title
+              // starts where the page does. It stays in this slot because Astryx moves
+              // `startContent` into the drawer on a phone.
+              <span className="flex min-w-0 items-center gap-3 lg:gap-0">
+                <Link
+                  to="/"
+                  aria-label={t('brand.home')}
+                  className="flex shrink-0 rounded-full lg:w-[284px]"
+                >
+                  {/* The wordmark from md up; on a phone the mark alone leaves room for the title. */}
+                  <span className="hidden md:inline-flex">
+                    <BrandLockup size="sm" />
+                  </span>
+                  <span className="inline-flex md:hidden">
+                    <BrandLockup size="sm" hasWordmark={false} />
+                  </span>
+                </Link>
+                <PageHeaderSlot />
               </span>
-              <span className="inline-flex sm:hidden">
-                <BrandLockup size="sm" hasWordmark={false} />
+            }
+            endContent={
+              <span className="flex items-center gap-1 sm:gap-2">
+                <NotificationsButton />
+                <span className="hidden sm:flex">
+                  <ColorModeToggle isCompact />
+                </span>
+                <ProfileMenu />
               </span>
-            </Link>
-          }
-          endContent={
-            <span className="flex items-center gap-1 sm:gap-2">
-              <NotificationsButton />
-              <ColorModeToggle isCompact />
-              <ProfileMenu />
-            </span>
-          }
-        />
-      }
-      sideNav={sideNav}
-    >
-      <span className="mx-auto block w-full max-w-6xl px-4 py-5 sm:px-6 lg:px-8">
-        <MobileNavPills />
-        <Outlet />
-      </span>
-    </AppShell>
+            }
+          />
+        }
+        sideNav={sideNav}
+      >
+        <span className="mx-auto block w-full max-w-6xl px-4 py-5 sm:px-6 lg:px-8">
+          <MobileNavPills />
+          <Outlet />
+        </span>
+      </AppShell>
+    </PageHeaderProvider>
   );
 }

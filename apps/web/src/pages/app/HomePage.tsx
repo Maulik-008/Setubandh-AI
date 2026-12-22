@@ -7,13 +7,14 @@ import { Link } from '@astryxdesign/core/Link';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Stack } from '@astryxdesign/core/Stack';
 import { HOME_CHECKLIST_ITEMS, type ChannelResponse } from '@setubandh/shared';
-import { LineIcon } from '@setubandh/ui';
+import { LineIcon, PageHeader } from '@setubandh/ui';
 import { MessagesSquare } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useChannels } from '../../api/channels';
 import { useHomeSummary } from '../../api/home';
 import { usePageTitle } from '../../components/usePageTitle';
 import { useSession } from '../../auth/SessionProvider';
+import { useWorkspaceLine } from '../../shell/useWorkspaceLine';
 import { useCan } from '../../workspace/WorkspaceProvider';
 import { ChannelCard } from '../settings/ChannelCard';
 import { HomeNumbers } from './home/HomeNumbers';
@@ -27,6 +28,7 @@ import { WaitingList } from './home/WaitingList';
 export function HomePage() {
   const { t } = useTranslation();
   usePageTitle(t('nav.home'));
+  const context = useWorkspaceLine();
   const summary = useHomeSummary();
   const channels = useChannels();
   const active = (channels.data?.channels ?? []).filter((c) => c.status !== 'disconnected');
@@ -39,6 +41,7 @@ export function HomePage() {
 
   return (
     <Stack gap={6}>
+      <PageHeader title={t('nav.home')} context={context} />
       <Stack direction="horizontal" justify="between" align="end" gap={3} wrap="wrap">
         <HomeGreeting waiting={summary.data?.waiting.total ?? null} />
         {hasChannels ? (
@@ -95,10 +98,7 @@ export function partOfDay(hour: number): 'morning' | 'afternoon' | 'evening' {
   return 'evening';
 }
 
-/**
- * The page title stays "Home" (an eyebrow h1, so landmarks and tests keep it); the greeting and
- * a mono line with today's date and who is waiting carry the visual weight.
- */
+/** The greeting, with a mono line for today's date and who is waiting (the h1 is in the top bar). */
 function HomeGreeting({ waiting }: { waiting: number | null }) {
   const { t, i18n } = useTranslation();
   const { state } = useSession();
@@ -111,9 +111,6 @@ function HomeGreeting({ waiting }: { waiting: number | null }) {
   }).format(now);
   return (
     <span className="flex min-w-0 flex-col gap-1.5">
-      <h1 className="font-mono text-[11px] tracking-wider text-secondary uppercase">
-        {t('nav.home')}
-      </h1>
       {first ? (
         <Text as="p" size="2xl" weight="semibold">
           <span className="text-balance">

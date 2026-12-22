@@ -22,6 +22,35 @@
 /* Classes used by the shared components; each app's own src is found automatically. */
 @source '../src';
 
+/*
+ * Micro-moments (redesign phase 7): short, one-shot, ease-out, and always used through
+ * `motion-safe:`. Only `breathe` repeats, and only while something is being checked.
+ */
+@theme {
+  --animate-pop-in: pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-row-in: row-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-breathe: breathe 1.4s ease-in-out infinite;
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.97);
+    }
+  }
+  @keyframes row-in {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 0.35;
+      transform: scale(0.8);
+    }
+  }
+}
+
 @layer base {
   html {
     background-color: var(--color-background-body);

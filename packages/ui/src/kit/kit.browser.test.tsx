@@ -1,9 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { Inbox } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import { AppTheme } from '../color-mode/AppTheme';
 import { BrandLockup } from './BrandLockup';
+import { CountUp } from './CountUp';
+import { PageHeader, PageHeaderProvider, PageHeaderSlot } from './PageHeader';
 import { StatTile } from './StatTile';
+import { StatusPill } from './StatusPill';
 import { WindowRing } from './WindowRing';
 
 const arcs = (container: HTMLElement) =>
@@ -51,5 +54,55 @@ describe('kit (real Chromium)', () => {
     expect(getComputedStyle(value).fontVariantNumeric).toContain('tabular-nums');
     expect(screen.getByTestId('tile')).toHaveClass('bg-tint-amber');
     expect(screen.getByText('Needs reply')).toBeVisible();
+  });
+
+  it('StatusPill says the state in words; the dot breathes only while busy', () => {
+    const { rerender } = render(<StatusPill tone="success">Connected</StatusPill>);
+    const pill = screen.getByText('Connected');
+    expect(pill).toHaveClass('bg-success-muted');
+    expect(pill.querySelector('[aria-hidden]')).not.toHaveClass('motion-safe:animate-breathe');
+    rerender(
+      <StatusPill tone="success" isBusy>
+        Connected
+      </StatusPill>,
+    );
+    expect(pill).toHaveAttribute('data-busy', 'true');
+    expect(pill.querySelector('[aria-hidden]')).toHaveClass('motion-safe:animate-breathe');
+  });
+
+  it('PageHeader draws the page h1 in the shell slot, and in place without a shell', () => {
+    const { unmount } = render(
+      <PageHeaderProvider>
+        <header data-testid="bar">
+          <PageHeaderSlot />
+        </header>
+        <main>
+          <PageHeader title="Inbox" context="3 open" />
+        </main>
+      </PageHeaderProvider>,
+    );
+    const bar = within(screen.getByTestId('bar'));
+    expect(bar.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    expect(bar.getByText('3 open')).toHaveClass('font-mono');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    unmount();
+
+    render(<PageHeader title="Inbox" />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  });
+
+  it('CountUp counts to the value once; seen again, it shows the value at once', async () => {
+    const seen: string[] = [];
+    const figure = (
+      <CountUp id="kit-test" value={40} format={(n) => (seen.push(String(n)), `${n} open`)} />
+    );
+    const { unmount } = render(figure);
+    expect(await screen.findByText('40 open')).toBeInTheDocument();
+    expect(seen[0]).toBe('0');
+    unmount();
+    seen.length = 0;
+    render(figure);
+    expect(seen).not.toContain('0');
+    expect(screen.getByText('40 open')).toBeInTheDocument();
   });
 });

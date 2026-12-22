@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -80,6 +80,39 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     expect(count).toHaveClass('font-mono', 'tabular-nums');
     expect(inbox).toHaveAccessibleName('Inbox');
     expect(screen.getAllByTestId('brand-lockup')[0]).toBeVisible();
+  });
+
+  it('names the page in the top bar with the workspace and its channels (redesign phase 7)', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    worker.use(
+      http.get('/v1/channels', () =>
+        HttpResponse.json({
+          channels: [
+            { id: 'c1', type: 'whatsapp', name: 'Kesari', status: 'connected' },
+            { id: 'c2', type: 'instagram', name: '@kesari', status: 'disconnected' },
+          ],
+        }),
+      ),
+    );
+    const { router } = renderApp('/settings/profile');
+    const title = await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    expect(title.closest('main')).toBeNull();
+    expect(await screen.findByText('Kesari Threads · 1 channel')).toHaveClass('font-mono');
+    await act(() => router.navigate('/inbox'));
+    await screen.findByRole('heading', { level: 1, name: 'Inbox' });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('on a phone the title keeps its room: the colour mode moves into the menu', async () => {
+    await page.viewport(390, 844);
+    mockSession(true);
+    mockWorkspaces();
+    renderApp('/inbox');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    expect(screen.queryByRole('radiogroup', { name: 'Colour mode' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: /navigation|menu$/i }));
+    expect(await findVisibleByRole('radiogroup', 'Colour mode')).toBeVisible();
   });
 
   it('sets my availability from the profile menu', async () => {

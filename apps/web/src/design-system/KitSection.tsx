@@ -1,7 +1,7 @@
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Text } from '@astryxdesign/core/Text';
-import { avatarName, BrandLockup, StatTile } from '@setubandh/ui';
+import { avatarName, BrandLockup, StatTile, StatusPill, type StatusPillTone } from '@setubandh/ui';
 import { Clock, Inbox, UserRoundX } from 'lucide-react';
 import { useState } from 'react';
 import { ChannelChip, ChannelWindow } from '../channels/ChannelChip';
@@ -19,6 +19,14 @@ const RINGS = [
   { label: 'No message yet', type: 'messenger', expires: null },
 ] as const;
 
+const STATES: { tone: StatusPillTone; label: string }[] = [
+  { tone: 'success', label: 'Connected' },
+  { tone: 'warning', label: 'Needs attention' },
+  { tone: 'error', label: 'Suspended' },
+  { tone: 'info', label: 'Trialing' },
+  { tone: 'neutral', label: 'Disconnected' },
+];
+
 /** Redesign phase 0: the shared kit every screen is rebuilt from. */
 export function KitSection() {
   const [view, setView] = useState('all');
@@ -26,7 +34,7 @@ export function KitSection() {
     <DemoSection
       eyebrow="Kit"
       title="Pieces every screen shares"
-      description="The lockup, channel chips, the 24-hour window ring, stat tile families and pill tabs."
+      description="The lockup, channel chips, the 24-hour window ring, status pills, stat tile families and pill tabs."
     >
       <div className="flex flex-col gap-6" data-testid="kit-section">
         <div className="flex flex-wrap items-center gap-6">
@@ -58,6 +66,13 @@ export function KitSection() {
               <span className="font-mono text-[12px] text-secondary tabular-nums">
                 {ring.label}
               </span>
+            </li>
+          ))}
+        </ul>
+        <ul className="flex flex-wrap gap-2" aria-label="Status pills">
+          {STATES.map((state) => (
+            <li key={state.tone}>
+              <StatusPill tone={state.tone}>{state.label}</StatusPill>
             </li>
           ))}
         </ul>

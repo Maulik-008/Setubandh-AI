@@ -457,6 +457,8 @@
     "createFirstLead": "A workspace holds one business: its channels, conversations and team.",
     "mainNav": "Main",
     "channels": "Channels",
+    "channelCount_one": "{{count}} channel",
+    "channelCount_other": "{{count}} channels",
     "noChannels": "No channels yet.",
     "connectChannel": "Connect one",
     "topBar": "Top bar",

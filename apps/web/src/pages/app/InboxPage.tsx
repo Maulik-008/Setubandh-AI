@@ -1,4 +1,4 @@
-import { Heading } from '@astryxdesign/core/Heading';
+import { PageHeader } from '@setubandh/ui';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
@@ -12,7 +12,10 @@ import { InboxToolbar } from './inbox/InboxToolbar';
 import { useInboxFilters } from './inbox/useInboxFilters';
 
 const PANE = 'min-h-0 rounded-[24px] border border-border bg-body';
-const LIST_FRAME = 'flex-col overflow-hidden h-[calc(100dvh-13rem)] min-h-96';
+// The full height under the top bar (and, on a phone, the pill row), so the first conversation
+// starts right below them (redesign phase 7).
+const LIST_FRAME =
+  'flex-col overflow-hidden h-[calc(100dvh-9.75rem)] min-h-96 lg:h-[calc(100dvh-6rem)]';
 // Below `lg` the list and the conversation are separate screens (plan §4.4).
 const LIST_PANE = [PANE, LIST_FRAME, 'flex'].join(' ');
 const LIST_PANE_BEHIND = [PANE, LIST_FRAME, 'hidden lg:flex'].join(' ');
@@ -42,19 +45,18 @@ export function InboxPage() {
   }, [conversationId, markRead]);
 
   return (
-    <span className="flex flex-col gap-3">
-      {/* One compact line: the title and what is waiting, so the list starts higher. */}
-      <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <Heading level={1}>{t('nav.inbox')}</Heading>
-        {counts ? (
-          <span className="font-mono text-[12px] text-secondary tabular-nums">
-            {t('inbox.summary', {
-              open: numbers.format(counts.all),
-              unassigned: numbers.format(counts.unassigned),
-            })}
-          </span>
-        ) : null}
-      </span>
+    <>
+      <PageHeader
+        title={t('nav.inbox')}
+        context={
+          counts
+            ? t('inbox.summary', {
+                open: numbers.format(counts.all),
+                unassigned: numbers.format(counts.unassigned),
+              })
+            : undefined
+        }
+      />
       <span className={conversationId ? GRID_WITH_CONTACT : GRID}>
         <section
           aria-label={t('inbox.listLabel')}
@@ -85,6 +87,6 @@ export function InboxPage() {
           </aside>
         ) : null}
       </span>
-    </span>
+    </>
   );
 }

@@ -1,8 +1,9 @@
-import { Heading } from '@astryxdesign/core/Heading';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { PageHeader } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useLocation, useNavigate } from 'react-router';
+import { useWorkspaceLine } from '../../shell/useWorkspaceLine';
 
 export const SETTINGS_SECTIONS = [
   'workspace',
@@ -17,11 +18,11 @@ export function SettingsLayout() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const section = useLocation().pathname.split('/')[2] ?? 'workspace';
+  const context = useWorkspaceLine();
   return (
     <Stack gap={6}>
-      {/* Title and section pills share one band, so the first section starts higher. */}
-      <span className="flex flex-col gap-3 border-b border-border pb-4">
-        <Heading level={1}>{t('nav.settings')}</Heading>
+      <PageHeader title={t('nav.settings')} context={context} />
+      <span className="block border-b border-border pb-3">
         <TabList
           value={section}
           onChange={(value) => void navigate(`/settings/${value}`)}
