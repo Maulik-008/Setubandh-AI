@@ -1,10 +1,9 @@
-import { StatusDot, type StatusDotVariant } from '@astryxdesign/core/StatusDot';
-import { Text } from '@astryxdesign/core/Text';
 import type { TenantStatus as Status } from '@setubandh/shared';
+import { StatusPill, type StatusPillTone } from '@setubandh/ui';
 import { humanize } from './format';
 
-const DOT: Record<Status, StatusDotVariant> = {
-  trialing: 'accent',
+const TONE: Record<Status, StatusPillTone> = {
+  trialing: 'info',
   active: 'success',
   past_due: 'warning',
   expired: 'neutral',
@@ -14,12 +13,7 @@ const DOT: Record<Status, StatusDotVariant> = {
   deleted: 'neutral',
 };
 
-/** A dot always paired with its word: status is never colour alone. */
+/** A workspace's status in words, in its tone: never colour alone. */
 export function TenantStatus({ status }: { status: Status }) {
-  return (
-    <span className="inline-flex items-center gap-2">
-      <StatusDot variant={DOT[status]} label={humanize(status)} />
-      <Text size="sm">{humanize(status)}</Text>
-    </span>
-  );
+  return <StatusPill tone={TONE[status]}>{humanize(status)}</StatusPill>;
 }

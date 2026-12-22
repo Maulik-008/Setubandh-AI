@@ -1,4 +1,5 @@
 import type { AdminWebhookRow } from '@setubandh/shared';
+import type { StatusPillTone } from '@setubandh/ui';
 
 const LABEL: Record<string, string> = {
   wa_phone_number: 'Phone',
@@ -20,4 +21,13 @@ export function eventState(row: Pick<AdminWebhookRow, 'processedAt' | 'error' | 
   if (row.tenantId === null) return 'Unrouted';
   if (!row.processedAt) return 'Waiting';
   return row.error ? `Processed with ${row.error.replace(/_/g, ' ')}` : 'Processed';
+}
+
+/** The pill tone that goes with `eventState`. */
+export function eventTone(
+  row: Pick<AdminWebhookRow, 'processedAt' | 'error' | 'tenantId'>,
+): StatusPillTone {
+  if (row.tenantId === null) return 'neutral';
+  if (!row.processedAt) return 'info';
+  return row.error ? 'warning' : 'success';
 }

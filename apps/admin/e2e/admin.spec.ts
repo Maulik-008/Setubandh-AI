@@ -121,6 +121,9 @@ async function expectAccessible(page: Page) {
 const SCREENS = [
   { path: '/tenants', heading: 'Tenants' },
   { path: `/tenants/${TENANT_ID}`, heading: 'Kesari Threads' },
+  { path: `/tenants/${TENANT_ID}/members`, heading: 'Kesari Threads' },
+  { path: `/tenants/${TENANT_ID}/channels`, heading: 'Kesari Threads' },
+  { path: `/tenants/${TENANT_ID}/activity`, heading: 'Kesari Threads' },
   { path: '/webhooks', heading: 'Webhooks' },
   { path: `/webhooks/${EVENT_ID}`, heading: 'Webhook event' },
   { path: '/channels', heading: 'Channel health' },

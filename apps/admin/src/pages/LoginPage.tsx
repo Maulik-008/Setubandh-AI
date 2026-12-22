@@ -56,10 +56,12 @@ export function LoginPage() {
   });
 
   return (
-    <main className="flex min-h-dvh flex-col items-center bg-body px-4 py-6 sm:px-6">
+    <main className="flex min-h-dvh flex-col items-center bg-tint-violet/50 px-4 py-6 sm:px-6">
       <header className="flex w-full max-w-5xl items-center justify-between">
-        <AdminMark />
-        <ColorModeToggle />
+        <span className="inline-flex rounded-full bg-card px-4 py-2">
+          <AdminMark />
+        </span>
+        <ColorModeToggle isCompact />
       </header>
       <section className="flex w-full flex-1 items-center justify-center py-10">
         <Card width="100%" maxWidth={440} padding={8}>

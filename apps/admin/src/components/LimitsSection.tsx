@@ -84,6 +84,7 @@ export function LimitsSection({ tenant }: { tenant: AdminTenantDetail }) {
       </span>
       <ScrollableTable label="Limits table">
         <Table<AdminTenantLimit>
+          density="compact"
           data={tenant.limits}
           idKey="key"
           columns={[

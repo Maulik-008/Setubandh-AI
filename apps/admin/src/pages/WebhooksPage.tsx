@@ -1,17 +1,18 @@
 import { Button } from '@astryxdesign/core/Button';
-import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Link } from '@astryxdesign/core/Link';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Table } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import type { AdminWebhookRow } from '@setubandh/shared';
+import { StatusPill } from '@setubandh/ui';
 import { Webhook } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useReplay, useWebhooks } from '../api/admin';
 import { useAdminCan } from '../auth/AdminSession';
-import { describeAssets, eventState } from '../components/assets';
+import { describeAssets, eventState, eventTone } from '../components/assets';
 import { formatDateTime } from '../components/format';
 import { ListState } from '../components/ListState';
 import { LoadMore } from '../components/LoadMore';
@@ -87,13 +88,16 @@ export function WebhooksPage() {
             status={assetError ? { type: 'error', message: assetError } : undefined}
           />
         </span>
-        <CheckboxInput
-          label="Only unrouted events"
-          value={unrouted === 'true'}
-          onChange={(checked) =>
-            update({ tenantId, assetId, unrouted: checked ? 'true' : undefined })
+        <SegmentedControl
+          label="Show"
+          value={unrouted ? 'unrouted' : 'all'}
+          onChange={(value) =>
+            update({ tenantId, assetId, unrouted: value === 'unrouted' ? 'true' : undefined })
           }
-        />
+        >
+          <SegmentedControlItem value="all" label="All events" />
+          <SegmentedControlItem value="unrouted" label="Only unrouted" />
+        </SegmentedControl>
         <Button type="submit" label="Filter" />
       </form>
       {tenantId ? (
@@ -114,6 +118,7 @@ export function WebhooksPage() {
       >
         <ScrollableTable label="Webhook events">
           <Table<AdminWebhookRow>
+            density="compact"
             data={rows}
             idKey="id"
             columns={[
@@ -144,7 +149,7 @@ export function WebhooksPage() {
               {
                 key: 'state',
                 header: 'State',
-                renderCell: (r) => <Text size="sm">{eventState(r)}</Text>,
+                renderCell: (r) => <StatusPill tone={eventTone(r)}>{eventState(r)}</StatusPill>,
               },
             ]}
           />

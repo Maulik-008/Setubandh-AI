@@ -45,7 +45,7 @@ export const routes: RouteObject[] = [
               { index: true, element: <Navigate to="/tenants" replace /> },
               { path: 'tenants', ...page(() => import('../pages/TenantsPage'), 'TenantsPage') },
               {
-                path: 'tenants/:id',
+                path: 'tenants/:id/:tab?',
                 ...page(() => import('../pages/TenantDetailPage'), 'TenantDetailPage'),
               },
               { path: 'webhooks', ...page(() => import('../pages/WebhooksPage'), 'WebhooksPage') },

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import type { AdminInviteCode } from '@setubandh/shared';
 import { describe, expect, it } from 'vitest';
@@ -137,10 +137,6 @@ describe('tenants (M1-30)', () => {
     );
     renderApp(`/tenants/${TENANT_ID}`);
     expect(await screen.findByRole('heading', { name: 'Kesari Threads', level: 1 })).toBeVisible();
-    expect(screen.getByText('owner@kesari.test')).toBeVisible();
-    expect(screen.getByText('Kesari WhatsApp')).toBeVisible();
-    expect(screen.getByText('Reason: Onboarding call')).toBeVisible();
-
     await userEvent.click(screen.getByRole('button', { name: 'Suspend' }));
     const dialog = await screen.findByRole('dialog', { name: 'Suspend Kesari Threads?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Suspend' }));
@@ -155,6 +151,30 @@ describe('tenants (M1-30)', () => {
       await screen.findByText(/Suspended: members can sign in and messages still arrive/),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Unsuspend' })).toBeVisible();
+  });
+
+  it('splits a tenant into tabs, each with its own URL (redesign phase 7)', async () => {
+    mockSession('super_admin');
+    worker.use(http.get(`/admin/tenants/${TENANT_ID}`, () => HttpResponse.json(tenantDetail())));
+    const router = renderApp(`/tenants/${TENANT_ID}`);
+    // The name sits in the top bar with the slug, outside the page's content.
+    const title = await screen.findByRole('heading', { name: 'Kesari Threads', level: 1 });
+    expect(title.closest('main')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Profile' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Limits' })).toBeVisible();
+    expect(screen.queryByText('owner@kesari.test')).toBeNull();
+
+    await userEvent.click(screen.getByRole('link', { name: /^Members \d/ }));
+    expect(await screen.findByText('owner@kesari.test')).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/tenants/${TENANT_ID}/members`);
+    expect(screen.queryByRole('region', { name: 'Profile' })).toBeNull();
+    await userEvent.click(screen.getByRole('link', { name: /^Channels \d/ }));
+    expect(await screen.findByText('Kesari WhatsApp')).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: 'Activity' }));
+    expect(await screen.findByText('Reason: Onboarding call')).toBeVisible();
+    // An unknown tab goes back to the first one.
+    await act(() => router.navigate(`/tenants/${TENANT_ID}/nope`));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/tenants/${TENANT_ID}`));
   });
 
   it("shows the API's message when the change fails, and keeps the dialog open", async () => {
@@ -229,13 +249,13 @@ describe('webhooks (M1-30)', () => {
     expect(within(table).getByText('Phone 109876543210')).toBeVisible();
     expect(within(table).getByText('Unrouted')).toBeVisible();
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Only unrouted events' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Only unrouted' }));
     await waitFor(() => expect(router.state.location.search).toBe('?unrouted=true'));
     await waitFor(() => expect(searches.at(-1)).toBe('?unrouted=true'));
 
     await userEvent.click(within(await screen.findByRole('table')).getByRole('link'));
     expect(await screen.findByRole('heading', { name: 'Webhook event' })).toBeVisible();
-    expect(screen.getByLabelText('Payload as JSON')).toHaveTextContent(
+    expect(await screen.findByLabelText('Payload as JSON')).toHaveTextContent(
       '"object": "whatsapp_business_account"',
     );
 

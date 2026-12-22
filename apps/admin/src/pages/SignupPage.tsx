@@ -18,6 +18,7 @@ import {
   type InviteCodeState,
   type SignupMode,
 } from '@setubandh/shared';
+import { StatusPill, type StatusPillTone } from '@setubandh/ui';
 import { Ticket } from 'lucide-react';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import {
@@ -50,11 +51,11 @@ const MODES: Record<SignupMode, { label: string; lead: string; now: string }> = 
   },
 };
 
-const STATE_LABEL: Record<InviteCodeState, string> = {
-  active: 'Active',
-  used_up: 'Used up',
-  expired: 'Expired',
-  revoked: 'Revoked',
+const STATE: Record<InviteCodeState, { label: string; tone: StatusPillTone }> = {
+  active: { label: 'Active', tone: 'success' },
+  used_up: { label: 'Used up', tone: 'neutral' },
+  expired: { label: 'Expired', tone: 'neutral' },
+  revoked: { label: 'Revoked', tone: 'error' },
 };
 
 function Section({
@@ -67,7 +68,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <Card padding={6}>
+    <Card padding={5}>
       <section aria-label={title} className="flex flex-col gap-4">
         <span className="flex flex-wrap items-center justify-between gap-3">
           <Heading level={2}>{title}</Heading>
@@ -228,6 +229,7 @@ function InviteCodesSection() {
         >
           <ScrollableTable label="Invite codes table">
             <Table<AdminInviteCode>
+              density="compact"
               data={rows}
               idKey="id"
               columns={[
@@ -257,7 +259,9 @@ function InviteCodesSection() {
                 {
                   key: 'state',
                   header: 'State',
-                  renderCell: (c) => <Text size="sm">{STATE_LABEL[c.state]}</Text>,
+                  renderCell: (c) => (
+                    <StatusPill tone={STATE[c.state].tone}>{STATE[c.state].label}</StatusPill>
+                  ),
                 },
                 {
                   key: 'expires',

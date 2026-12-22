@@ -91,6 +91,7 @@ export function TenantsPage() {
       >
         <ScrollableTable label="Tenants">
           <Table<AdminTenantRow>
+            density="compact"
             data={rows}
             idKey="id"
             columns={[

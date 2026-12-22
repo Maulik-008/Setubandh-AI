@@ -5,13 +5,15 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { useToast } from '@astryxdesign/core/Toast';
+import { StatusPill } from '@setubandh/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useReplay, useWebhook } from '../api/admin';
 import { errorMessage } from '../api/client';
 import { useAdminCan } from '../auth/AdminSession';
-import { describeAssets, eventState } from '../components/assets';
+import { describeAssets, eventState, eventTone } from '../components/assets';
 import { formatDateTime } from '../components/format';
+import { PageHeader } from '../components/PageHeader';
 import { ReasonDialog } from '../components/ReasonDialog';
 import { usePageTitle } from '../components/usePageTitle';
 
@@ -27,19 +29,25 @@ export function WebhookDetailPage() {
 
   if (event.isPending) {
     return (
-      <span role="status" aria-label="Loading" className="flex flex-col gap-4">
-        <Skeleton height={40} width="40%" />
-        <Skeleton height={320} index={1} />
-      </span>
+      <>
+        <PageHeader title="Webhook event" />
+        <span role="status" aria-label="Loading" className="flex flex-col gap-4">
+          <Skeleton height={36} width="40%" />
+          <Skeleton height={320} index={1} />
+        </span>
+      </>
     );
   }
   if (event.isError) {
     return (
-      <Banner
-        status="error"
-        title={errorMessage(event.error)}
-        endContent={<Button label="Try again" onClick={() => void event.refetch()} />}
-      />
+      <>
+        <PageHeader title="Webhook event" />
+        <Banner
+          status="error"
+          title={errorMessage(event.error)}
+          endContent={<Button label="Try again" onClick={() => void event.refetch()} />}
+        />
+      </>
     );
   }
   const e = event.data;
@@ -47,21 +55,23 @@ export function WebhookDetailPage() {
     ['Received', formatDateTime(e.createdAt)],
     ['Tenant', e.tenantName ?? 'No tenant (unrouted)'],
     ['Assets', describeAssets(e.externalIds)],
-    ['State', eventState(e)],
     ['Processed', formatDateTime(e.processedAt)],
+    ['Event id', e.id],
   ];
 
   return (
     <>
-      <Link href="/webhooks">Back to webhooks</Link>
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <span className="flex min-w-0 flex-col gap-1">
-          <Heading level={1}>Webhook event</Heading>
-          <span className="font-mono text-sm break-all text-secondary">{e.id}</span>
-        </span>
-        {canReplay ? <Button label="Replay" onClick={() => setReplayOpen(true)} /> : null}
-      </header>
-      <Card padding={6}>
+      <PageHeader
+        title="Webhook event"
+        lead={
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link href="/webhooks">Back to webhooks</Link>
+            <StatusPill tone={eventTone(e)}>{eventState(e)}</StatusPill>
+          </span>
+        }
+        actions={canReplay ? <Button label="Replay" onClick={() => setReplayOpen(true)} /> : null}
+      />
+      <Card padding={5}>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           {facts.map(([term, value]) => (
             // HTML allows only <div> to group a term with its value inside <dl>.
@@ -72,7 +82,7 @@ export function WebhookDetailPage() {
           ))}
         </dl>
       </Card>
-      <Card padding={6}>
+      <Card padding={5}>
         <section aria-label="Payload" className="flex flex-col gap-3">
           <Heading level={2}>Payload</Heading>
           <pre

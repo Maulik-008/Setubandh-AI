@@ -32,6 +32,7 @@ export function AuditTable({
   return (
     <ScrollableTable label={label}>
       <Table<AdminAuditEntry>
+        density="compact"
         data={entries}
         idKey="id"
         columns={[
