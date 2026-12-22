@@ -53,7 +53,7 @@ export const HELP_ARTICLES: Record<HelpSlug, HelpArticle> = {
       {
         heading: 'Add a payment method',
         blocks: [
-          'Meta bills WhatsApp message fees to your WhatsApp Business Account, not to Setubandh AI. Add a payment method in WhatsApp Manager so templates can be sent. The Channels card links there.',
+          'Meta bills WhatsApp message fees to your WhatsApp Business Account, not to Setubandh AI. Add a payment method in WhatsApp Manager so templates can be sent. Settings, then Channels, links there.',
         ],
       },
       {
@@ -63,7 +63,7 @@ export const HELP_ARTICLES: Record<HelpSlug, HelpArticle> = {
             list: [
               'You closed the Facebook window early: nothing was changed. Select [[settings.channels.connectWhatsApp]] again.',
               'Nothing opens, or Facebook does not load: allow pop-ups, turn off ad blockers for this site, then reload the page.',
-              'The card shows [[settings.channels.status.needs_attention]]: it says what Meta reported and how to fix it. Usually you select [[settings.channels.reconnect]] and finish the steps again. Conversations are kept.',
+              'The channel shows [[settings.channels.status.needs_attention]]: it says what Meta reported and how to fix it. Usually you select [[settings.channels.reconnect]] and finish the steps again. Conversations are kept.',
             ],
           },
         ],
@@ -121,7 +121,7 @@ export const HELP_ARTICLES: Record<HelpSlug, HelpArticle> = {
             list: [
               'No Pages are found: connect again and allow every Page in the Facebook window, or ask the Page’s admin to give you full control.',
               'A Page shows [[settings.channels.facebook.state.connected_elsewhere]]: a Page or Instagram account can belong to one workspace at a time. Disconnect it there first.',
-              'A card shows [[settings.channels.status.needs_attention]]: follow the fix on the card, usually [[settings.channels.reconnect]]. Conversations are kept.',
+              'A channel shows [[settings.channels.status.needs_attention]]: follow the fix under it, usually [[settings.channels.reconnect]]. Conversations are kept.',
             ],
           },
         ],

@@ -129,7 +129,7 @@ function MembersTable() {
   const [removing, setRemoving] = useState<Member | null>(null);
 
   if (members.isPending) return <Skeleton height={120} />;
-  if (members.isError) {
+  if (members.isLoadingError) {
     return (
       <Banner
         status="error"
@@ -265,7 +265,7 @@ function InvitationsSection() {
     >
       {invitations.isPending ? (
         <Skeleton height={80} />
-      ) : invitations.isError ? (
+      ) : invitations.isLoadingError ? (
         <Banner status="error" title={message(invitations.error, t('settings.loadFailed'))} />
       ) : invitations.data.invitations.length === 0 ? (
         <Text color="secondary">{t('settings.invitations.none')}</Text>

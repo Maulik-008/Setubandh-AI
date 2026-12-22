@@ -37,7 +37,7 @@ export function HomePage() {
   const showChecklist = !!checklist && HOME_CHECKLIST_ITEMS.some((item) => !checklist[item]);
 
   const loading = summary.isPending || channels.isPending;
-  const failed = summary.isError || channels.isError;
+  const failed = summary.isLoadingError || channels.isLoadingError;
 
   return (
     <Stack gap={6}>
@@ -59,8 +59,8 @@ export function HomePage() {
               size="sm"
               label={t('common.retry')}
               onClick={() => {
-                if (summary.isError) void summary.refetch();
-                if (channels.isError) void channels.refetch();
+                if (summary.isLoadingError) void summary.refetch();
+                if (channels.isLoadingError) void channels.refetch();
               }}
             />
           }

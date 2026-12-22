@@ -1,3 +1,4 @@
+import { useTopNavRenderMode } from '@astryxdesign/core/TopNav';
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -14,10 +15,21 @@ export function PageHeaderProvider({ children }: { children: ReactNode }) {
   return <SlotContext value={slot}>{children}</SlotContext>;
 }
 
-/** Where the title lands: put it in the top bar, once per shell. */
+/**
+ * Where the title lands: put it in the top bar's heading, once per shell. On a phone Astryx draws
+ * that heading a second time inside the menu drawer; the copy there stays empty, or it would take
+ * the title with it when the drawer closes. The width is capped so a long name is cut short
+ * instead of pushing the bar's controls onto a second row.
+ */
 export function PageHeaderSlot() {
   const slot = useContext(SlotContext);
-  return <span ref={slot?.setElement} className="flex min-w-0 flex-1 items-center" />;
+  if (useTopNavRenderMode() === 'drawer') return null;
+  return (
+    <span
+      ref={slot?.setElement}
+      className="flex min-w-0 flex-1 items-center lg:max-w-sm xl:max-w-xl"
+    />
+  );
 }
 
 /**

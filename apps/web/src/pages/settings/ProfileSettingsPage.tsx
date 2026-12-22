@@ -25,7 +25,7 @@ export function ProfileSettingsPage() {
   const { t } = useTranslation();
   usePageTitle(t('settings.tabs.profile'));
   const me = useMe();
-  if (me.isError) {
+  if (me.isLoadingError) {
     return (
       <SettingsSection title={t('settings.profile.title')}>
         <Banner

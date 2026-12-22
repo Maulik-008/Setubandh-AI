@@ -177,6 +177,29 @@ describe('tenants (M1-30)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/tenants/${TENANT_ID}`));
   });
 
+  it('keeps the title through the phone menu, and cuts a long one short', async () => {
+    mockSession('super_admin');
+    const name = 'Kesari Threads and Handloom Sarees of Maheshwar and Chanderi Private Limited';
+    worker.use(
+      http.get(`/admin/tenants/${TENANT_ID}`, () => HttpResponse.json(tenantDetail({ name }))),
+    );
+    await page.viewport(1024, 800);
+    renderApp(`/tenants/${TENANT_ID}`);
+    const title = await screen.findByRole('heading', { name, level: 1 });
+    const signOut = screen.getByRole('button', { name: 'Sign out' });
+    // One row: the sign-out button sits beside the title, not under it.
+    expect(signOut.getBoundingClientRect().top).toBeLessThan(title.getBoundingClientRect().bottom);
+
+    await page.viewport(390, 800);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open navigation' }));
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { name, level: 1 })).toBeVisible();
+    await page.viewport(1280, 800);
+  });
+
   it("shows the API's message when the change fails, and keeps the dialog open", async () => {
     mockSession('super_admin');
     worker.use(

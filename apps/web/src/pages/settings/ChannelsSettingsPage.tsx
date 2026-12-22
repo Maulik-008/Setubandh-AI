@@ -125,7 +125,7 @@ export function ChannelsSettingsPage() {
       <FacebookNoticeBanner notice={facebookNotice} />
       {channels.isPending ? (
         <Skeleton height={120} />
-      ) : channels.isError ? (
+      ) : channels.isLoadingError ? (
         <Banner
           status="error"
           title={t('settings.channels.loadFailed')}

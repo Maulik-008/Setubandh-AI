@@ -16,7 +16,7 @@ export function ListState({
   emptyLead,
   children,
 }: {
-  query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
+  query: { isPending: boolean; isLoadingError: boolean; error: unknown; refetch: () => unknown };
   isEmpty: boolean;
   emptyIcon: LucideIcon;
   emptyTitle: string;
@@ -32,7 +32,7 @@ export function ListState({
       </span>
     );
   }
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <Banner
         status="error"

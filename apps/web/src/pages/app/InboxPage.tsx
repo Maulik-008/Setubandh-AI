@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import { useChannels } from '../../api/channels';
 import { useConversation, useConversationCounts, useMarkRead } from '../../api/inbox';
+import { usePageVisible } from '../../components/usePageVisible';
 import { usePageTitle } from '../../components/usePageTitle';
 import { ConversationList } from './inbox/ConversationList';
 import { ContactPanel } from './inbox/contact/ContactPanel';
@@ -35,14 +36,19 @@ export function InboxPage() {
   const channels = useChannels();
   const connected = (channels.data?.channels ?? []).filter((c) => c.status !== 'disconnected');
 
-  // Opening a conversation clears its unread count (M1-20 AC).
   const conversation = useConversation(conversationId).data;
   const { mutate: markRead } = useMarkRead();
   const counts = useConversationCounts(filters.channelId).data;
   const numbers = new Intl.NumberFormat(i18n.language);
+  // Opening a conversation clears its unread count (M1-20 AC), and so does every message that
+  // arrives while it is open in a visible tab: the reader has seen it. Behind another tab they
+  // stay unread until the reader is back.
+  const isVisible = usePageVisible();
+  const unread = conversation?.unreadCount ?? 0;
+  const lastActivityAt = conversation?.lastActivityAt;
   useEffect(() => {
-    if (conversationId) markRead(conversationId);
-  }, [conversationId, markRead]);
+    if (conversationId && isVisible && unread > 0) markRead(conversationId);
+  }, [conversationId, isVisible, unread, lastActivityAt, markRead]);
 
   return (
     <>

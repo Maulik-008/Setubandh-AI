@@ -1,7 +1,7 @@
 import type { ConversationListItem } from '@setubandh/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { worker } from '../../test/msw';
 import {
@@ -93,7 +93,8 @@ function mockInbox(rows: ConversationListItem[], options: { channels?: object[] 
     // The open conversation (M1-21): its header and an empty thread.
     http.get('/v1/conversations/:id', ({ params }) => {
       const row = rows.find((r) => r.id === params.id);
-      return row ? HttpResponse.json(row) : new HttpResponse(null, { status: 404 });
+      if (!row) return new HttpResponse(null, { status: 404 });
+      return HttpResponse.json(log.reads.includes(row.id) ? { ...row, unreadCount: 0 } : row);
     }),
     http.get('/v1/conversations/:id/messages', () =>
       HttpResponse.json({ data: [], nextCursor: null }),
@@ -247,6 +248,50 @@ describe('inbox list (M1-20)', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Customer 1' })).toBeVisible();
   });
 
+  it('messages that arrive in the open conversation are read at once, but not behind another tab', async () => {
+    let unread = 0;
+    let at = '2026-12-19T10:00:00.000Z';
+    const log = mockInbox([conversation(1)]);
+    worker.use(
+      http.get('/v1/conversations/:id', () =>
+        HttpResponse.json(conversation(1, { unreadCount: unread, lastActivityAt: at })),
+      ),
+      http.post('/v1/conversations/:id/read', ({ params }) => {
+        log.reads.push(String(params.id));
+        unread = 0;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const { realtime } = renderApp(`/inbox/${id(0x1001)}`);
+    await screen.findByRole('heading', { level: 2, name: 'Customer 1' });
+    realtime.serverConnects();
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
+    // Nothing to clear yet, so nothing is sent.
+    expect(log.reads).toEqual([]);
+    const arrives = (minute: number) => {
+      unread = 1;
+      at = `2026-12-19T10:0${minute}:00.000Z`;
+      realtime.push('message.created', {
+        workspaceId: WS_A,
+        conversationId: id(0x1001),
+        messageId: id(0x9000 + minute),
+      });
+    };
+    arrives(1);
+    await waitFor(() => expect(log.reads).toHaveLength(1));
+
+    visibility.mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    arrives(2);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(log.reads).toHaveLength(1);
+    visibility.mockReturnValue('visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(log.reads).toHaveLength(2));
+    visibility.mockRestore();
+  });
+
   it('a failed load shows an error with a retry that works', async () => {
     let fail = true;
     mockInbox([conversation(1)]);
@@ -260,6 +305,59 @@ describe('inbox list (M1-20)', () => {
     fail = false;
     await userEvent.click(await findVisibleByRole('button', 'Try again'));
     expect(await renderedRows()).toHaveLength(1);
+  });
+
+  it('a refetch that fails keeps the list on screen', async () => {
+    let fail = false;
+    let refused = 0;
+    mockInbox([conversation(1)]);
+    worker.use(
+      http.get('/v1/conversations', () => {
+        if (!fail) return undefined;
+        refused += 1;
+        return apiError(429, 'RATE_LIMITED', 'Too many requests. Wait a moment and try again.');
+      }),
+    );
+    const { realtime } = renderApp('/inbox');
+    await renderedRows();
+    realtime.serverConnects();
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
+    fail = true;
+    realtime.push('message.created', {
+      workspaceId: WS_A,
+      conversationId: id(0x1001),
+      messageId: 'm1',
+    });
+    await waitFor(() => expect(refused).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await renderedRows()).toHaveLength(1);
+    expect(screen.queryByText('Check your connection, then try again.')).toBeNull();
+  });
+
+  it('a next page that fails says so once, and loads on request', async () => {
+    let fail = true;
+    let asked = 0;
+    mockInbox(Array.from({ length: 60 }, (_, i) => conversation(i + 1)));
+    worker.use(
+      http.get('/v1/conversations', ({ request }) => {
+        if (!new URL(request.url).searchParams.get('cursor')) return undefined;
+        asked += 1;
+        return fail ? apiError(429, 'RATE_LIMITED', 'Too many requests.') : undefined;
+      }),
+    );
+    renderApp('/inbox');
+    const nav = await list();
+    await renderedRows();
+    nav.scrollTop = nav.scrollHeight;
+    expect(await screen.findByText('The next conversations did not load.')).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(asked).toBe(1);
+    fail = false;
+    await userEvent.click(within(nav).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() =>
+      expect(screen.queryByText('The next conversations did not load.')).toBeNull(),
+    );
   });
 
   it('AC: thousands of conversations: few rows in the DOM, next pages load while scrolling', async () => {

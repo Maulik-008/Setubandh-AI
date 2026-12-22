@@ -53,7 +53,9 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
 
     realtime.push('message.created', { workspaceId: WS_A, conversationId: 'c1', messageId: 'm1' });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: [WS_A, 'conversations'] });
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: [WS_A, 'conversations'] }),
+    );
 
     (await findVisibleByRole('button', /Kesari Threads/)).focus();
     await userEvent.keyboard('{Enter}');
@@ -122,6 +124,14 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Colour mode' })).toBeNull();
     await userEvent.click(await screen.findByRole('button', { name: /navigation|menu$/i }));
     expect(await findVisibleByRole('radiogroup', 'Colour mode')).toBeVisible();
+    // The menu draws its own copy of the bar's heading; the title must not move there and vanish.
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('radiogroup', { name: 'Colour mode' })).toBeNull(),
+    );
+    const titles = screen.getAllByRole('heading', { level: 1, name: 'Inbox' });
+    expect(titles).toHaveLength(1);
+    expect(titles[0]).toBeVisible();
   });
 
   it('sets my availability from the profile menu', async () => {

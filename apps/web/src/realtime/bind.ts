@@ -1,10 +1,11 @@
 import type {
   ClientToServerEvents,
+  ContactResponse,
   NotificationCreatedEvent,
   RealtimeAck,
   ServerToClientEvents,
 } from '@setubandh/shared';
-import type { QueryClient } from '@tanstack/react-query';
+import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
 import type { Socket } from 'socket.io-client';
 import type { PresenceStore } from './presence';
 
@@ -34,6 +35,12 @@ export const notificationKeys = {
   preferences: (workspaceId: string) => [workspaceId, 'notification-preferences'] as const,
 };
 
+/**
+ * A busy shop gets many events a minute. The first refetches at once; the rest are gathered into
+ * one refetch per window, so an agent stays well inside the API's limit of 300 requests a minute.
+ */
+const GATHER_MS = 1500;
+
 interface BindOptions {
   queryClient: QueryClient;
   /** The active workspace at the moment an event arrives. */
@@ -42,17 +49,91 @@ interface BindOptions {
   refresh: () => Promise<boolean>;
   /** Delay before retrying after a refused handshake; tests pass 0. */
   retryDelayMs?: number;
+  /** How long events after the first are gathered before one refetch. */
+  gatherMs?: number;
   /** Who else is in the open thread (M1-23). */
   presence?: PresenceStore;
   /** A notification for me arrived (M1-29): the provider plays the sound when it is on. */
   onNotification?: (event: NotificationCreatedEvent) => void;
 }
 
+interface InboxEvent {
+  workspaceId: string;
+  conversationId: string;
+}
+
+/** Refetches what inbox events touched: at once for the first, then once per window. */
+function gatherInboxEvents(queryClient: QueryClient, gatherMs: number) {
+  let workspaceId = '';
+  let changed = new Set<string>();
+  let statusMoved = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Per query under `conversations`: did these events touch it? Unknown kinds say yes. */
+  const isTouched = (query: Query, ids: Set<string>, threads: Set<string>) => {
+    const [, , kind, id, part] = query.queryKey as (string | undefined)[];
+    // Notes have their own event.
+    if (kind === 'thread') return part !== 'notes' && (ids.has(id!) || threads.has(id!));
+    if (ids.size === 0) return false;
+    if (kind === 'one') return ids.has(id!);
+    if (kind === 'contact') {
+      const contact = query.state.data as ContactResponse | undefined;
+      return !contact || contact.conversations.some((c) => ids.has(c.id));
+    }
+    return true;
+  };
+
+  /** A list that has loaded many pages refetches them all, so it waits that much longer. */
+  const loadedPages = () =>
+    Math.max(
+      1,
+      ...queryClient
+        .getQueryCache()
+        .findAll({ queryKey: inboxKeys.conversations(workspaceId), type: 'active' })
+        .map(
+          (q) => (q.state.data as Partial<InfiniteData<unknown>> | undefined)?.pages?.length ?? 0,
+        ),
+    );
+
+  const flush = () => {
+    timer = undefined;
+    if (changed.size === 0 && statusMoved.size === 0) return;
+    const [ids, threads] = [changed, statusMoved];
+    changed = new Set();
+    statusMoved = new Set();
+    void queryClient.invalidateQueries({
+      queryKey: inboxKeys.conversations(workspaceId),
+      predicate: (query) => isTouched(query, ids, threads),
+    });
+    timer = setTimeout(flush, gatherMs * loadedPages());
+  };
+
+  const add = (set: () => Set<string>, event: InboxEvent) => {
+    if (event.workspaceId !== workspaceId) {
+      // Another workspace is open now: what was gathered for the last one no longer matters here.
+      clearTimeout(timer);
+      timer = undefined;
+      changed = new Set();
+      statusMoved = new Set();
+      workspaceId = event.workspaceId;
+    }
+    set().add(event.conversationId);
+    if (!timer) flush();
+  };
+
+  return {
+    changed: (event: InboxEvent) => add(() => changed, event),
+    statusMoved: (event: InboxEvent) => add(() => statusMoved, event),
+    stop: () => clearTimeout(timer),
+  };
+}
+
 /**
  * Wires one socket to the query cache (M1-19):
  * - on (re)connect, join the active workspace; after a reconnect, refetch what is on screen,
  *   because events sent while offline are not replayed;
- * - `message.created` / `conversation.updated` mark that workspace's inbox queries stale;
+ * - `message.created` / `conversation.updated` mark the lists and that conversation stale, in
+ *   bursts (`GATHER_MS`); other open threads are left alone;
  * - a refused handshake, or the server closing the socket when the token expires, refreshes the
  *   session and reconnects with the new token.
  * Returns `join`, to call when the active workspace changes, and `unbind`.
@@ -119,20 +200,17 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
     // The server closes the socket when the access token expires; Socket.IO does not retry that.
     if (reason === 'io server disconnect') reauthenticate();
   };
-  const onInboxEvent = (event: { workspaceId: string }) => {
-    if (event.workspaceId !== workspace()) return;
-    void queryClient.invalidateQueries({ queryKey: inboxKeys.conversations(event.workspaceId) });
+  const inbox = gatherInboxEvents(queryClient, options.gatherMs ?? GATHER_MS);
+  const onInboxEvent = (event: InboxEvent) => {
+    if (event.workspaceId === workspace()) inbox.changed(event);
   };
 
   socket.on('connect', onConnect);
   socket.on('connect_error', onConnectError);
   socket.on('disconnect', onDisconnect);
   // Only the ticks moved: refetch that thread, not the list (M1-21).
-  const onStatus = (event: { workspaceId: string; conversationId: string }) => {
-    if (event.workspaceId !== workspace()) return;
-    void queryClient.invalidateQueries({
-      queryKey: inboxKeys.thread(event.workspaceId, event.conversationId),
-    });
+  const onStatus = (event: InboxEvent) => {
+    if (event.workspaceId === workspace()) inbox.statusMoved(event);
   };
 
   socket.on('message.created', onInboxEvent);
@@ -191,6 +269,7 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
     unbind: () => {
       stopped = true;
       clearTimeout(retryTimer);
+      inbox.stop();
       socket.off('connect', onConnect);
       socket.off('connect_error', onConnectError);
       socket.off('disconnect', onDisconnect);

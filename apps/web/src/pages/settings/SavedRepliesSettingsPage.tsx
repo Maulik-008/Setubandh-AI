@@ -45,7 +45,7 @@ export function SavedRepliesSettingsPage() {
     >
       {replies.isPending ? (
         <Skeleton height={120} />
-      ) : replies.isError ? (
+      ) : replies.isLoadingError ? (
         <Banner
           status="error"
           title={message(replies.error, t('settings.loadFailed'))}

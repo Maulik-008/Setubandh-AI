@@ -39,7 +39,7 @@ for (const colorScheme of COLOR_SCHEMES) {
 
     test('paints category cards with the pastel tints', async ({ page, computedColor }) => {
       const card = page
-        .getByText('Reply mode')
+        .getByText('Sender', { exact: true })
         .first()
         .locator('xpath=ancestor::*[contains(@class,"astryx-card")][1]');
       await expect(card).toHaveCSS(

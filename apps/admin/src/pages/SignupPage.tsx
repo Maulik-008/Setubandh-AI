@@ -109,7 +109,7 @@ function ModeSection() {
       </span>
     );
   }
-  if (settings.isError) {
+  if (settings.isLoadingError) {
     return (
       <Banner
         status="error"

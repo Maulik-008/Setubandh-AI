@@ -17,7 +17,7 @@ import {
 } from '@setubandh/shared';
 import { StatusPill, type StatusPillTone } from '@setubandh/ui';
 import { useState, type ReactNode } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router';
+import { Navigate, useParams } from 'react-router';
 import { useTenant, useTenantAction } from '../api/admin';
 import { errorMessage } from '../api/client';
 import { useAdminCan } from '../auth/AdminSession';
@@ -57,7 +57,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** One workspace (M1-30): profile, note and limits, members, channels with health, recent actions. */
 export function TenantDetailPage() {
   const { id = '', tab = 'overview' } = useParams();
-  const navigate = useNavigate();
   const tenant = useTenant(id);
   usePageTitle(tenant.data?.name ?? 'Tenant');
   const canSuspend = useAdminCan('tenants.suspend');
@@ -81,7 +80,7 @@ export function TenantDetailPage() {
       </>
     );
   }
-  if (tenant.isError) {
+  if (tenant.isLoadingError) {
     return (
       <>
         <PageHeader title="Tenant" />
@@ -142,7 +141,8 @@ export function TenantDetailPage() {
 
       <TabList
         value={tab}
-        onChange={(value) => void navigate(tabPath(value))}
+        // Each tab is a link, so the browser's own rules hold (Ctrl-click opens a new tab).
+        onChange={() => undefined}
         size="sm"
         overflow="scroll"
       >

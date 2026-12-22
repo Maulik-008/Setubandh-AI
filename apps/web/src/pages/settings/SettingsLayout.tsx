@@ -2,7 +2,7 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { PageHeader } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
-import { Outlet, useLocation, useNavigate } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 import { useWorkspaceLine } from '../../shell/useWorkspaceLine';
 
 export const SETTINGS_SECTIONS = [
@@ -16,7 +16,6 @@ export const SETTINGS_SECTIONS = [
 /** Settings: one URL per tab (/settings/<section>), so links and browser back work. */
 export function SettingsLayout() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const section = useLocation().pathname.split('/')[2] ?? 'workspace';
   const context = useWorkspaceLine();
   return (
@@ -25,7 +24,8 @@ export function SettingsLayout() {
       <span className="block border-b border-border pb-3">
         <TabList
           value={section}
-          onChange={(value) => void navigate(`/settings/${value}`)}
+          // Each tab is a link, so the browser's own rules hold (Ctrl-click opens a new tab).
+          onChange={() => undefined}
           size="sm"
           overflow="scroll"
         >

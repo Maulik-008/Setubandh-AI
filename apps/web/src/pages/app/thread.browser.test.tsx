@@ -1,6 +1,6 @@
 import type { ConversationListItem, Note, SavedReply, ThreadMessage } from '@setubandh/shared';
 import { screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { worker } from '../../test/msw';
@@ -234,6 +234,26 @@ describe('the thread (M1-21)', () => {
       'motion-safe:animate-pop-in',
     );
     expect(region.getByText('First').closest('li')).not.toHaveClass('motion-safe:animate-pop-in');
+  });
+
+  it('messages that load after the notes are not mistaken for new ones', async () => {
+    const first = message({ type: 'text', text: 'First' });
+    mockThread([first]);
+    worker.use(
+      http.get(`/v1/conversations/${CONVERSATION_ID}/messages`, async () => {
+        await delay(400);
+        return HttpResponse.json({ data: [first], nextCursor: null });
+      }),
+      http.get(`/v1/conversations/${CONVERSATION_ID}/notes`, () =>
+        HttpResponse.json({ data: [note('2026-01-01T08:00:00.000Z', 'Old note')] }),
+      ),
+    );
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const region = within(await thread());
+    expect((await region.findByText('First')).closest('li')).not.toHaveClass(
+      'motion-safe:animate-pop-in',
+    );
+    expect(region.getByText('Old note')).toBeVisible();
   });
 
   it('AC: every inbound type renders, oldest first, with who sent each message', async () => {

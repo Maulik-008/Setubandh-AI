@@ -111,7 +111,7 @@ export function TemplateComposer({
           <Skeleton width="100%" height={36} />
           <Skeleton width="60%" height={16} />
         </span>
-      ) : templates.isError ? (
+      ) : templates.isLoadingError ? (
         <Banner
           status="error"
           title={t('inbox.templates.loadFailed')}

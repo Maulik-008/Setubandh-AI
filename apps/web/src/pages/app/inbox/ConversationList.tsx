@@ -51,13 +51,26 @@ export function ConversationList({ filters, selectedId, search, hasChannels }: P
   });
   const items = virtualizer.getVirtualItems();
   const lastIndex = items.at(-1)?.index ?? -1;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query;
 
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && lastIndex >= rows.length - PREFETCH_ROWS) {
+    // After a failed page the reader decides when to try again; otherwise this would loop.
+    if (
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isFetchNextPageError &&
+      lastIndex >= rows.length - PREFETCH_ROWS
+    ) {
       void fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, lastIndex, rows.length]);
+  }, [
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    lastIndex,
+    rows.length,
+  ]);
 
   // Relative times ("Mon") move on with the clock.
   const [now, setNow] = useState(() => new Date());
@@ -90,7 +103,8 @@ export function ConversationList({ filters, selectedId, search, hasChannels }: P
     );
   }
 
-  if (query.isError) {
+  // Only when there is nothing to show: a refetch that fails keeps the list on screen.
+  if (query.isLoadingError) {
     return (
       <span className="block p-4">
         <Banner
@@ -173,6 +187,12 @@ export function ConversationList({ filters, selectedId, search, hasChannels }: P
           );
         })}
       </ul>
+      {isFetchNextPageError ? (
+        <span className="flex flex-col items-center gap-2 p-4 text-center" role="alert">
+          <span className="text-[13px] text-secondary">{t('inbox.moreFailed')}</span>
+          <Button size="sm" label={t('routeError.retry')} onClick={() => void fetchNextPage()} />
+        </span>
+      ) : null}
       {isFetchingNextPage ? (
         <span className="flex justify-center py-3">
           <Spinner size="sm" aria-label={t('inbox.loadingMore')} />

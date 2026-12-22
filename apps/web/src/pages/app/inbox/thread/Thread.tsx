@@ -72,7 +72,11 @@ export function Thread({ conversationId, contactName, channelType }: Props) {
   }, [messages, notesQuery.data, query.hasNextPage]);
   const ids = useMemo(() => entries.map((e) => e.id), [entries]);
   // A message or note that arrives while the thread is open pops in; what was there does not.
-  const { fresh } = useArrivals(ids, 'end', notesQuery.isPending ? 'loading' : 'ready');
+  const { fresh } = useArrivals(
+    ids,
+    'end',
+    query.isPending || notesQuery.isPending ? 'loading' : 'ready',
+  );
   const scrollRef = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   const lastTop = useRef(0);
@@ -110,7 +114,7 @@ export function Thread({ conversationId, contactName, channelType }: Props) {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [query.isPending, query.isError]);
+  }, [query.isPending, query.isLoadingError]);
 
   const loadEarlier = () => {
     const el = scrollRef.current;
@@ -134,7 +138,8 @@ export function Thread({ conversationId, contactName, channelType }: Props) {
     );
   }
 
-  if (query.isError) {
+  // Only when there is nothing to show: a refetch that fails keeps the messages on screen.
+  if (query.isLoadingError) {
     return (
       <span className="block p-6">
         <Banner
@@ -171,7 +176,12 @@ export function Thread({ conversationId, contactName, channelType }: Props) {
       {/* A short conversation sits at the bottom, by the composer, like any chat. */}
       <span className="flex min-h-full flex-col justify-end">
         {query.hasNextPage ? (
-          <span className="flex justify-center pb-4">
+          <span className="flex flex-col items-center gap-2 pb-4">
+            {query.isFetchNextPageError ? (
+              <span role="alert" className="text-[13px] text-secondary">
+                {t('inbox.thread.earlierFailed')}
+              </span>
+            ) : null}
             <Button
               size="sm"
               label={t('inbox.thread.earlier')}

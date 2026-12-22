@@ -38,7 +38,7 @@ export function WebhookDetailPage() {
       </>
     );
   }
-  if (event.isError) {
+  if (event.isLoadingError) {
     return (
       <>
         <PageHeader title="Webhook event" />

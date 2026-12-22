@@ -31,7 +31,7 @@ export function NotificationsSection() {
       title={t('notifications.settings.title')}
       description={t('notifications.settings.lead')}
     >
-      {prefs.isError ? (
+      {prefs.isLoadingError ? (
         <Banner
           status="error"
           title={

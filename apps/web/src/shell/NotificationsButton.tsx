@@ -118,7 +118,7 @@ export function NotificationsButton() {
   let body;
   if (list.isPending) {
     body = <Skeleton height={120} />;
-  } else if (list.isError) {
+  } else if (list.isLoadingError) {
     body = (
       <Banner
         status="error"

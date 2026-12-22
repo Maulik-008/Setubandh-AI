@@ -159,7 +159,7 @@ export function ChannelRow({
             note={
               health.isFetching
                 ? t('settings.channels.refreshing')
-                : health.isError
+                : health.isLoadingError
                   ? t('settings.channels.refreshFailed')
                   : null
             }

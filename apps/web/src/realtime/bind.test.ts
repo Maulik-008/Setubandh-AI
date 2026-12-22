@@ -41,7 +41,7 @@ const setup = (workspace: { id: string | null } = { id: 'ws-a' }) => {
     presence,
   });
   const keys = () => invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-  return { socket, binding, refresh, keys, workspace, presence };
+  return { queryClient, invalidate, socket, binding, refresh, keys, workspace, presence };
 };
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -63,32 +63,113 @@ describe('bindRealtime (M1-19)', () => {
     expect(socket.joins).toEqual([]);
   });
 
-  it('marks the inbox queries of the active workspace stale on each event', () => {
-    const { socket, keys } = setup();
+  /** Seeds the inbox queries, sends events, and says which became stale. */
+  const inboxAfter = (send: (socket: FakeSocket) => void) => {
+    const { socket, queryClient, invalidate } = setup();
+    invalidate.mockRestore();
+    const base = ['ws-a', 'conversations'];
+    const keys = {
+      list: [...base, 'list', { view: 'all' }],
+      counts: [...base, 'counts', null],
+      home: [...base, 'home'],
+      one: [...base, 'one', 'c1'],
+      thread: [...base, 'thread', 'c1'],
+      notes: [...base, 'thread', 'c1', 'notes'],
+      contact: [...base, 'contact', 'p1'],
+      otherThread: [...base, 'thread', 'c2'],
+      otherOne: [...base, 'one', 'c2'],
+      otherContact: [...base, 'contact', 'p2'],
+      elsewhere: ['ws-b', 'conversations', 'counts', null],
+    };
+    for (const key of Object.values(keys)) queryClient.setQueryData(key, {});
+    queryClient.setQueryData(keys.contact, { conversations: [{ id: 'c1' }] });
+    queryClient.setQueryData(keys.otherContact, { conversations: [{ id: 'c2' }] });
     socket.serverConnects();
-    socket.emit('message.created', { workspaceId: 'ws-a', conversationId: 'c1', messageId: 'm1' });
-    socket.emit('conversation.updated', { workspaceId: 'ws-a', conversationId: 'c1' });
-    socket.emit('message.created', {
-      workspaceId: 'ws-other',
-      conversationId: 'c',
-      messageId: 'm',
-    });
-    expect(keys()).toEqual([
-      ['ws-a', 'conversations'],
-      ['ws-a', 'conversations'],
+    send(socket);
+    const stale = () =>
+      Object.entries(keys)
+        .filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated)
+        .map(([name]) => name);
+    return { stale, queryClient, keys, socket };
+  };
+  const created = (conversationId: string, workspaceId = 'ws-a') => ({
+    workspaceId,
+    conversationId,
+    messageId: 'm1',
+  });
+
+  it('an event marks the lists and its own conversation stale, not the other threads', () => {
+    expect(inboxAfter((s) => s.emit('message.created', created('c1'))).stale()).toEqual([
+      'list',
+      'counts',
+      'home',
+      'one',
+      'thread',
+      'contact',
     ]);
+    expect(inboxAfter((s) => s.emit('conversation.updated', created('c2'))).stale()).toEqual([
+      'list',
+      'counts',
+      'home',
+      'otherThread',
+      'otherOne',
+      'otherContact',
+    ]);
+    expect(inboxAfter((s) => s.emit('message.created', created('c1', 'ws-other'))).stale()).toEqual(
+      [],
+    );
   });
 
   it('refetches only the thread when a message status moves (M1-21)', () => {
-    const { socket, keys } = setup();
-    socket.serverConnects();
-    socket.emit('message.status', {
-      workspaceId: 'ws-a',
-      conversationId: 'c1',
-      messageId: 'm1',
-      status: 'delivered',
-    });
-    expect(keys()).toEqual([['ws-a', 'conversations', 'thread', 'c1']]);
+    const { stale } = inboxAfter((s) =>
+      s.emit('message.status', { ...created('c1'), status: 'delivered' }),
+    );
+    expect(stale()).toEqual(['thread']);
+  });
+
+  it('a burst of events costs two refetches: one at once and one for the rest', () => {
+    vi.useFakeTimers();
+    try {
+      const { socket, invalidate, queryClient } = setup();
+      socket.serverConnects();
+      for (let i = 0; i < 50; i += 1) socket.emit('message.created', created(`c${i}`));
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1500);
+      expect(invalidate).toHaveBeenCalledTimes(2);
+      // The second one covers every conversation of the burst.
+      const { predicate } = invalidate.mock.calls[1]![0]!;
+      queryClient.setQueryData(['ws-a', 'conversations', 'thread', 'c49'], {});
+      const query = queryClient.getQueryCache().find({
+        queryKey: ['ws-a', 'conversations', 'thread', 'c49'],
+      });
+      expect(predicate!(query as never)).toBe(true);
+      vi.advanceTimersByTime(60_000);
+      expect(invalidate).toHaveBeenCalledTimes(2);
+      // Quiet again, so the next event is live at once.
+      socket.emit('message.created', created('c1'));
+      expect(invalidate).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('events gathered for one workspace are dropped when another one is opened', () => {
+    vi.useFakeTimers();
+    try {
+      const { socket, invalidate, workspace } = setup();
+      socket.serverConnects();
+      socket.emit('message.created', created('c1'));
+      socket.emit('message.created', created('c2'));
+      workspace.id = 'ws-b';
+      socket.emit('message.created', created('c3', 'ws-b'));
+      vi.advanceTimersByTime(5000);
+      expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toEqual([
+        ['ws-a', 'conversations'],
+        ['ws-b', 'conversations'],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refetches only that conversation’s notes when a teammate adds one (M1-21)', () => {
