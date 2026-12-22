@@ -24,6 +24,7 @@ describe('home summary schema (M1-28)', () => {
       channelType: 'whatsapp',
       preview: null,
       waitingSince: '2026-12-20T10:00:00.000Z',
+      windowExpiresAt: null,
     };
     const items = Array.from({ length: HOME_WAITING_MAX + 1 }, () => item);
     expect(

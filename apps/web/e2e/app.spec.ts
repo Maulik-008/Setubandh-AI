@@ -212,6 +212,7 @@ for (const colorScheme of COLOR_SCHEMES) {
               channelType: type,
               preview: 'Is the silk dupatta in stock?',
               waitingSince: ago(minutes as number),
+              windowExpiresAt: ago((minutes as number) - 24 * 60),
             })),
           },
           checklist: {

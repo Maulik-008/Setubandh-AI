@@ -2,7 +2,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import type { HomeMetrics } from '@setubandh/shared';
-import { StatTile } from '@setubandh/ui';
+import { CountUp, StatTile } from '@setubandh/ui';
 import { MessageCirclePlus, MessagesSquare, Timer, UserRoundX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDuration } from './duration';
@@ -21,7 +21,9 @@ export function HomeNumbers({ metrics }: { metrics: HomeMetrics | null }) {
       new Date(iso),
     );
   const count = new Intl.NumberFormat(i18n.language);
-  const value = (n: number | undefined) => (n === undefined ? '–' : count.format(n));
+  // Counts up once, the first time Home shows it (redesign phase 7).
+  const value = (id: string, n: number | undefined) =>
+    n === undefined ? '–' : <CountUp id={`home.${id}`} value={n} format={(v) => count.format(v)} />;
   return (
     <section aria-labelledby="home-today">
       <Stack gap={3}>
@@ -42,7 +44,7 @@ export function HomeNumbers({ metrics }: { metrics: HomeMetrics | null }) {
               hue="amber"
               icon={MessagesSquare}
               label={t('home.today.open')}
-              value={value(metrics?.openCount)}
+              value={value('open', metrics?.openCount)}
               hint={t('home.today.openNote')}
             />
           </li>
@@ -51,7 +53,7 @@ export function HomeNumbers({ metrics }: { metrics: HomeMetrics | null }) {
               hue="violet"
               icon={UserRoundX}
               label={t('home.today.unassigned')}
-              value={value(metrics?.unassignedCount)}
+              value={value('unassigned', metrics?.unassignedCount)}
               hint={t('home.today.unassignedNote')}
             />
           </li>
@@ -61,7 +63,7 @@ export function HomeNumbers({ metrics }: { metrics: HomeMetrics | null }) {
               hue="blue"
               icon={MessageCirclePlus}
               label={t('home.today.newToday')}
-              value={value(metrics?.newToday)}
+              value={value('newToday', metrics?.newToday)}
               hint={t('home.today.newTodayNote')}
             />
           </li>

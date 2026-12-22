@@ -15,7 +15,7 @@ import {
   MessageCircle,
   MessagesSquare,
   Sparkles,
-  UserRound,
+  Workflow,
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
@@ -26,8 +26,8 @@ const CATEGORIES: { hue: CategoryHue; label: string; meaning: string; icon: Luci
   { hue: 'emerald', label: 'WhatsApp', meaning: 'Channel', icon: MessageCircle },
   { hue: 'coral', label: 'Instagram', meaning: 'Channel', icon: AtSign },
   { hue: 'blue', label: 'Messenger', meaning: 'Channel', icon: MessagesSquare },
-  { hue: 'violet', label: 'AI', meaning: 'Reply mode', icon: Bot },
-  { hue: 'teal', label: 'Human', meaning: 'Reply mode', icon: UserRound },
+  { hue: 'violet', label: 'AI', meaning: 'Sender', icon: Bot },
+  { hue: 'teal', label: 'Automation', meaning: 'Sender', icon: Workflow },
   { hue: 'amber', label: 'New lead', meaning: 'Pipeline stage', icon: Sparkles },
 ];
 

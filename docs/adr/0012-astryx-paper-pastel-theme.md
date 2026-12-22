@@ -30,25 +30,25 @@ Everything below was checked against the installed release with `astryx docs tok
 
 Astryx owns the names, Paper & Pastel the values. A test asserts that every name the theme sets exists in Astryx's `tokenVars`.
 
-| Astryx token | Paper & Pastel token |
-|---|---|
-| `--color-background-body` | `background` (paper white / ink black) |
-| `--color-background-surface`, `--color-background-card` | `card` (= `surface-1`) |
-| `--color-background-popover`, `--color-background-muted` | `popover`, `muted` |
-| `--color-text-primary`, `--color-text-secondary` | `foreground`, `muted-foreground` |
-| `--color-accent`, `--color-text-accent`, `--color-icon-accent`, `--color-on-accent` | `primary` (cobalt), `primary-foreground` |
-| Focus ring | `--focus-outline-color` already defaults to `var(--color-accent)`, so it is the cobalt `--ring`; `--focus-outline-offset: 2px` |
-| `--color-border` | `border` (the hairline) |
-| `--color-border-emphasized` | `input-edge` (3:1 input boundary, WCAG 1.4.11) |
-| `--color-success` / `--color-warning` / `--color-error` (+ `--color-on-*`) | `success` / `warning` / `destructive` (+ `*-foreground`) |
-| `--color-<status>-muted`, `--color-on-<status>-muted`, `--color-text-<status>` | the tint washes and the AA-safe `-ink` text colours. Dark-mode error text uses `chip-coral-ink`, because `destructive-ink` reads 4.36:1 on the dark coral tint |
-| Hue families `--color-{background,text,icon,border}-<hue>` (Badge, Card colours) | `tint-*`, `chip-*-ink`, `accent-*`. Astryx has nine hues; they fold onto the six: blue→blue, purple→violet, green→emerald, red and pink→coral, orange and yellow→amber, teal and cyan→teal |
-| `--color-data-categorical-<color>` | the six `accent-*` hues. Astryx names are `blue orange purple green pink cyan red teal brown indigo`, not Paper & Pastel's; the four extra series repeat a hue, so charts must use at most six series |
-| `--radius-container` / `--radius-page` / `--radius-element` / `--radius-inner` | 24px / 28px / 12px (inputs) / 8px |
-| `--size-element-sm/md/lg` | 36 / 40 / 48px (Paper & Pastel button heights) |
-| `--shadow-low/med/high` | layered soft shadows from `--shadow-color`; nothing uses them at rest |
-| Fonts | `typography.body/heading` = `Geist Variable`, `typography.code` = `Geist Mono Variable` (loaded by `@fontsource-variable/*` in `globals.css`) |
-| Icons | the theme's icon registry draws Lucide at `strokeWidth` 1.75 |
+| Astryx token                                                                        | Paper & Pastel token                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--color-background-body`                                                           | `background` (paper white / ink black)                                                                                                                                                                |
+| `--color-background-surface`, `--color-background-card`                             | `card` (= `surface-1`)                                                                                                                                                                                |
+| `--color-background-popover`, `--color-background-muted`                            | `popover`, `muted`                                                                                                                                                                                    |
+| `--color-text-primary`, `--color-text-secondary`                                    | `foreground`, `muted-foreground`                                                                                                                                                                      |
+| `--color-accent`, `--color-text-accent`, `--color-icon-accent`, `--color-on-accent` | `primary` (cobalt), `primary-foreground`                                                                                                                                                              |
+| Focus ring                                                                          | `--focus-outline-color` already defaults to `var(--color-accent)`, so it is the cobalt `--ring`; `--focus-outline-offset: 2px`                                                                        |
+| `--color-border`                                                                    | `border` (the hairline)                                                                                                                                                                               |
+| `--color-border-emphasized`                                                         | `input-edge` (3:1 input boundary, WCAG 1.4.11)                                                                                                                                                        |
+| `--color-success` / `--color-warning` / `--color-error` (+ `--color-on-*`)          | `success` / `warning` / `destructive` (+ `*-foreground`)                                                                                                                                              |
+| `--color-<status>-muted`, `--color-on-<status>-muted`, `--color-text-<status>`      | the tint washes and the AA-safe `-ink` text colours. Dark-mode error text uses `chip-coral-ink`, because `destructive-ink` reads 4.36:1 on the dark coral tint                                        |
+| Hue families `--color-{background,text,icon,border}-<hue>` (Badge, Card colours)    | `tint-*`, `chip-*-ink`, `accent-*`. Astryx has nine hues; they fold onto the six: blue→blue, purple→violet, green→emerald, red and pink→coral, orange and yellow→amber, teal and cyan→teal            |
+| `--color-data-categorical-<color>`                                                  | the six `accent-*` hues. Astryx names are `blue orange purple green pink cyan red teal brown indigo`, not Paper & Pastel's; the four extra series repeat a hue, so charts must use at most six series |
+| `--radius-container` / `--radius-page` / `--radius-element` / `--radius-inner`      | 24px / 28px / 12px (inputs) / 8px                                                                                                                                                                     |
+| `--size-element-sm/md/lg`                                                           | 36 / 40 / 48px (Paper & Pastel button heights)                                                                                                                                                        |
+| `--shadow-low/med/high`                                                             | layered soft shadows from `--shadow-color`; nothing uses them at rest                                                                                                                                 |
+| Fonts                                                                               | `typography.body/heading` = `Geist Variable`, `typography.code` = `Geist Mono Variable` (loaded by `@fontsource-variable/*` in `globals.css`)                                                         |
+| Icons                                                                               | the theme's icon registry draws Lucide at `strokeWidth` 1.75                                                                                                                                          |
 
 Tokens Astryx has no name for (`cta`, `surface-0..5`, `tint-*`, `chip-*`, `chip-*-ink`, `input-edge`, `on-tint`) live in `packages/ui/styles/paper-pastel-extras.css`, generated from `tokens.ts`, as `--pp-*` variables exposed through `@theme inline`: `bg-cta`, `bg-surface-1`, `bg-tint-violet`, `bg-chip-coral/15`, `text-chip-coral-ink`, `bg-on-tint`. A test checks none of them collides with a name in the Astryx Tailwind bridge. As §13.3.2 says, `text-primary` is the primary text colour (Astryx meaning) and the accent is `text-accent`.
 
@@ -56,12 +56,12 @@ Tokens Astryx has no name for (`cta`, `surface-0..5`, `tint-*`, `chip-*`, `chip-
 
 Astryx 0.7.17 Button variants are `primary | secondary | ghost | destructive` (there is no `outline`).
 
-| Astryx variant | Paper & Pastel style |
-|---|---|
-| `primary` | the **ink `cta` pill**, `cta-foreground` text; the only filled button, one per view |
-| `secondary` (Astryx default) | outline pill: transparent, 1px `input` border, primary text |
-| `ghost` | ghost pill: transparent, primary text |
-| `destructive` | outline pill with error text and border; it is **not** filled, so the ink pill stays the only filled button |
+| Astryx variant               | Paper & Pastel style                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `primary`                    | the **ink `cta` pill**, `cta-foreground` text; the only filled button, one per view                         |
+| `secondary` (Astryx default) | outline pill: transparent, 1px `input` border, primary text                                                 |
+| `ghost`                      | ghost pill: transparent, primary text                                                                       |
+| `destructive`                | outline pill with error text and border; it is **not** filled, so the ink pill stays the only filled button |
 
 All buttons and badges are pills (`borderRadius: 9999px`); inputs keep `--radius-element` (12px). Status badges use the pale fill with ink text, never a strong fill. These are `components` overrides in the theme, so no page styles a button.
 

@@ -1,13 +1,7 @@
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Item } from '@astryxdesign/core/Item';
-import {
-  canSendFreeform,
-  WINDOW_WARNING_MS,
-  windowState,
-  type ChannelType,
-  type ConversationListItem,
-} from '@setubandh/shared';
+import type { ChannelType, ConversationListItem } from '@setubandh/shared';
 import {
   avatarName,
   CATEGORY_BADGE_VARIANT,
@@ -20,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { CHANNEL_HUE, CHANNEL_ICON } from '../../../channels/channelIcons';
 import { windowRing } from '../../../channels/ChannelChip';
 import { formatActivity } from './format';
-import { windowSpan } from './thread/useWindow';
+import { windowNote } from './windowNote';
 
 /** Static class lists per channel: never built by concatenating a hue (Tailwind must see them). */
 export const CHANNEL_BADGE: Record<ChannelType, string> = {
@@ -57,21 +51,15 @@ export function ConversationRow({ conversation: c, href, isSelected, now }: Prop
   const unread = c.unreadCount > 0;
   const channelName = t(`inbox.channels.${c.channel.type}`);
   // M1-22: only open conversations need the warning; a resolved one is not waiting for a reply.
-  const subject = { channelType: c.channel.type, windowExpiresAt: c.windowExpiresAt };
-  const closed = c.status !== 'resolved' && !canSendFreeform(subject, now);
+  const { closed, soon: soonLabel } =
+    c.status === 'resolved'
+      ? { closed: false, soon: null }
+      : windowNote({ channelType: c.channel.type, windowExpiresAt: c.windowExpiresAt }, now, t);
   // Redesign: the avatar sits in the 24-hour ring; a resolved conversation is waiting on no one.
   const ring =
     c.status === 'resolved'
       ? { tone: 'none' as const, remaining: 0 }
       : windowRing(c.channel.type, c.windowExpiresAt, now);
-  const msLeft = windowState(subject, now).msLeft;
-  const soon =
-    c.status !== 'resolved' && msLeft !== null && msLeft > 0 && msLeft < WINDOW_WARNING_MS;
-  const soonLabel = soon
-    ? t('inbox.window.left', {
-        amount: t(`inbox.window.${windowSpan(msLeft).unit}`, { count: windowSpan(msLeft).count }),
-      })
-    : null;
   return (
     <Item
       href={href}

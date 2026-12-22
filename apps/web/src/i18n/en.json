@@ -300,7 +300,8 @@
       "storyMention": "Mentioned you in their story",
       "viewStory": "View story",
       "sharedPost": "Shared a post",
-      "openPost": "Open post"
+      "openPost": "Open post",
+      "start": "Your {{channel}} conversation with {{name}} starts here."
     },
     "composer": {
       "label": "Reply to {{name}}",

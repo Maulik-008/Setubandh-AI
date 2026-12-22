@@ -7,19 +7,20 @@ import { useTranslation } from 'react-i18next';
 import { MessageContent } from './MessageContent';
 
 // Bubbles per requirements §13: the customer on bordered paper at the start; the team at the
-// end, tinted by who sent it, with a label naming them (FR-INBOX-10: never ambiguous).
+// end, tinted by who sent it (ADR 0014: the team blue, automation teal), with a label naming them
+// (FR-INBOX-10: never ambiguous).
 
 const BUBBLE = 'max-w-[min(34rem,86%)] px-4 py-2.5 text-sm leading-relaxed';
 // The customer on the surface ramp; the team on its hue tint (redesign: less outline noise).
 const BUBBLE_IN = [BUBBLE, 'rounded-[18px] rounded-ss-[6px] bg-surface-2'].join(' ');
-const BUBBLE_AGENT = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-teal'].join(' ');
+const BUBBLE_AGENT = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-blue'].join(' ');
 const BUBBLE_AI = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-violet'].join(' ');
-const BUBBLE_AUTOMATION = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-blue'].join(' ');
+const BUBBLE_AUTOMATION = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-teal'].join(' ');
 const BUBBLE_OUTSIDE = [BUBBLE, 'rounded-[18px] rounded-se-[6px] bg-tint-amber'].join(' ');
 const LABEL = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px]';
-const LABEL_AGENT = [LABEL, 'bg-chip-teal/15 text-chip-teal-ink'].join(' ');
+const LABEL_AGENT = [LABEL, 'bg-chip-blue/15 text-chip-blue-ink'].join(' ');
 const LABEL_AI = [LABEL, 'bg-chip-violet/15 text-chip-violet-ink'].join(' ');
-const LABEL_AUTOMATION = [LABEL, 'bg-chip-blue/15 text-chip-blue-ink'].join(' ');
+const LABEL_AUTOMATION = [LABEL, 'bg-chip-teal/15 text-chip-teal-ink'].join(' ');
 const LABEL_OUTSIDE = [LABEL, 'bg-chip-amber/15 text-chip-amber-ink'].join(' ');
 const ROW_IN = 'flex flex-col items-start gap-1';
 const ROW_OUT = 'flex flex-col items-end gap-1';
@@ -33,12 +34,14 @@ const STATUS_ICON: Record<MessageStatus, LucideIcon> = {
   read: CheckCheck,
   failed: CircleAlert,
 };
+// The ticks turn to the read colour softly when the customer opens the message.
+const TICKS = 'inline-flex transition-colors duration-300';
 const STATUS_CLASS: Record<MessageStatus, string> = {
-  queued: 'inline-flex',
-  sent: 'inline-flex',
-  delivered: 'inline-flex',
-  read: 'inline-flex text-accent',
-  failed: 'inline-flex text-chip-coral-ink',
+  queued: TICKS,
+  sent: TICKS,
+  delivered: TICKS,
+  read: [TICKS, 'text-accent'].join(' '),
+  failed: [TICKS, 'text-chip-coral-ink'].join(' '),
 };
 
 /** Delivery ticks with their meaning as text, so status is never carried by an icon alone. */

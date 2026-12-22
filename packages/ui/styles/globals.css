@@ -31,15 +31,16 @@
   --animate-row-in: row-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-breathe: breathe 1.4s ease-in-out infinite;
 
+  /* Both start faint, never invisible: what just arrived can be read from the first frame. */
   @keyframes pop-in {
     from {
-      opacity: 0;
+      opacity: 0.25;
       transform: translateY(6px) scale(0.97);
     }
   }
   @keyframes row-in {
     from {
-      opacity: 0;
+      opacity: 0.25;
       transform: translateY(-10px);
     }
   }

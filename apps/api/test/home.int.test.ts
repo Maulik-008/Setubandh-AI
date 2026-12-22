@@ -170,7 +170,7 @@ describe('home: the summary (M1-28)', () => {
       name: string,
       firstMinutesAgo: number,
       more: Array<{ minutesAgo: number; out?: 'agent' | 'outside' | 'system'; failed?: boolean }>,
-      opts: { status?: 'open' | 'resolved'; assignee?: string } = {},
+      opts: { status?: 'open' | 'resolved'; assignee?: string; windowEnd?: Date | null } = {},
     ) => {
       const { conversationId } = await seedConversation(t.db.adminUrl, workspaceId, {
         channelId,
@@ -179,6 +179,7 @@ describe('home: the summary (M1-28)', () => {
         lastActivityAt: at(firstMinutesAgo),
         status: opts.status,
         assigneeMembershipId: opts.assignee ?? null,
+        windowExpiresAt: opts.windowEnd,
       });
       for (const m of more) {
         await seedMessage(t.db.adminUrl, workspaceId, {
@@ -193,12 +194,14 @@ describe('home: the summary (M1-28)', () => {
       }
       return conversationId;
     };
-    const unanswered = await conv('Unanswered', 90, [{ minutesAgo: 80 }]);
-    const askedAgain = await conv('Asked again', 120, [
-      { minutesAgo: 100, out: 'agent' },
-      { minutesAgo: 20 },
-      { minutesAgo: 10 },
-    ]);
+    const windowEnd = at(80 - 24 * 60);
+    const unanswered = await conv('Unanswered', 90, [{ minutesAgo: 80 }], { windowEnd });
+    const askedAgain = await conv(
+      'Asked again',
+      120,
+      [{ minutesAgo: 100, out: 'agent' }, { minutesAgo: 20 }, { minutesAgo: 10 }],
+      { windowEnd: null },
+    );
     await conv('Answered outside', 30, [{ minutesAgo: 25, out: 'outside' }]);
     const failedReply = await conv('Reply failed', 40, [
       { minutesAgo: 35, out: 'agent', failed: true },
@@ -225,6 +228,9 @@ describe('home: the summary (M1-28)', () => {
       contactName: 'Unanswered',
       channelType: 'whatsapp',
     });
+    // Redesign phase 7: the row draws its reply window, so it needs the exact end (or null).
+    expect(byId.get(unanswered)!.windowExpiresAt).toBe(windowEnd.toISOString());
+    expect(byId.get(askedAgain)!.windowExpiresAt).toBeNull();
 
     // An Agent sees their own and unassigned conversations, not a teammate's.
     const theirs = (await summary(asha)).waiting;

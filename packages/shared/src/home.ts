@@ -23,6 +23,8 @@ export const homeWaitingItemSchema = z.object({
   channelType: z.enum(CHANNEL_TYPES),
   preview: z.string().nullable(),
   waitingSince: z.iso.datetime(),
+  /** When the reply window ends (redesign phase 7): the ring on the row. Null: not started. */
+  windowExpiresAt: z.iso.datetime().nullable(),
 });
 export type HomeWaitingItem = z.infer<typeof homeWaitingItemSchema>;
 

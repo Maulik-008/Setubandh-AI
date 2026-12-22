@@ -165,6 +165,7 @@ export class ConversationsRepository {
         channel_type: string;
         preview: string | null;
         waiting_since: string;
+        window_expires_at: string | null;
         total: number;
       }>(sql`
         WITH open_conv AS (
@@ -196,7 +197,7 @@ export class ConversationsRepository {
         )
         SELECT r.conversation_id AS id, ${contacts.name} AS contact_name,
                ${channels.type} AS channel_type, ${conversations.lastMessagePreview} AS preview,
-               r.waiting_since, r.total
+               r.waiting_since, ${conversations.windowExpiresAt} AS window_expires_at, r.total
         FROM ranked r
         INNER JOIN ${conversations} ON ${conversations.id} = r.conversation_id
         INNER JOIN ${contacts} ON ${contacts.id} = ${conversations.contactId}
@@ -212,6 +213,7 @@ export class ConversationsRepository {
         channelType: r.channel_type,
         preview: r.preview,
         waitingSince: new Date(r.waiting_since),
+        windowExpiresAt: r.window_expires_at ? new Date(r.window_expires_at) : null,
       })),
     };
   }

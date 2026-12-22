@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../api/client';
 import { useConversations, type InboxFilters } from '../../../api/inbox';
+import { useArrivals } from '../../../components/useArrivals';
 import { ConversationRow } from './ConversationRow';
 import { INBOX_LIST_ID } from './InboxToolbar';
 
@@ -33,6 +34,10 @@ export function ConversationList({ filters, selectedId, search, hasChannels }: P
   const { t } = useTranslation();
   const query = useConversations(filters);
   const rows = useMemo(() => query.data?.pages.flatMap((p) => p.data) ?? [], [query.data]);
+  // A new conversation slides in at the top (redesign phase 7). Once shown it is a normal row, so
+  // scrolling away and back does not replay it.
+  const ids = useMemo(() => rows.map((c) => c.id), [rows]);
+  const arrived = useArrivals(ids, 'start', `${JSON.stringify(filters)}:${query.isPending}`);
   const scrollRef = useRef<HTMLElement>(null);
   // TanStack Virtual's API cannot be memoised by the React compiler; it skips this component,
   // which re-renders on scroll anyway.
@@ -151,12 +156,19 @@ export function ConversationList({ filters, selectedId, search, hasChannels }: P
               className="absolute inset-x-0 top-0 px-2 py-0.5"
               style={{ transform: `translateY(${item.start}px)` }}
             >
-              <ConversationRow
-                conversation={conversation}
-                href={`/inbox/${conversation.id}${suffix}`}
-                isSelected={conversation.id === selectedId}
-                now={now}
-              />
+              <span
+                className={
+                  arrived.fresh.has(conversation.id) ? 'block motion-safe:animate-row-in' : 'block'
+                }
+                onAnimationEnd={arrived.clear}
+              >
+                <ConversationRow
+                  conversation={conversation}
+                  href={`/inbox/${conversation.id}${suffix}`}
+                  isSelected={conversation.id === selectedId}
+                  now={now}
+                />
+              </span>
             </li>
           );
         })}

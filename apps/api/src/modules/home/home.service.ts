@@ -46,6 +46,7 @@ export class HomeService {
           channelType: w.channelType as ChannelType,
           preview: w.preview,
           waitingSince: w.waitingSince.toISOString(),
+          windowExpiresAt: w.windowExpiresAt?.toISOString() ?? null,
         })),
       },
       checklist,

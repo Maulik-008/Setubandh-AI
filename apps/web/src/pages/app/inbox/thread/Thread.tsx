@@ -1,13 +1,15 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
-import type { Note, ThreadMessage } from '@setubandh/shared';
+import type { ChannelType, Note, ThreadMessage } from '@setubandh/shared';
 import { LineIcon } from '@setubandh/ui';
 import { RotateCcw } from 'lucide-react';
 import { Fragment, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../../api/client';
 import { useNotes, useRetryMessage, useThread } from '../../../../api/inbox';
+import { ChannelChip } from '../../../../channels/ChannelChip';
+import { useArrivals } from '../../../../components/useArrivals';
 import { useCan } from '../../../../workspace/WorkspaceProvider';
 import { MessageItem } from './MessageItem';
 import { NoteItem } from './NoteItem';
@@ -41,13 +43,15 @@ function dayLabel(iso: string, now: Date, locale: string, t: (key: string) => st
 interface Props {
   conversationId: string;
   contactName: string;
+  /** Null until the header has loaded; the start marker waits for it. */
+  channelType: ChannelType | null;
 }
 
 /**
  * The thread (FR-INBOX-10..12), oldest at the top. It opens at the latest message and follows new
  * ones while the reader is at the end; earlier pages load on request, keeping the reader's place.
  */
-export function Thread({ conversationId, contactName }: Props) {
+export function Thread({ conversationId, contactName, channelType }: Props) {
   const { t, i18n } = useTranslation();
   const query = useThread(conversationId);
   const canReply = useCan('inbox.reply');
@@ -66,6 +70,9 @@ export function Thread({ conversationId, contactName }: Props) {
       ...notes.map((n): Entry => ({ kind: 'note', id: n.id, at: n.createdAt, note: n })),
     ].sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at < b.at ? -1 : 1));
   }, [messages, notesQuery.data, query.hasNextPage]);
+  const ids = useMemo(() => entries.map((e) => e.id), [entries]);
+  // A message or note that arrives while the thread is open pops in; what was there does not.
+  const { fresh } = useArrivals(ids, 'end', notesQuery.isPending ? 'loading' : 'ready');
   const scrollRef = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   const lastTop = useRef(0);
@@ -161,58 +168,80 @@ export function Thread({ conversationId, contactName }: Props) {
       }}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
     >
-      {query.hasNextPage ? (
-        <span className="flex justify-center pb-4">
-          <Button
-            size="sm"
-            label={t('inbox.thread.earlier')}
-            isLoading={query.isFetchingNextPage}
-            onClick={loadEarlier}
-          />
-        </span>
-      ) : null}
-      {entries.length === 0 ? (
-        <span className="flex justify-center py-10 text-sm text-secondary">
-          {t('inbox.thread.empty')}
-        </span>
-      ) : null}
-      <span role="log" aria-live="polite" aria-label={t('inbox.thread.logLabel')} className="block">
-        <ol className="flex flex-col gap-3">
-          {entries.map((entry, index) => {
-            const newDay = index === 0 || dayKey(entry.at) !== dayKey(entries[index - 1]!.at);
-            return (
-              <Fragment key={entry.id}>
-                {newDay ? (
-                  <li className="flex justify-center py-1">
-                    <span className="rounded-full bg-surface-1 px-3 py-0.5 font-mono text-[11px] text-secondary">
-                      {dayLabel(entry.at, now, locale, t)}
-                    </span>
+      {/* A short conversation sits at the bottom, by the composer, like any chat. */}
+      <span className="flex min-h-full flex-col justify-end">
+        {query.hasNextPage ? (
+          <span className="flex justify-center pb-4">
+            <Button
+              size="sm"
+              label={t('inbox.thread.earlier')}
+              isLoading={query.isFetchingNextPage}
+              onClick={loadEarlier}
+            />
+          </span>
+        ) : null}
+        {!query.hasNextPage && entries.length > 0 && channelType ? (
+          <span
+            className="flex flex-col items-center gap-2 px-4 pt-6 pb-5 text-center"
+            data-testid="thread-start"
+          >
+            <ChannelChip type={channelType} size="lg" />
+            <span className="text-[13px] text-balance text-secondary">
+              {t('inbox.thread.start', {
+                name: contactName,
+                channel: t(`inbox.channels.${channelType}`),
+              })}
+            </span>
+          </span>
+        ) : null}
+        {entries.length === 0 ? (
+          <span className="flex justify-center py-10 text-sm text-secondary">
+            {t('inbox.thread.empty')}
+          </span>
+        ) : null}
+        <span
+          role="log"
+          aria-live="polite"
+          aria-label={t('inbox.thread.logLabel')}
+          className="block"
+        >
+          <ol className="flex flex-col gap-3">
+            {entries.map((entry, index) => {
+              const newDay = index === 0 || dayKey(entry.at) !== dayKey(entries[index - 1]!.at);
+              return (
+                <Fragment key={entry.id}>
+                  {newDay ? (
+                    <li className="flex justify-center py-1">
+                      <span className="rounded-full bg-surface-1 px-3 py-0.5 font-mono text-[11px] text-secondary">
+                        {dayLabel(entry.at, now, locale, t)}
+                      </span>
+                    </li>
+                  ) : null}
+                  <li className={fresh.has(entry.id) ? 'motion-safe:animate-pop-in' : undefined}>
+                    {entry.kind === 'note' ? (
+                      <NoteItem note={entry.note} />
+                    ) : (
+                      <MessageItem
+                        message={entry.message}
+                        contactName={contactName}
+                        failedAction={
+                          canReply &&
+                          entry.message.direction === 'out' &&
+                          entry.message.status === 'failed' ? (
+                            <RetryButton
+                              conversationId={conversationId}
+                              messageId={entry.message.id}
+                            />
+                          ) : undefined
+                        }
+                      />
+                    )}
                   </li>
-                ) : null}
-                <li>
-                  {entry.kind === 'note' ? (
-                    <NoteItem note={entry.note} />
-                  ) : (
-                    <MessageItem
-                      message={entry.message}
-                      contactName={contactName}
-                      failedAction={
-                        canReply &&
-                        entry.message.direction === 'out' &&
-                        entry.message.status === 'failed' ? (
-                          <RetryButton
-                            conversationId={conversationId}
-                            messageId={entry.message.id}
-                          />
-                        ) : undefined
-                      }
-                    />
-                  )}
-                </li>
-              </Fragment>
-            );
-          })}
-        </ol>
+                </Fragment>
+              );
+            })}
+          </ol>
+        </span>
       </span>
     </section>
   );

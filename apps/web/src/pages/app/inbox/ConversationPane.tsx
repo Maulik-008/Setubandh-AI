@@ -157,6 +157,7 @@ export function ConversationPane({
         key={selectedId}
         conversationId={selectedId}
         contactName={conversation?.contact.name ?? t('inbox.pane.customer')}
+        channelType={conversation?.channel.type ?? null}
       />
       <Can
         permission="inbox.reply"

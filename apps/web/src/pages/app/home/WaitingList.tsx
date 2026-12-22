@@ -11,11 +11,13 @@ import {
   HOME_WAIT_WARN_MINUTES,
   type HomeSummary,
 } from '@setubandh/shared';
-import { avatarName, CATEGORY_BADGE_VARIANT, LineIcon } from '@setubandh/ui';
+import { avatarName, CATEGORY_BADGE_VARIANT, LineIcon, WindowRing } from '@setubandh/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CHANNEL_ICON } from '../../../channels/channelIcons';
+import { windowRing } from '../../../channels/ChannelChip';
+import { CHANNEL_HUE, CHANNEL_ICON } from '../../../channels/channelIcons';
 import { CHANNEL_BADGE } from '../inbox/ConversationRow';
+import { windowNote } from '../inbox/windowNote';
 import { formatDuration } from './duration';
 
 /** The wait pill's colour by age: neutral, then amber from 15 minutes, coral from 60. */
@@ -37,7 +39,8 @@ function useNow(intervalMs = 30_000) {
 
 /**
  * Customers waiting for a reply (M1-28, plan §4.3), oldest first. The pill's text says how long;
- * its colour only repeats it.
+ * its colour only repeats it. The ring around the customer is the reply window (redesign phase 7),
+ * said in words when it is nearly over or closed.
  */
 export function WaitingList({ waiting }: { waiting: HomeSummary['waiting'] }) {
   const { t } = useTranslation();
@@ -68,6 +71,7 @@ export function WaitingList({ waiting }: { waiting: HomeSummary['waiting'] }) {
                   Math.floor((now.getTime() - new Date(w.waitingSince).getTime()) / 1000),
                 );
                 const wait = formatDuration(seconds, t);
+                const note = windowNote(w, now, t);
                 return (
                   <li key={w.conversationId}>
                     <Item
@@ -83,17 +87,23 @@ export function WaitingList({ waiting }: { waiting: HomeSummary['waiting'] }) {
                           >
                             {String(index + 1).padStart(2, '0')}
                           </span>
-                          <Avatar
-                            name={avatarName(w.contactName)}
-                            alt={w.contactName}
-                            size="md"
-                            tooltip={false}
-                            status={
-                              <span className={CHANNEL_BADGE[w.channelType]} aria-hidden>
-                                <LineIcon icon={CHANNEL_ICON[w.channelType]} />
-                              </span>
-                            }
-                          />
+                          <WindowRing
+                            {...windowRing(w.channelType, w.windowExpiresAt, now)}
+                            hue={CHANNEL_HUE[w.channelType]}
+                            size={44}
+                          >
+                            <Avatar
+                              name={avatarName(w.contactName)}
+                              alt={w.contactName}
+                              size="md"
+                              tooltip={false}
+                              status={
+                                <span className={CHANNEL_BADGE[w.channelType]} aria-hidden>
+                                  <LineIcon icon={CHANNEL_ICON[w.channelType]} />
+                                </span>
+                              }
+                            />
+                          </WindowRing>
                         </span>
                       }
                       label={<span className="font-medium text-primary">{w.contactName}</span>}
@@ -103,14 +113,25 @@ export function WaitingList({ waiting }: { waiting: HomeSummary['waiting'] }) {
                           <span className="sr-only">
                             {t(`inbox.channels.${w.channelType}`)}.{' '}
                             {t('home.waiting.waitingFor', { wait })}.{' '}
+                            {note.closed ? t('inbox.row.windowClosedSr') : ''}
+                            {note.soon ? `${note.soon}.` : ''}{' '}
                           </span>
                           {w.preview ?? t('inbox.row.noMessages')}
                         </span>
                       }
                       descriptionLines={1}
                       endContent={
-                        <span aria-hidden>
+                        <span className="flex flex-col items-end gap-1" aria-hidden>
                           <Badge variant={waitVariant(seconds / 60)} label={wait} />
+                          {note.closed ? (
+                            <span className="font-mono text-[11px] text-secondary">
+                              {t('inbox.row.windowClosed')}
+                            </span>
+                          ) : note.soon ? (
+                            <span className="font-mono text-[11px] text-chip-amber-ink tabular-nums">
+                              {note.soon}
+                            </span>
+                          ) : null}
                         </span>
                       }
                     />

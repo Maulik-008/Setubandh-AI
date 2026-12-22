@@ -11,11 +11,11 @@ export const CHANNELS: { id: Channel; label: string; hue: CategoryHue }[] = [
   { id: 'messenger', label: 'Messenger', hue: 'blue' },
 ];
 
-/** Requirements §13.5: AI = violet, Human = teal, Assist = blue, always with a text label. */
+/** Requirements §13.5, ADR 0014: AI = violet, Human = blue, Assist = teal, always with a label. */
 export const MODES: Record<Mode, { label: string; hue: CategoryHue }> = {
   ai: { label: 'AI', hue: 'violet' },
-  human: { label: 'Human', hue: 'teal' },
-  assist: { label: 'Assist', hue: 'blue' },
+  human: { label: 'Human', hue: 'blue' },
+  assist: { label: 'Assist', hue: 'teal' },
 };
 
 // A type alias, not an interface: Astryx Table rows must be assignable to Record<string, unknown>.

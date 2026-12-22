@@ -186,6 +186,56 @@ describe('the thread (M1-21)', () => {
     mockWorkspaces();
   });
 
+  it('says where the conversation starts, and only once its first message is loaded (redesign phase 7)', async () => {
+    mockThread(Array.from({ length: 60 }, (_, i) => message({ type: 'text', text: `Line ${i}` })));
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    await screen.findByText('Line 59');
+    expect(screen.queryByTestId('thread-start')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }));
+    const start = await screen.findByTestId('thread-start');
+    expect(start).toHaveTextContent('Your WhatsApp conversation with Meera Iyer starts here.');
+    expect(start.querySelector('[data-channel="whatsapp"]')).not.toBeNull();
+  });
+
+  it('the team replies on blue, the AI on violet, automation on teal (ADR 0014)', async () => {
+    const out = (senderType: ThreadMessage['senderType'], text: string) =>
+      message({ type: 'text', text }, { direction: 'out', senderType, status: 'sent' });
+    mockThread([
+      out('agent', 'By a person'),
+      out('ai', 'By the AI'),
+      out('automation', 'By a rule'),
+    ]);
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const bubble = async (text: string) =>
+      (await within(await thread()).findByText(text)).parentElement!;
+    expect(await bubble('By a person')).toHaveClass('bg-tint-blue');
+    expect(await bubble('By the AI')).toHaveClass('bg-tint-violet');
+    expect(await bubble('By a rule')).toHaveClass('bg-tint-teal');
+    // Nothing was sent while the thread was open, so nothing pops in.
+    expect(document.querySelector('[class*="animate-pop-in"]')).toBeNull();
+  });
+
+  it('a message that arrives while the thread is open pops in (redesign phase 7)', async () => {
+    const messages = [message({ type: 'text', text: 'First' })];
+    mockThread(messages);
+    const { realtime } = renderApp(`/inbox/${CONVERSATION_ID}`);
+    await within(await thread()).findByText('First');
+    realtime.serverConnects();
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
+    const next = message({ type: 'text', text: 'Second' });
+    messages.push(next);
+    realtime.push('message.created', {
+      workspaceId: WS_A,
+      conversationId: CONVERSATION_ID,
+      messageId: next.id,
+    });
+    const region = within(await thread());
+    expect((await region.findByText('Second')).closest('li')).toHaveClass(
+      'motion-safe:animate-pop-in',
+    );
+    expect(region.getByText('First').closest('li')).not.toHaveClass('motion-safe:animate-pop-in');
+  });
+
   it('AC: every inbound type renders, oldest first, with who sent each message', async () => {
     mockThread(everyType());
     renderApp(`/inbox/${CONVERSATION_ID}`);

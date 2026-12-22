@@ -36,6 +36,7 @@ const CHANNEL: ChannelResponse = {
 };
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * MIN).toISOString();
+const inMinutes = (minutes: number) => ago(-minutes);
 
 const CHECKLIST_OPEN = {
   emailVerified: true,
@@ -64,6 +65,7 @@ function summary(overrides: Partial<HomeSummary> = {}): HomeSummary {
           channelType: 'whatsapp',
           preview: 'Is the silk dupatta in stock?',
           waitingSince: ago(75),
+          windowExpiresAt: inMinutes(24 * 60 - 75),
         },
         {
           conversationId: id(0xc2),
@@ -71,6 +73,7 @@ function summary(overrides: Partial<HomeSummary> = {}): HomeSummary {
           channelType: 'instagram',
           preview: 'Loved the lehenga',
           waitingSince: ago(20),
+          windowExpiresAt: inMinutes(45),
         },
         {
           conversationId: id(0xc3),
@@ -78,6 +81,7 @@ function summary(overrides: Partial<HomeSummary> = {}): HomeSummary {
           channelType: 'messenger',
           preview: null,
           waitingSince: ago(5),
+          windowExpiresAt: null,
         },
       ],
     },
@@ -168,6 +172,13 @@ describe('Home (M1-28)', () => {
     expect(waiting.getByText('5 min')).toBeVisible();
     expect(links[0]).toHaveAccessibleName(/Meera Iyer.*Waiting 1 h 15 min/);
     expect(waiting.getByText('3 customers')).toBeVisible();
+    // Redesign phase 7: the reply window drains around the customer, and words say when it is short.
+    expect(
+      links.map((l) =>
+        l.closest('li')?.querySelector('[data-window-tone]')?.getAttribute('data-window-tone'),
+      ),
+    ).toEqual(['open', 'warning', 'none']);
+    expect(links[1]).toHaveAccessibleName(/4[45] min left/);
   });
 
   it('says so when nobody is waiting', async () => {

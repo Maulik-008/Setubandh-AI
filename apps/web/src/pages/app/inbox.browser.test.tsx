@@ -299,6 +299,29 @@ describe('inbox list (M1-20)', () => {
     });
   });
 
+  it('a new conversation slides in at the top once; the rows already there stay put (redesign phase 7)', async () => {
+    const rows = [conversation(2), conversation(3)];
+    mockInbox(rows);
+    const { realtime } = renderApp('/inbox');
+    await screen.findByText('Customer 2');
+    expect(document.querySelectorAll('[class*="animate-row-in"]')).toHaveLength(0);
+    realtime.serverConnects();
+    await waitFor(() => expect(realtime.joins).toEqual([WS_A]));
+    rows.unshift(conversation(1));
+    realtime.push('message.created', {
+      workspaceId: WS_A,
+      conversationId: rows[0]!.id,
+      messageId: 'm1',
+    });
+    const arrived = (await screen.findByText('Customer 1')).closest('li')!;
+    expect(arrived.querySelector('[class*="animate-row-in"]')).not.toBeNull();
+    const waiting = screen.getByText('Customer 2').closest('li')!;
+    expect(waiting.querySelector('[class*="animate-row-in"]')).toBeNull();
+    await waitFor(() =>
+      expect(document.querySelectorAll('[class*="animate-row-in"]')).toHaveLength(0),
+    );
+  });
+
   it('realtime: a new message refreshes the list', async () => {
     const rows = [conversation(1)];
     const log = mockInbox(rows);

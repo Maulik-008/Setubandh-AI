@@ -20,20 +20,20 @@ The backend stack in requirements §4.3 was written months before coding starts 
 
 Keep the architecture and the settled ADRs (TypeScript, NestJS on Fastify, modular monolith + worker, PostgreSQL with RLS and pgvector, Drizzle, BullMQ, Socket.IO, hand-built auth, self-hosted Docker Compose + Caddy). Change versions and components as follows:
 
-| Area | Was | Now |
-|---|---|---|
-| Runtime | Node.js 22 | **Node.js 26 LTS** |
-| Framework | NestJS 11 | **NestJS 12** (Fastify 5 adapter) |
-| Database | PostgreSQL 17 | **PostgreSQL 18** + pgvector |
-| ORM | Drizzle (unpinned) | **Drizzle 0.45.x pinned**; upgrade to 1.0 when it reaches GA, while few migrations exist |
-| Queue / cache | BullMQ on Redis 7 | **BullMQ v6 (OSS) on Valkey 8.1** |
-| Per-workspace fairness | BullMQ groups | **Own per-workspace concurrency cap** (Valkey counter) plus job priorities; BullMQ Pro reconsidered only if needed |
-| Realtime fan-out | Socket.IO Redis adapter | Socket.IO 4 with the **Redis Streams adapter** (Valkey-compatible) |
-| Media storage | MinIO, self-hosted | **Cloudflare R2** via the S3 API (code stays S3-generic) |
-| Off-site backups | Any S3-compatible bucket | **Separate R2 bucket**, client-side encrypted (pgBackRest or WAL-G) |
-| Local / CI object storage | MinIO | A lightweight S3-compatible container (SeaweedFS S3 gateway), so tests run offline |
-| Process layout at launch | 2 API + 2 worker + scheduler | **1 API + 1 worker**; the scheduler is a worker mode with a leader lock. Code stays stateless so replicas can be added by config |
-| Design scale | 100 workspaces at launch | **About 10 workspaces at launch**; the §14.1 numbers remain the scale-out target |
+| Area                      | Was                          | Now                                                                                                                              |
+| ------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime                   | Node.js 22                   | **Node.js 26 LTS**                                                                                                               |
+| Framework                 | NestJS 11                    | **NestJS 12** (Fastify 5 adapter)                                                                                                |
+| Database                  | PostgreSQL 17                | **PostgreSQL 18** + pgvector                                                                                                     |
+| ORM                       | Drizzle (unpinned)           | **Drizzle 0.45.x pinned**; upgrade to 1.0 when it reaches GA, while few migrations exist                                         |
+| Queue / cache             | BullMQ on Redis 7            | **BullMQ v6 (OSS) on Valkey 8.1**                                                                                                |
+| Per-workspace fairness    | BullMQ groups                | **Own per-workspace concurrency cap** (Valkey counter) plus job priorities; BullMQ Pro reconsidered only if needed               |
+| Realtime fan-out          | Socket.IO Redis adapter      | Socket.IO 4 with the **Redis Streams adapter** (Valkey-compatible)                                                               |
+| Media storage             | MinIO, self-hosted           | **Cloudflare R2** via the S3 API (code stays S3-generic)                                                                         |
+| Off-site backups          | Any S3-compatible bucket     | **Separate R2 bucket**, client-side encrypted (pgBackRest or WAL-G)                                                              |
+| Local / CI object storage | MinIO                        | A lightweight S3-compatible container (SeaweedFS S3 gateway), so tests run offline                                               |
+| Process layout at launch  | 2 API + 2 worker + scheduler | **1 API + 1 worker**; the scheduler is a worker mode with a leader lock. Code stays stateless so replicas can be added by config |
+| Design scale              | 100 workspaces at launch     | **About 10 workspaces at launch**; the §14.1 numbers remain the scale-out target                                                 |
 
 Ticket M1-01 does not start until this ADR is merged.
 
