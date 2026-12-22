@@ -29,6 +29,26 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     expect(await findVisibleByRole('link', 'Inbox')).toBeVisible();
   });
 
+  it('waits out a rate limit and opens, instead of blaming the connection', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    let refused = 0;
+    worker.use(
+      http.get(
+        '/v1/workspaces',
+        () => {
+          refused += 1;
+          return apiError(429, 'RATE_LIMITED', 'Too many requests.', { retryAfterSeconds: 1 });
+        },
+        { once: true },
+      ),
+    );
+    renderApp('/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' }, { timeout: 5_000 });
+    expect(refused).toBe(1);
+    expect(screen.queryByText('We could not load your workspaces')).toBeNull();
+  });
+
   it('switches workspace: remembers it, and every later request carries the new header', async () => {
     mockSession(true);
     const log = mockWorkspaces();
