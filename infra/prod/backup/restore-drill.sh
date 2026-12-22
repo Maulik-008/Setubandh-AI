@@ -33,7 +33,9 @@ step "switched and pushed WAL"
 restore.sh "$work/data" > "$work/restore.log"
 step "fetched and unpacked the base backup $(rclone lsf "${REMOTE}base" | sort | tail -1)"
 
-pg_ctl -D "$work/data" -o "-p $port -k $work -c listen_addresses='' -c archive_mode=off" -l "$work/pg.log" -w -t 3600 start > /dev/null
+# hot_standby=off: with it on, Postgres pauses the replay for good when max_connections here is lower
+# than on the live server (production raises it). Nothing reads the copy before it is promoted.
+pg_ctl -D "$work/data" -o "-p $port -k $work -c listen_addresses='' -c archive_mode=off -c hot_standby=off" -l "$work/pg.log" -w -t 3600 start > /dev/null
 for _ in $(seq 1 3600); do
   [ "$(psql -h "$work" -p "$port" -Atqc 'select pg_is_in_recovery()' 2>/dev/null)" = f ] && break
   sleep 1

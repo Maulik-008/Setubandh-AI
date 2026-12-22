@@ -51,6 +51,23 @@ Run commands on the server in `/srv/setubandh` (`docker compose ...`).
 2. Fix the dependency, then check that deliveries arrive again. Anything Meta stored and resent is processed once (idempotent).
 3. Deliveries Meta gave up on cannot be fetched again; tell the affected workspaces their inbox may miss messages from that window. Stored events that failed later can be replayed from Admin lite (`docs/runbooks/meta-webhooks.md`).
 
+### Webhooks refused
+
+`WebhooksRefused`: more than half of Meta's deliveries got a 4xx for 10 minutes. No new messages arrive in any inbox. SEV1.
+
+1. Was `META_APP_SECRET` changed, here or in the Meta app dashboard (App settings › Basic)? The signature check answers 401 when the two differ. Correct the environment file and run `docker compose up -d api`.
+2. `docker compose logs --since 15m api | grep webhooks` shows the status codes. A 413 means a delivery over the 1 MiB body limit.
+3. Meta retries refused deliveries for a while, so messages usually arrive late, not never. Watch Home and the inbox of a test workspace.
+
+### Jobs failing
+
+`JobsFailing`: over 20 failed attempts in one queue within 15 minutes. Each retry counts, so a few bad jobs do not fire it.
+
+1. `docker compose logs --since 15m worker | grep '"level":50'`, and Sentry: which job, which error?
+2. `meta`: messages are stored but do not reach the inbox. Once fixed, replay the events from Admin › Webhooks. Events that were never processed are queued again by themselves every 5 minutes.
+3. `outbound`: replies fail. The message shows why, with Try again. Check the Meta status page.
+4. `email`: invitations and password resets do not arrive. Check the SMTP account.
+
 ### Disk almost full
 
 `DiskAlmostFull`: a filesystem is over 80% full.
@@ -65,7 +82,7 @@ Run commands on the server in `/srv/setubandh` (`docker compose ...`).
 
 ### Service down
 
-`TargetDown`: Prometheus cannot scrape `api`, `worker`, `node`, `postgres` or `valkey` for 2 minutes.
+`TargetDown`: Prometheus cannot scrape `api`, `worker`, `node`, `postgres` or `valkey` for 2 minutes. `PostgresDown` and `ValkeyDown`: the exporter runs, but the service behind it has not answered for a minute.
 
 1. `docker compose ps` and `docker compose logs --since 15m <service>`.
 2. API or worker exited: look for a config error at boot (it names the variable) or an out-of-memory kill (`dmesg | tail`). `docker compose up -d <service>`.

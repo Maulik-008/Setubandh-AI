@@ -30,15 +30,19 @@ Written in M1-15 (webhook ingress). Covers how Meta reaches the API, how to test
 - **The API host serves the same path.** `https://api.yourdomain.com/webhooks/meta` also works; local tunnels use it.
 - **No per-IP rate limit** on `/webhooks/*`. Meta sends from many addresses at high volume; the signature check is the gate.
 - **Request logs** show the path without the query string (the verify token travels in it). The `X-Hub-Signature-256` header is redacted. Payloads are never logged.
-- **Retention:** `webhook_events` is partitioned by month. The worker keeps 3 months of partitions ready (`platform.audit-partitions`, daily). The 30-day retention, which drops old partitions, comes with M1-34.
+- **Retention:** raw deliveries hold customers' messages, so the worker deletes them 30 days after they arrived (`platform.retention`, daily at 01:47 UTC, through the database function `app_delete_old_webhook_events`). The messages themselves stay in the inbox as long as the plan allows. The table is partitioned by month; the worker keeps 3 months of partitions ready (`platform.audit-partitions`, daily).
+- **Nothing waits forever:** every 5 minutes `platform.webhooks-sweep` queues stored deliveries that were not processed within 5 minutes (their job was lost, for example when Valkey was away). One that failed all its attempts is tried again every 30 minutes for a day. After that it needs a replay.
+- **Several workspaces in one delivery:** Meta can put messages for two businesses into one delivery. The API stores it without a workspace; the worker gives each workspace its own messages.
 
 ## Web app: Content Security Policy for Embedded Signup (M1-16)
 
-Settings › Channels loads the Facebook JS SDK and opens Meta's Embedded Signup popup. The web app sends no CSP header yet (the static container sets only `X-Content-Type-Options`, `Referrer-Policy` and `X-Frame-Options`). When a CSP is added (security pass, M1-33), it must allow:
+Settings › Channels loads the Facebook JS SDK and opens Meta's Embedded Signup popup. The web app's CSP (`infra/docker/csp/web.caddy`, M1-33) allows what they need:
 
 - `script-src https://connect.facebook.net`
 - `frame-src https://*.facebook.com`
 - `connect-src https://*.facebook.com` (the SDK's own calls)
+
+If Meta changes the SDK, the popup stops opening and the browser console names the blocked address. Add it to that file; the browser tests read the same file.
 
 `X-Frame-Options DENY` only stops other sites from framing our app; it does not affect the SDK's iframes or the popup. The SDK loads only for Owners and Admins with a confirmed email, and only on Settings › Channels.
 
@@ -52,33 +56,13 @@ Settings › Channels loads the Facebook JS SDK and opens Meta's Embedded Signup
 
 ## Finding unrouted events
 
-Until Admin lite (M1-30) lists them, query them as `orbit_admin`:
+Admin › Webhooks, filter **Only unrouted**: deliveries that belong to no workspace. They usually mean a number or Page was connected outside Setubandh AI, or a channel was removed while Meta still sends to us. After the workspace connects the channel, replay the event: it is routed again.
 
-```sql
-SELECT id, created_at, external_ids, error
-FROM webhook_events
-WHERE tenant_id IS NULL
-ORDER BY created_at DESC
-LIMIT 50;
-```
+## Replaying events after an outage
 
-They usually mean a number or Page was connected outside Setubandh AI, or a channel was removed while Meta still sends to us.
+Processing is idempotent, so a replay is safe: messages that are already in the inbox are not stored twice.
 
-## Replaying an event by hand
+1. Admin › Webhooks: filter by tenant or by phone number, Page or account id, open an event to check it, and choose **Replay** (super admins only). Give a reason; it goes into the platform audit log. The app replays one event at a time. For a longer outage a time range of up to 500 events goes through the API: `POST /admin/webhook-events/replay` with `{ from, to, tenantId?, reason }`.
+2. Watch the event's status change to processed, and check the workspace's inbox with them.
 
-Events are processed idempotently, so a replay is safe. Until the replay button exists (M1-30), clear `processed_at` and re-queue the job:
-
-```sql
-UPDATE webhook_events SET processed_at = NULL, error = NULL WHERE id = '<event id>';
-```
-
-Then add a job with the same id from a Node shell:
-
-```js
-import { Queue } from 'bullmq';
-const queue = new Queue('meta', { connection: { url: process.env.REDIS_URL } });
-await queue.add('meta.event', { webhookEventId: '<event id>' }, { jobId: '<event id>-replay-1' });
-await queue.close();
-```
-
-Use a new job id for each replay; BullMQ keeps finished jobs for a day and skips an id it already has.
+Only deliveries of the last 30 days can be replayed. Deliveries Meta could not hand over are not in the table and cannot be fetched again.

@@ -172,3 +172,77 @@ tests:
             exp_annotations:
               summary: 'worker is down or cannot be scraped'
               runbook: docs/runbooks/incident-response.md#service-down
+
+  - name: most deliveries refused fires
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="4xx"}'
+        values: '0+3x20'
+      - series: 'http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="2xx"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WebhooksRefused
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: WebhooksRefused
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "Most of Meta's deliveries are refused (4xx): check META_APP_SECRET"
+              runbook: docs/runbooks/incident-response.md#webhooks-refused
+
+  - name: a few refused among good deliveries, and refused GET checks, stay quiet
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="4xx"}'
+        values: '0+1x20'
+      - series: 'http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="POST",status_class="2xx"}'
+        values: '0+20x20'
+      - series: 'http_request_duration_seconds_count{job="api",route="/webhooks/meta",method="GET",status_class="4xx"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: WebhooksRefused
+        exp_alerts: []
+
+  - name: jobs that keep failing fire per queue; a few failures do not
+    interval: 1m
+    input_series:
+      - series: 'job_failures_total{job="worker",queue="meta",name="meta.event"}'
+        values: '0+4x20'
+      - series: 'job_failures_total{job="worker",queue="email",name="email.send"}'
+        values: '0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: JobsFailing
+        exp_alerts:
+          - exp_labels: { severity: page, queue: meta }
+            exp_annotations:
+              summary: 'Jobs in the meta queue keep failing'
+              runbook: docs/runbooks/incident-response.md#jobs-failing
+
+  - name: Postgres or Valkey down fires while their exporters are up
+    interval: 1m
+    input_series:
+      - series: 'pg_up{job="postgres"}'
+        values: '1 0 0 0'
+      - series: 'redis_up{job="valkey"}'
+        values: '1 0 0 0'
+      - series: 'up{job="postgres"}'
+        values: '1 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PostgresDown
+        exp_alerts:
+          - exp_labels: { severity: page, job: postgres }
+            exp_annotations:
+              summary: 'Postgres does not answer'
+              runbook: docs/runbooks/incident-response.md#service-down
+      - eval_time: 3m
+        alertname: ValkeyDown
+        exp_alerts:
+          - exp_labels: { severity: page, job: valkey }
+            exp_annotations:
+              summary: 'Valkey does not answer'
+              runbook: docs/runbooks/incident-response.md#service-down

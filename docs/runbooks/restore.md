@@ -38,6 +38,7 @@ reported as a failed backup.
 | Date | Where | Data | Base backup | Fetch and unpack | Replay and promote | Total | Result |
 |---|---|---|---|---|---|---|---|
 | 2026-12-21 | Local harness (sandbox copy, SeaweedFS S3) | 210,074 messages, 5,020 contacts (about 0.3 GB); 5,000 messages written after the base backup | 3 s | 1 s | 2 s | 3 s from start of drill (51 s for the whole harness, including seeding) | PASSED |
+| 2026-12-22 | Local harness with the production Postgres settings (`max_connections=200`), then the real restore into a new volume | 210,074 messages; 5,000 written after the base backup | | | | | PASSED, after two faults were fixed: with the server's settings the drill could not start Postgres, and the restore could not read the bucket |
 | | Production | | | | | | |
 
 The local run proves the scripts and the WAL replay (the 5,000 messages written after the base
@@ -46,8 +47,19 @@ fetch to scale with database size and bandwidth to R2.
 
 ## Real restore (the database is lost or corrupt)
 
-1. **Stop writers.** `docker compose stop api worker backup`. Put up the status page notice
-   (`docs/runbooks/incident-response.md`).
+1. **Stop writers, then save the last writes.** Stop the API and worker, and put up the status page
+   notice (`docs/runbooks/incident-response.md`). If Postgres still answers, push its last WAL
+   before anything else stops; without this, up to a minute of messages is missing from the restore:
+
+   ```bash
+   docker compose stop api worker
+   docker compose exec postgres psql -U orbit_admin -d setubandh -c "select pg_switch_wal()"
+   sleep 5 && docker compose exec backup wal-push.sh
+   docker compose stop backup postgres
+   ```
+
+   Postgres is already down: still run the `wal-push.sh` line (the spool may hold finished
+   segments) before you stop `backup`.
 2. **Leave the old volume alone** (`setubandh_pg-data`); it is not deleted by any step here.
 3. **Restore into a new volume** (mounted where the image keeps its data, so it gets the right
    owner):
@@ -61,12 +73,13 @@ fetch to scale with database size and bandwidth to R2.
    To stop at a point in time (for example just before a bad migration), add
    `-e RECOVERY_TARGET_TIME='2027-01-05 10:30:00+00'`. To use an older base backup, pass its name
    (`rclone lsf backup:base` inside the backup container lists them) as the second argument.
-   These exact steps were tested on 2026-12-21 with the local harness: the restored server replayed
-   WAL to the last row and promoted itself (`selected new timeline ID: 2`).
+   The local harness (`infra/prod/backup/test/drill.sh`) runs these steps too, with the production
+   Postgres settings: the restored server must bring back every message.
 
 4. **Point Postgres at it:** in `docker-compose.yml` change the `pg-data` volume of the `postgres`
    service to `pg-data-restored` (declared as `external: true`), then `docker compose up -d postgres`.
-   Postgres replays WAL from the bucket and promotes itself; watch `docker compose logs -f postgres`
+   Postgres fetches WAL from the bucket itself (the service has the bucket's settings for this),
+   replays it and promotes itself; watch `docker compose logs -f postgres`
    for `database system is ready to accept connections`.
 5. **Check it:** row counts and the newest message time look right
    (`docker compose exec postgres psql -U orbit_admin -d setubandh`); run `docker compose run --rm migrate`

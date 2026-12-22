@@ -68,10 +68,14 @@ services:
   api:
     <<: *app
     image: ${IMAGE_REPO:?}/setubandh-api:${TAG:?}
+    # The app closes itself within 25 s of SIGTERM; Docker's default would kill it after 10.
+    stop_grace_period: 30s
 
   worker:
     <<: *app
     image: ${IMAGE_REPO:?}/setubandh-worker:${TAG:?}
+    # Running jobs (a send to Meta, a media copy) finish first, within 25 s.
+    stop_grace_period: 30s
 
   # One-shot: `docker compose run --rm migrate` (deploy.sh runs it before restarting the apps).
   migrate:
@@ -87,6 +91,8 @@ services:
     user: postgres
     shm_size: 1g
     environment:
+      # A restored server fetches WAL from the bucket itself (restore_command; runbook restore.md).
+      <<: *backup-remotes
       POSTGRES_DB: setubandh
       POSTGRES_USER: orbit_admin
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?}

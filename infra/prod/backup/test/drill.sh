@@ -13,6 +13,7 @@ DRILL_CRYPT_SALT=$(obscure "drill-salt-$RANDOM$RANDOM")
 export DRILL_CRYPT_PASSWORD DRILL_CRYPT_SALT
 
 dc down -v --remove-orphans > /dev/null 2>&1 || true
+docker volume rm -f setubandh-backup-drill_pg-data-restored > /dev/null
 dc build -q
 dc up -d --wait postgres s3
 docker compose -f compose.yml exec -T s3 sh -c 'printf "s3.bucket.create -name drill-backups\n" | weed shell' > /dev/null
@@ -31,6 +32,25 @@ psql_src -c "select seed_rows(5000)"
 dc exec -T backup restore-drill.sh
 dc exec -T backup cat /textfile/setubandh_backup_wal.prom | grep -v '^#'
 
+# The real restore, as docs/runbooks/restore.md describes it: push the last WAL, restore into a new
+# volume, start Postgres on it with its normal command, and find every row.
+live=$(psql_src -At -c "select count(*) from messages")
+psql_src -c "select pg_switch_wal()" -o /dev/null
+sleep 2
+dc exec -T backup wal-push.sh
+dc stop backup postgres > /dev/null
+dc run --rm --no-deps -T -v setubandh-backup-drill_pg-data-restored:/var/lib/postgresql backup \
+  restore.sh /var/lib/postgresql/18/docker
+DRILL_PG_VOLUME=pg-data-restored dc up -d --wait postgres
+for _ in $(seq 1 60); do
+  [ "$(psql_src -At -c 'select pg_is_in_recovery()' 2> /dev/null)" = f ] && break
+  sleep 1
+done
+restored=$(psql_src -At -c "select count(*) from messages")
+[ "$restored" = "$live" ] || { echo "FAIL: restored $restored messages of $live"; exit 1; }
+echo "real restore: all $restored messages are back"
+DRILL_PG_VOLUME=pg-data-restored dc up -d backup
+
 # A failed upload must record status 0 and keep the last success time (the alerts read both).
 dc stop backup > /dev/null # no background push between the two reads
 one() { dc run --rm --no-deps -T "$@"; }
@@ -45,4 +65,7 @@ grep -q 'last_status{kind="wal"} 0' <<< "$after" || { echo "FAIL: status not 0";
 grep -q "last_success_timestamp_seconds{kind=\"wal\"} $before" <<< "$after" \
   || { echo "FAIL: last success time lost"; echo "$after"; exit 1; }
 echo "failed upload recorded: status 0, last success kept at $before"
-[ -n "${KEEP:-}" ] || dc down -v > /dev/null
+if [ -z "${KEEP:-}" ]; then
+  dc down -v > /dev/null 2>&1
+  docker volume rm -f setubandh-backup-drill_pg-data-restored > /dev/null
+fi
