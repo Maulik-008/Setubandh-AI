@@ -64,21 +64,51 @@ async function toError(response: Response): Promise<ApiError> {
   );
 }
 
-/** Exchange the refresh cookie for a new access token. Concurrent callers share one request. */
+const networkError = () =>
+  new ApiError(
+    'NETWORK',
+    'We could not reach Setubandh AI. Check your connection and try again.',
+    0,
+  );
+
+/** Two tabs refreshed at the same moment: the other one won, so ask again with its cookie. */
+const REFRESH_CONFLICT_TRIES = 3;
+const REFRESH_CONFLICT_WAIT_MS = 300;
+
+async function requestRefresh(tries = REFRESH_CONFLICT_TRIES): Promise<SessionResponse | null> {
+  const response = await fetch(`${API_BASE}/v1/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+  }).catch(() => {
+    throw networkError();
+  });
+  if (response.ok) {
+    const body = (await response.json()) as SessionResponse;
+    accessToken = body.accessToken;
+    return body;
+  }
+  if (response.status === 401 || response.status === 403) return null;
+  if (response.status === 409 && tries > 0) {
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_CONFLICT_WAIT_MS));
+    return requestRefresh(tries - 1);
+  }
+  throw await toError(response);
+}
+
+/**
+ * Exchange the refresh cookie for a new access token. Concurrent callers share one request.
+ * Null means the server ended the session. Anything else that goes wrong (no connection, the API
+ * restarting, a rate limit) throws: the session is still good, so nobody is signed out for it.
+ */
 export function refreshSession(): Promise<SessionResponse | null> {
-  refreshing ??= fetch(`${API_BASE}/v1/auth/refresh`, { method: 'POST', credentials: 'include' })
-    .then(async (response) => {
-      if (!response.ok) return null;
-      const body = (await response.json()) as SessionResponse;
-      accessToken = body.accessToken;
-      return body;
-    })
-    .catch(() => null)
-    .finally(() => {
-      refreshing = null;
-    });
+  refreshing ??= requestRefresh().finally(() => {
+    refreshing = null;
+  });
   return refreshing;
 }
+
+/** Waits between tries to restore the session while the API cannot be reached. */
+export const restoreWaitMs = (attempt: number) => Math.min(1000 * 2 ** attempt, 15_000);
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -111,11 +141,7 @@ export async function api<T>(
     });
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error;
-    throw new ApiError(
-      'NETWORK',
-      'We could not reach Setubandh AI. Check your connection and try again.',
-      0,
-    );
+    throw networkError();
   }
 
   if (

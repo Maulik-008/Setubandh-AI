@@ -19,7 +19,7 @@ import { ZodBody } from '../../core/validation';
 import { Public } from '../../core/access';
 import type { RequestMeta } from './auth.repository';
 import { AuthService, type IssuedSession } from './auth.service';
-import { AuthRateLimitGuard } from './rate-limit.guard';
+import { AuthRateLimitGuard, SessionRefresh } from './rate-limit.guard';
 import { REFRESH_COOKIE, withSessionCookie } from './session-cookie';
 
 const ACCEPTED = {
@@ -74,6 +74,7 @@ export class AuthController {
     return this.withCookie(reply, await this.auth.loginWithSecondFactor(body, meta(req)));
   }
 
+  @SessionRefresh()
   @Post('refresh')
   @HttpCode(200)
   async refresh(

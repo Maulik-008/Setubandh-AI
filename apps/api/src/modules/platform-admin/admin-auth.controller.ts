@@ -9,7 +9,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AdminPermission, Public } from '../../core/access';
 import { ENV, type AppEnv } from '../../core/env';
 import { ZodBody } from '../../core/validation';
-import { AuthRateLimitGuard } from '../auth';
+import { AuthRateLimitGuard, SessionRefresh } from '../auth';
 import { adminProfile, AdminAuthService, type IssuedAdminSession } from './admin-auth.service';
 import { CurrentAdmin, type CurrentAdminContext } from './admin.guard';
 
@@ -55,6 +55,7 @@ export class AdminAuthController {
   @Public()
   @AdminPermission()
   @UseGuards(AuthRateLimitGuard)
+  @SessionRefresh()
   @Post('refresh')
   @HttpCode(200)
   async refresh(

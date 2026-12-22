@@ -209,6 +209,22 @@ describe('bindRealtime (M1-19)', () => {
     expect(keys()).toEqual([['ws-a']]);
   });
 
+  it('keeps trying to refresh while the API cannot be reached', async () => {
+    vi.useFakeTimers();
+    try {
+      const { socket, refresh } = setup();
+      refresh
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockRejectedValueOnce(new Error('offline'));
+      socket.emit('connect_error', new Error('UNAUTHENTICATED'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(refresh).toHaveBeenCalledTimes(3);
+      expect(socket.connects).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refreshes the session and reconnects when the token is refused or expires', async () => {
     const { socket, refresh } = setup();
     socket.emit('connect_error', new Error('UNAUTHENTICATED'));

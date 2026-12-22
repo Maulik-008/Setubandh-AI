@@ -10,12 +10,13 @@ import {
   type ReactNode,
 } from 'react';
 import { authApi } from '../api/auth';
-import { refreshSession, session } from '../api/client';
+import { refreshSession, restoreWaitMs, session } from '../api/client';
 
 export type SessionUser = SessionResponse['user'];
 
 type SessionState =
-  | { status: 'loading'; user: null }
+  /** `isOffline`: the API could not be reached yet; the session may well be good. */
+  | { status: 'loading'; user: null; isOffline?: boolean }
   | { status: 'signedOut'; user: null }
   | { status: 'signedIn'; user: SessionUser };
 
@@ -61,14 +62,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    void refreshSession().then((s) => {
-      if (!active) return;
-      if (s) signIn(s);
-      else setState({ status: 'signedOut', user: null });
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restore = (attempt: number) => {
+      refreshSession().then(
+        (s) => {
+          if (!active) return;
+          if (s) signIn(s);
+          else setState({ status: 'signedOut', user: null });
+        },
+        () => {
+          if (!active) return;
+          setState({ status: 'loading', user: null, isOffline: true });
+          timer = setTimeout(() => restore(attempt + 1), restoreWaitMs(attempt));
+        },
+      );
+    };
+    restore(0);
     const off = session.onSignedOut(clear);
     return () => {
       active = false;
+      clearTimeout(timer);
       off();
     };
   }, [signIn, clear]);

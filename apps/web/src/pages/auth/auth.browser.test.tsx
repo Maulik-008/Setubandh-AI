@@ -62,6 +62,26 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
     expect(body).toEqual({ email: 'asha@example.com', password: 'correct horse battery' });
   });
 
+  it('waits, and says so, while the API cannot be reached; a good session is kept', async () => {
+    let down = true;
+    mockSession(true);
+    mockWorkspaces();
+    worker.use(
+      http.post('/v1/auth/refresh', () =>
+        down ? HttpResponse.error() : HttpResponse.json(sessionBody()),
+      ),
+    );
+    const { router } = renderApp('/login');
+    expect(
+      await findVisibleText('We cannot reach Setubandh AI right now. Trying again.'),
+    ).toBeVisible();
+    expect(screen.queryByLabelText(/^Email/)).not.toBeInTheDocument();
+    down = false;
+    await waitFor(() => expect(router.state.location.pathname).not.toBe('/login'), {
+      timeout: 6000,
+    });
+  });
+
   it('validates on submit and shows the field message', async () => {
     mockSession(false);
     renderApp('/login');

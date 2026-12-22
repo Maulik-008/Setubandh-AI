@@ -5,6 +5,7 @@
   },
   "common": {
     "loading": "Loading",
+    "unreachable": "We cannot reach Setubandh AI right now. Trying again.",
     "unexpectedError": "Something went wrong on our side. Please try again.",
     "cancel": "Cancel",
     "retry": "Try again"

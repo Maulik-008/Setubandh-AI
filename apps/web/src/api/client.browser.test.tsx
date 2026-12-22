@@ -57,6 +57,37 @@ describe('API client: silent refresh (requirements §13.2)', () => {
     off();
   });
 
+  it.each([
+    ['the API restarting', () => apiError(503, 'INTERNAL', 'Unavailable')],
+    ['a rate limit', () => apiError(429, 'RATE_LIMITED', 'Too many requests.')],
+    ['no connection', () => HttpResponse.error()],
+  ])('stays signed in when the refresh fails because of %s', async (_, answer) => {
+    session.setAccessToken('expired');
+    let signedOut = 0;
+    const off = session.onSignedOut(() => (signedOut += 1));
+    worker.use(
+      http.post('/v1/auth/refresh', answer),
+      http.get('/v1/workspace', () => apiError(401, 'UNAUTHENTICATED', 'Please sign in.')),
+    );
+    await expect(api('/v1/workspace')).rejects.toBeInstanceOf(ApiError);
+    expect(signedOut).toBe(0);
+    expect(session.hasAccessToken()).toBe(true);
+    off();
+  });
+
+  it('asks again when another tab refreshed at the same moment', async () => {
+    let calls = 0;
+    worker.use(
+      http.post('/v1/auth/refresh', () =>
+        ++calls === 1
+          ? apiError(409, 'CONFLICT', 'Session was just refreshed. Retry the request.')
+          : HttpResponse.json(sessionBody({}, 'fresh')),
+      ),
+    );
+    await expect(refreshSession()).resolves.toMatchObject({ accessToken: 'fresh' });
+    expect(calls).toBe(2);
+  });
+
   it('turns the error shape into an ApiError with code, message and details', async () => {
     worker.use(
       http.post('/v1/x', () =>

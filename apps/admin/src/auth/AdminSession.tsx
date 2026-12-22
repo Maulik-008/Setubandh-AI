@@ -9,10 +9,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, refreshSession, session } from '../api/client';
+import { api, refreshSession, restoreWaitMs, session } from '../api/client';
 
 type SessionState =
-  { status: 'loading' } | { status: 'signedOut' } | { status: 'signedIn'; admin: AdminProfile };
+  | { status: 'loading'; isOffline?: boolean }
+  | { status: 'signedOut' }
+  | { status: 'signedIn'; admin: AdminProfile };
 
 interface SessionValue {
   state: SessionState;
@@ -29,16 +31,28 @@ export function AdminSessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    void refreshSession().then((result) => {
-      if (!active) return;
-      setState(result ? { status: 'signedIn', admin: result.admin } : { status: 'signedOut' });
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restore = (attempt: number) => {
+      refreshSession().then(
+        (result) => {
+          if (!active) return;
+          setState(result ? { status: 'signedIn', admin: result.admin } : { status: 'signedOut' });
+        },
+        () => {
+          if (!active) return;
+          setState({ status: 'loading', isOffline: true });
+          timer = setTimeout(() => restore(attempt + 1), restoreWaitMs(attempt));
+        },
+      );
+    };
+    restore(0);
     const off = session.onSignedOut(() => {
       queryClient.clear();
       setState({ status: 'signedOut' });
     });
     return () => {
       active = false;
+      clearTimeout(timer);
       off();
     };
   }, [queryClient]);

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { VALKEY } from '../src/core/valkey';
 import { bootAuthApi, refreshCookie, type AuthTestApp } from './support/auth-app';
 
 const PASSWORD = 'correct horse battery staple';
@@ -149,5 +151,30 @@ describe('password reset, breached passwords, /me, auth rate limit (FR-AUTH-04, 
     }
     expect(codes.slice(0, 30).every((c) => c === 202)).toBe(true);
     expect(codes[30]).toBe(429);
+
+    // Restoring a session is counted apart: people behind one address who reload are not locked
+    // out by (or with) the sign-in limit. No cookie here, so the answer is 401, not 429.
+    const refresh = await t.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      headers: { 'x-forwarded-for': sameIp },
+    });
+    expect(refresh.statusCode).toBe(401);
+  });
+
+  it('limits session refreshes per IP too, at a higher number', async () => {
+    const sameIp = ip();
+    const window = Math.floor(t.clock.now().getTime() / 60_000);
+    // Both this minute and the next, in case the clock ticks over between the two calls.
+    const valkey = t.app.get<Redis>(VALKEY);
+    for (const w of [window, window + 1]) {
+      await valkey.set(`t:auth:rl:refresh:${sameIp}:${w}`, 300);
+    }
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      headers: { 'x-forwarded-for': sameIp },
+    });
+    expect(res.statusCode).toBe(429);
   });
 });

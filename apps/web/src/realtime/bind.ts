@@ -45,7 +45,7 @@ interface BindOptions {
   queryClient: QueryClient;
   /** The active workspace at the moment an event arrives. */
   workspace: () => string | null;
-  /** Silent refresh through the cookie; resolves false when the session is over. */
+  /** Silent refresh through the cookie; false when the session is over, throws when offline. */
   refresh: () => Promise<boolean>;
   /** Delay before retrying after a refused handshake; tests pass 0. */
   retryDelayMs?: number;
@@ -163,14 +163,18 @@ export function bindRealtime(socket: RealtimeSocket, options: BindOptions) {
       .catch(() => null);
   };
 
-  const reauthenticate = () => {
+  const reauthenticate = (delayMs = retryDelayMs) => {
     if (stopped || retryTimer) return;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
-      void options.refresh().then((ok) => {
-        if (ok && !stopped) socket.connect();
-      });
-    }, retryDelayMs);
+      options.refresh().then(
+        (ok) => {
+          if (ok && !stopped) socket.connect();
+        },
+        // The API could not be reached: the session may still be good, so try again, slower.
+        () => reauthenticate(Math.min(Math.max(delayMs, 500) * 2, 30_000)),
+      );
+    }, delayMs);
   };
 
   // The thread on screen (M1-23): its room carries presence; joined again after a reconnect.

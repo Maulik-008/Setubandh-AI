@@ -13,7 +13,7 @@ export function safeNext(next: string | null | undefined): string {
 export function RequireAuth() {
   const { state } = useSession();
   const location = useLocation();
-  if (state.status === 'loading') return <FullPageSpinner />;
+  if (state.status === 'loading') return <FullPageSpinner isOffline={state.isOffline} />;
   if (state.status === 'signedOut') {
     const next = `${location.pathname}${location.search}`;
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
@@ -25,7 +25,7 @@ export function RequireAuth() {
 export function RedirectIfSignedIn() {
   const { state } = useSession();
   const [params] = useSearchParams();
-  if (state.status === 'loading') return <FullPageSpinner />;
+  if (state.status === 'loading') return <FullPageSpinner isOffline={state.isOffline} />;
   if (state.status === 'signedIn') return <Navigate to={safeNext(params.get('next'))} replace />;
   return <Outlet />;
 }

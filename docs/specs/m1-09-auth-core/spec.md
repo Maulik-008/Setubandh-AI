@@ -58,7 +58,8 @@ Email and password accounts with verified email, short-lived access tokens kept 
 - **Signup with an existing email** also answers `202` ("check your inbox") and emails the owner of that address instead, so signup cannot be used to discover accounts.
 - **Guards:** a global `AuthGuard` reads the bearer token, and `@Public()` marks open routes. `@RequireVerifiedEmail()` returns `403 EMAIL_NOT_VERIFIED`; channel connect (M1-16) will use it. Until then, the acceptance test uses a probe route. `@RequirePermission` and the workspace guard arrive with M1-11; `/v1/me` is user-scoped, not workspace-scoped.
 - **Mailer (minimal):** `MailerService` over SMTP (`nodemailer`), plain text plus simple HTML for verify and reset. Mailpit catches it locally. Templates and the full email service come in M1-14. Links point to `APP_URL`.
-- **Rate limiting:** per IP on `/v1/auth/*` (e.g. 30 requests a minute) via a Valkey counter, as §14.3 requires for auth endpoints.
+- **Rate limiting:** per IP on `/v1/auth/*` (e.g. 30 requests a minute) via a Valkey counter, as §14.3 requires for auth endpoints. `POST /v1/auth/refresh` (and the admin one) has its own counter of 300 a minute: every page load refreshes, and a whole shop shares one address.
+- **A failed refresh is not a sign-out:** the apps end the session only when the API answers 401 or 403. With no connection, a restart or a rate limit, a page that is open stays open, and a page that is loading waits, says so and tries again (1 s, doubling to 15 s). A 409 (another tab refreshed at the same moment) is asked again.
 - New error codes in `packages/shared`: `INVALID_CREDENTIALS` (401), `SESSION_REVOKED` (401), `TOKEN_INVALID` (400), `TOO_MANY_ATTEMPTS` (429), `EMAIL_NOT_VERIFIED` (403), `PASSWORD_REJECTED` (422 with reason).
 
 **Delivery:** the ticket is well over ~600 lines, so it ships as two commits:
