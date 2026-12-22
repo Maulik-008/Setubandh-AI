@@ -259,9 +259,12 @@ for (const colorScheme of COLOR_SCHEMES) {
     });
 
     test('key screens match their baselines', async ({ page }) => {
+      // Home greets by the time of day and shows the date: the picture must not depend on either.
+      await page.clock.setFixedTime(new Date('2026-11-24T10:00:00Z'));
       await mockSignedInApi(page);
       await page.goto('/');
       await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+      await expect(page.getByText('Tuesday, November 24')).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await expect(page).toHaveScreenshot(`home-${colorScheme}.png`, { fullPage: true });
       await page.goto('/settings/members');
