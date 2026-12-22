@@ -667,7 +667,16 @@
       "disconnectTitle": "Disconnect {{name}}?",
       "disconnectLead": "New messages stop arriving and replies on this channel stop. Conversations stay in the inbox to read, and you can reconnect later.",
       "disconnectConfirm": "Disconnect",
-      "disconnected": "{{name}} is disconnected."
+      "disconnected": "{{name}} is disconnected.",
+      "details": "Details",
+      "detailsFor": "Details for {{name}}",
+      "menuFor": "Actions for {{name}}",
+      "refreshing": "Reading the latest health…",
+      "refreshFailed": "The latest health could not be loaded. This is what we knew before.",
+      "qualityWarning": {
+        "YELLOW": "Medium quality",
+        "RED": "Low quality"
+      }
     },
     "savedReplies": {
       "title": "Saved replies",

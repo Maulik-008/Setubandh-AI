@@ -104,6 +104,15 @@ describe('app shell (real Chromium, MSW-mocked API)', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  it('on a phone the Settings pill stays selected on every settings tab', async () => {
+    await page.viewport(390, 844);
+    mockSession(true);
+    mockWorkspaces();
+    renderApp('/settings/profile');
+    expect(await findVisibleByRole('link', 'Settings')).toHaveAttribute('aria-current', 'page');
+    expect(await findVisibleByRole('link', 'Inbox')).not.toHaveAttribute('aria-current');
+  });
+
   it('on a phone the title keeps its room: the colour mode moves into the menu', async () => {
     await page.viewport(390, 844);
     mockSession(true);

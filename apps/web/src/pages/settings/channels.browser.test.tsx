@@ -155,8 +155,6 @@ describe('Settings › Channels: connect WhatsApp (M1-16)', () => {
       await findVisibleText('Kesari Threads is connected. New messages will appear in the inbox.'),
     ).toBeVisible();
     expect(await findVisibleText('+91 98123 45678')).toBeVisible();
-    expect(await findVisibleText('High')).toBeVisible();
-    expect(await findVisibleText('1,000 customers a day')).toBeVisible();
     expect(await findVisibleText('Add a payment method in WhatsApp Manager.')).toBeVisible();
     const manager = await findVisibleByRole('link', /Open WhatsApp Manager/);
     expect(manager).toHaveAttribute('href', 'https://business.facebook.com/wa/manage/home/');
@@ -473,6 +471,9 @@ function mockHealthApi(initial: object[]) {
     http.get('/v1/channels/facebook/config', () =>
       HttpResponse.json({ ...CONFIG, configId: FBL_CONFIG_ID }),
     ),
+    http.get('/v1/channels/:id/health', ({ params }) =>
+      HttpResponse.json(list.find((c) => (c as { id: string }).id === params.id)),
+    ),
     http.delete('/v1/channels/:id', ({ params }) => {
       calls.deletes.push(String(params.id));
       list = list.map((c) =>
@@ -489,6 +490,15 @@ function mockHealthApi(initial: object[]) {
     }),
   );
   return calls;
+}
+
+const openDetails = async (name: string) =>
+  userEvent.click(await findVisibleByRole('button', `Details for ${name}`));
+
+/** Disconnect lives in the row's menu (redesign phase 7). */
+async function chooseDisconnect(name: string) {
+  await userEvent.click(await findVisibleByRole('button', `Actions for ${name}`));
+  await userEvent.click(await findVisibleByRole('menuitem', 'Disconnect'));
 }
 
 describe('Settings › Channels: health, Reconnect and Disconnect (M1-26)', () => {
@@ -508,6 +518,9 @@ describe('Settings › Channels: health, Reconnect and Disconnect (M1-26)', () =
     expect(await findVisibleText('Needs attention')).toBeVisible();
     expect(await findVisibleText('Meta no longer accepts this connection')).toBeVisible();
     expect(await findVisibleText(/Select Reconnect and finish the steps/)).toBeVisible();
+    // The rest of the health waits behind Details.
+    expect(screen.queryByText('Last message received')).toBeNull();
+    await openDetails('Kesari Threads');
     expect(await findVisibleText('Last message received')).toBeVisible();
     expect(await findVisibleText(/20 Dec 2026|Dec 20, 2026/)).toBeVisible();
     expect(await findVisibleText('Connection expires')).toBeVisible();
@@ -547,7 +560,7 @@ describe('Settings › Channels: health, Reconnect and Disconnect (M1-26)', () =
     const calls = mockHealthApi([CHANNEL]);
     stubFacebookSdk();
     renderApp('/settings/channels');
-    await userEvent.click(await findVisibleByRole('button', 'Disconnect Kesari Threads'));
+    await chooseDisconnect('Kesari Threads');
     const dialog = await screen.findByRole('alertdialog');
     expect(await findVisibleText('Disconnect Kesari Threads?')).toBeVisible();
     expect(await findVisibleText(/Conversations stay in the inbox to read/)).toBeVisible();
@@ -556,7 +569,7 @@ describe('Settings › Channels: health, Reconnect and Disconnect (M1-26)', () =
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(calls.deletes).toEqual([]);
 
-    await userEvent.click(await findVisibleByRole('button', 'Disconnect Kesari Threads'));
+    await chooseDisconnect('Kesari Threads');
     await userEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }),
     );
@@ -564,7 +577,8 @@ describe('Settings › Channels: health, Reconnect and Disconnect (M1-26)', () =
     expect(await findVisibleText('Kesari Threads is disconnected.')).toBeVisible();
     expect(await findVisibleText('This channel is disconnected')).toBeVisible();
     expect(await findVisibleByRole('button', 'Reconnect Kesari Threads')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Disconnect Kesari Threads' })).toBeNull();
+    // Nothing left to disconnect, so the menu goes.
+    expect(screen.queryByRole('button', { name: 'Actions for Kesari Threads' })).toBeNull();
   });
 
   it('an Agent sees the health but no Reconnect or Disconnect', async () => {
@@ -574,7 +588,65 @@ describe('Settings › Channels: health, Reconnect and Disconnect (M1-26)', () =
     renderApp('/settings/channels');
     expect(await findVisibleText('Meta no longer accepts this connection')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Reconnect/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Disconnect/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
+    // Health is for everyone (FR-CH-04).
+    await openDetails('Kesari Threads');
+    expect(await findVisibleText('Last checked')).toBeVisible();
+  });
+
+  it('details open on demand with the latest health, and close again (redesign phase 7)', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    mockHealthApi([CHANNEL]);
+    stubFacebookSdk();
+    let answer = () => {};
+    const waited = new Promise<void>((resolve) => (answer = resolve));
+    const asked: string[] = [];
+    worker.use(
+      http.get('/v1/channels/:id/health', async ({ params }) => {
+        asked.push(String(params.id));
+        await waited;
+        return HttpResponse.json({ ...CHANNEL, quality: 'RED', tier: 'TIER_250' });
+      }),
+    );
+    renderApp('/settings/channels');
+    const toggle = await findVisibleByRole('button', 'Details for Kesari Threads');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(asked).toEqual([]);
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // What the list knew shows at once, and the status dot breathes while it is read again.
+    expect(await findVisibleText('1,000 customers a day')).toBeVisible();
+    expect(await findVisibleText('Reading the latest health…')).toBeVisible();
+    expect(screen.getByText('Connected').closest('[data-busy]')).not.toBeNull();
+    answer();
+    expect(await findVisibleText('250 customers a day')).toBeVisible();
+    expect(await findVisibleText('Low')).toBeVisible();
+    await waitFor(() => expect(document.querySelector('[data-busy]')).toBeNull());
+    expect(asked).toEqual([CHANNEL.id]);
+    await userEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByText('250 customers a day')).toBeNull());
+  });
+
+  it('keeps the known health when the latest cannot be loaded', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    mockHealthApi([CHANNEL]);
+    stubFacebookSdk();
+    worker.use(http.get('/v1/channels/:id/health', () => apiError(404, 'NOT_FOUND', 'Not found.')));
+    renderApp('/settings/channels');
+    await openDetails('Kesari Threads');
+    expect(await findVisibleText(/The latest health could not be loaded/)).toBeVisible();
+    expect(await findVisibleText('1,000 customers a day')).toBeVisible();
+  });
+
+  it('a falling quality shows on the closed row; a good one does not', async () => {
+    mockSession(true);
+    mockWorkspaces();
+    mockHealthApi([{ ...CHANNEL, quality: 'RED' }]);
+    stubFacebookSdk();
+    renderApp('/settings/channels');
+    expect(await findVisibleText('Low quality')).toBeVisible();
   });
 
   it('AC: the Page picker offers a channel to reconnect, already chosen', async () => {

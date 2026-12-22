@@ -1,6 +1,6 @@
 import { LineIcon } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
-import { NavLink } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { NAV_ITEMS } from './nav';
 
 const PILL_BASE =
@@ -15,6 +15,7 @@ const PILL_ACTIVE = [PILL_BASE, 'bg-surface-3 font-semibold text-primary'].join(
  */
 export function MobileNavPills() {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
   return (
     <nav
       aria-label={t('shell.mainNav')}
@@ -23,14 +24,15 @@ export function MobileNavPills() {
       <ul className="flex gap-2">
         {NAV_ITEMS.map((item) => (
           <li key={item.to}>
-            <NavLink
+            <Link
               to={item.to}
-              end={item.to === '/'}
-              className={({ isActive }) => (isActive ? PILL_ACTIVE : PILL)}
+              // The same rule as the sidebar: Settings stays selected on every settings tab.
+              aria-current={item.isActive(pathname) ? 'page' : undefined}
+              className={item.isActive(pathname) ? PILL_ACTIVE : PILL}
             >
               <LineIcon icon={item.icon} />
               {t(item.labelKey)}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>

@@ -16,7 +16,7 @@ import { usePageTitle } from '../../components/usePageTitle';
 import { useSession } from '../../auth/SessionProvider';
 import { useWorkspaceLine } from '../../shell/useWorkspaceLine';
 import { useCan } from '../../workspace/WorkspaceProvider';
-import { ChannelCard } from '../settings/ChannelCard';
+import { ChannelRow } from '../settings/ChannelRow';
 import { HomeNumbers } from './home/HomeNumbers';
 import { SetupChecklist } from './home/SetupChecklist';
 import { WaitingList } from './home/WaitingList';
@@ -139,10 +139,10 @@ function ChannelHealth({ channels }: { channels: ChannelResponse[] }) {
           </Heading>
           {needsAttention ? <Link href="/settings/channels">{t('home.channels.fix')}</Link> : null}
         </Stack>
-        <ul className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <ul className="divide-y divide-border rounded-[24px] border border-border px-5">
           {channels.map((channel) => (
             <li key={channel.id}>
-              <ChannelCard channel={channel} />
+              <ChannelRow channel={channel} />
             </li>
           ))}
         </ul>

@@ -19,7 +19,7 @@ import { ApiError } from '../../api/client';
 import { useSession } from '../../auth/SessionProvider';
 import { usePageTitle } from '../../components/usePageTitle';
 import { useCan } from '../../workspace/WorkspaceProvider';
-import { ChannelCard } from './ChannelCard';
+import { ChannelRow } from './ChannelRow';
 import { ConnectFacebook, type FacebookNotice } from './ConnectFacebook';
 import { ConnectWhatsapp, type ConnectHandle, type ConnectNotice } from './ConnectWhatsapp';
 import { SettingsSection } from './SettingsSection';
@@ -110,7 +110,7 @@ export function ChannelsSettingsPage() {
       />
     </Stack>
   );
-  // Reconnect (M1-26) opens the same flow from the card's own click, so the popup is allowed.
+  // Reconnect (M1-26) opens the same flow from the row's own click, so the popup is allowed.
   const actionsFor = (channel: ChannelResponse) => ({
     canManage: canLoad,
     isReconnectReady: channel.type === 'whatsapp' ? whatsappReady : facebookReady,
@@ -147,10 +147,14 @@ export function ChannelsSettingsPage() {
           }
         />
       ) : (
-        <Stack gap={4}>
-          {list.map((channel) => (
-            <ChannelCard key={channel.id} channel={channel} actions={actionsFor(channel)} />
-          ))}
+        <Stack gap={5}>
+          <ul className="-mt-4 divide-y divide-border">
+            {list.map((channel) => (
+              <li key={channel.id}>
+                <ChannelRow channel={channel} actions={actionsFor(channel)} />
+              </li>
+            ))}
+          </ul>
           {whatsappCount > 0 ? <PaymentReminder /> : null}
           {disabledReason === undefined ? <BeforeYouConnect /> : null}
           {connectControl('secondary')}

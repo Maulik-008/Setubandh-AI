@@ -292,7 +292,7 @@ describe('Home (M1-28)', () => {
       '/settings/channels',
     );
     // Health only: Reconnect and Disconnect stay in Settings.
-    expect(channels.queryByRole('button', { name: /Disconnect/ })).toBeNull();
+    expect(channels.queryByRole('button', { name: /Reconnect|^Actions for/ })).toBeNull();
   });
 
   it('with no active channel: the first-channel state, and no Open inbox', async () => {

@@ -145,6 +145,14 @@ for (const colorScheme of COLOR_SCHEMES) {
           await expect(page.getByText(state.expectText).first()).toBeVisible();
           await page.waitForLoadState('networkidle');
           await expectAccessible();
+          // Redesign phase 7: the health behind Details is measured too.
+          const details = page.getByRole('main').getByRole('button', { name: /^Details for / });
+          for (const toggle of await details.all()) await toggle.click();
+          if ((await details.count()) > 0) {
+            await expect(page.getByText('Last message received').first()).toBeVisible();
+            await expect(page.locator('[data-busy]')).toHaveCount(0);
+            await expectAccessible();
+          }
           const overflow = await page.evaluate(
             () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
           );

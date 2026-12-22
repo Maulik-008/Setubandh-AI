@@ -213,6 +213,16 @@ export async function mockSignedInApi(
   await page.route('**/v1/channels', (route) =>
     route.fulfill(json({ channels: options.channels ?? [] })),
   );
+  // One channel's health, read when its details open (M1-26).
+  await page.route('**/v1/channels/*/health', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    const channel = (options.channels as { id: string }[] | undefined)?.find((c) => c.id === id);
+    return route.fulfill({
+      status: channel ? 200 : 404,
+      contentType: 'application/json',
+      body: JSON.stringify(channel ?? { error: { code: 'NOT_FOUND', message: 'Not found.' } }),
+    });
+  });
   await page.route('**/v1/channels/whatsapp/config', (route) =>
     route.fulfill(
       json({

@@ -1,4 +1,5 @@
 import type {
+  ChannelHealthResponse,
   ChannelListResponse,
   ChannelResponse,
   EmbeddedSignupRequest,
@@ -20,6 +21,19 @@ export function useChannels() {
     queryKey: [active?.id ?? null, 'channels'],
     queryFn: () => api<ChannelListResponse>('/v1/channels'),
     enabled: !!active,
+  });
+}
+
+/**
+ * One channel's stored health, read again when its details open (M1-26). The list already holds a
+ * copy, so nothing waits for this; `channel.health` events refresh both.
+ */
+export function useChannelHealth(id: string, enabled: boolean) {
+  const { active } = useWorkspace();
+  return useQuery({
+    queryKey: [active?.id ?? null, 'channels', id, 'health'],
+    queryFn: () => api<ChannelHealthResponse>(`/v1/channels/${id}/health`),
+    enabled: enabled && !!active,
   });
 }
 
