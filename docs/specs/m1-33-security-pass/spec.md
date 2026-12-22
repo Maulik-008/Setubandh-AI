@@ -54,6 +54,7 @@ Out:
   - `t:api:rl:t:{tenantId}:{window}` with `API_TENANT_REQUESTS_PER_MINUTE` (default 3000)
 - Public and admin-realm routes are not counted here (auth routes keep their per-IP limit; admin is behind its own login and TOTP).
 - Over the limit: 429 `RATE_LIMITED` with `details.retryAfterSeconds`, which the error filter sends as `Retry-After`.
+- Without Valkey nothing is counted and requests pass (readiness review): agents can read their inbox during an outage, and a reply is stored as failed with Retry. The per-IP sign-in limits still refuse, because they guard against guessing.
 - The two env values are optional with the requirement's defaults, so a test can lower them.
 
 ### CI (`.github/workflows/ci.yml`)

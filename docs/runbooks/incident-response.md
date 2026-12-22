@@ -87,7 +87,7 @@ Run commands on the server in `/srv/setubandh` (`docker compose ...`).
 1. `docker compose ps` and `docker compose logs --since 15m <service>`.
 2. API or worker exited: look for a config error at boot (it names the variable) or an out-of-memory kill (`dmesg | tail`). `docker compose up -d <service>`.
 3. Postgres down: `docker compose logs postgres`. Do not delete its volume. If the data is damaged, restore (`docs/runbooks/restore.md`).
-4. Valkey down: queued jobs are kept (append-only file). Restart it; the API and worker reconnect by themselves.
+4. Valkey down: queued jobs are kept (append-only file). Restart it; the API and worker reconnect by themselves. Meanwhile people who are signed in can read their inbox but not send: replies fail with Try again, nobody can sign in, and live updates stop. Customer messages are stored; those Meta does not send again reach the inbox within 10 minutes after Valkey is back.
 5. Only an exporter down (`node`, `postgres`, `valkey` job but the service itself works): SEV3, restart the exporter.
 
 ## After the incident

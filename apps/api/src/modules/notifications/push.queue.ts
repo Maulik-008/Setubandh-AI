@@ -1,10 +1,10 @@
-import { Logger, type OnApplicationShutdown } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import {
   NOTIFICATIONS_PUSH_JOB,
   NOTIFICATIONS_QUEUE,
   type NotificationsPushJob,
 } from '@setubandh/shared';
-import { Queue } from 'bullmq';
+import { JobProducer } from '../../core/job-producer';
 
 /** Browser pushes go to the `notifications` queue; the worker sends them (M1-29). */
 export interface PushQueue {
@@ -18,25 +18,14 @@ export const PUSH_QUEUE_TOKEN = Symbol('PUSH_QUEUE');
  * is retried briefly and never kept: finished and failed jobs are removed.
  */
 export class BullPushQueue implements PushQueue, OnApplicationShutdown {
-  private readonly logger = new Logger(BullPushQueue.name);
-  private queue: Queue | undefined;
+  private readonly notifications: JobProducer;
 
-  constructor(private readonly redisUrl: string) {}
-
-  private get notifications(): Queue {
-    if (!this.queue) {
-      this.queue = new Queue(NOTIFICATIONS_QUEUE, {
-        connection: {
-          url: this.redisUrl,
-          connectionName: 'setubandh-api-notifications',
-          enableOfflineQueue: false,
-        },
-      });
-      this.queue.on('error', (error) =>
-        this.logger.warn({ err: error.message }, 'Notifications queue connection error'),
-      );
-    }
-    return this.queue;
+  constructor(redisUrl: string) {
+    this.notifications = new JobProducer(
+      NOTIFICATIONS_QUEUE,
+      redisUrl,
+      'setubandh-api-notifications',
+    );
   }
 
   async enqueue(job: NotificationsPushJob): Promise<void> {
@@ -49,6 +38,6 @@ export class BullPushQueue implements PushQueue, OnApplicationShutdown {
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.queue?.close();
+    await this.notifications.close();
   }
 }

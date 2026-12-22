@@ -1,6 +1,6 @@
-import { Logger, type OnApplicationShutdown } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { MESSAGE_SEND_JOB, OUTBOUND_QUEUE, type MessageSendJob } from '@setubandh/shared';
-import { Queue } from 'bullmq';
+import { JobProducer } from '../../core/job-producer';
 
 /** Where stored outbound messages go: the `outbound` queue, sent by the worker (M1-21). */
 export interface OutboundQueue {
@@ -15,25 +15,10 @@ export const OUTBOUND_QUEUE_TOKEN = Symbol('OUTBOUND_QUEUE');
  * worker records the outcome on the message, so failed jobs are not kept either.
  */
 export class BullOutboundQueue implements OutboundQueue, OnApplicationShutdown {
-  private readonly logger = new Logger(BullOutboundQueue.name);
-  private queue: Queue | undefined;
+  private readonly outbound: JobProducer;
 
-  constructor(private readonly redisUrl: string) {}
-
-  private get outbound(): Queue {
-    if (!this.queue) {
-      this.queue = new Queue(OUTBOUND_QUEUE, {
-        connection: {
-          url: this.redisUrl,
-          connectionName: 'setubandh-api-outbound',
-          enableOfflineQueue: false,
-        },
-      });
-      this.queue.on('error', (error) =>
-        this.logger.warn({ err: error.message }, 'Outbound queue connection error'),
-      );
-    }
-    return this.queue;
+  constructor(redisUrl: string) {
+    this.outbound = new JobProducer(OUTBOUND_QUEUE, redisUrl, 'setubandh-api-outbound');
   }
 
   async enqueue(job: MessageSendJob): Promise<void> {
@@ -47,6 +32,6 @@ export class BullOutboundQueue implements OutboundQueue, OnApplicationShutdown {
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.queue?.close();
+    await this.outbound.close();
   }
 }

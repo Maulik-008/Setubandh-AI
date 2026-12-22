@@ -37,7 +37,8 @@ export class EntitlementsService {
 
   async limits(tenantId: string): Promise<Limits> {
     const now = this.clock.now().getTime();
-    const raw = await this.valkey.get(cacheKey(tenantId));
+    // The cache only saves a query: without Valkey the limits come from the database.
+    const raw = await this.valkey.get(cacheKey(tenantId)).catch(() => null);
     if (raw) {
       const cached = JSON.parse(raw) as Cached;
       const parsed = limitsSchema.safeParse(cached.limits);
@@ -47,7 +48,9 @@ export class EntitlementsService {
     }
     const limits = (await this.read(tenantId)).effective;
     const value: Cached = { at: now, limits };
-    await this.valkey.set(cacheKey(tenantId), JSON.stringify(value), 'PX', ENTITLEMENTS_TTL_MS);
+    await this.valkey
+      .set(cacheKey(tenantId), JSON.stringify(value), 'PX', ENTITLEMENTS_TTL_MS)
+      .catch(() => undefined);
     return limits;
   }
 

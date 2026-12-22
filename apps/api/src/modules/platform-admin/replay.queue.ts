@@ -1,6 +1,6 @@
-import { Logger, type OnApplicationShutdown } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { META_EVENT_JOB, META_QUEUE, type MetaEventJob } from '@setubandh/shared';
-import { Queue } from 'bullmq';
+import { JobProducer } from '../../core/job-producer';
 
 /** Admin lite replay (M1-30): queues stored Meta events for the worker again. */
 export interface AdminReplayQueue {
@@ -15,30 +15,15 @@ export const ADMIN_REPLAY_QUEUE = Symbol('ADMIN_REPLAY_QUEUE');
  * id. The worker's processing is idempotent, so replaying twice stores nothing twice.
  */
 export class BullAdminReplayQueue implements AdminReplayQueue, OnApplicationShutdown {
-  private readonly logger = new Logger(BullAdminReplayQueue.name);
-  private queue: Queue | undefined;
+  private readonly meta: JobProducer;
 
-  constructor(private readonly redisUrl: string) {}
-
-  private get metaQueue(): Queue {
-    if (!this.queue) {
-      this.queue = new Queue(META_QUEUE, {
-        connection: {
-          url: this.redisUrl,
-          connectionName: 'setubandh-api-admin-replay',
-          enableOfflineQueue: false,
-        },
-      });
-      this.queue.on('error', (error) =>
-        this.logger.warn({ err: error.message }, 'Replay queue connection error'),
-      );
-    }
-    return this.queue;
+  constructor(redisUrl: string) {
+    this.meta = new JobProducer(META_QUEUE, redisUrl, 'setubandh-api-admin-replay');
   }
 
   async replay(webhookEventIds: readonly string[]): Promise<void> {
     const at = Date.now();
-    await this.metaQueue.addBulk(
+    await this.meta.addBulk(
       webhookEventIds.map((webhookEventId) => {
         const data: MetaEventJob = { webhookEventId, replay: true };
         return {
@@ -57,6 +42,6 @@ export class BullAdminReplayQueue implements AdminReplayQueue, OnApplicationShut
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.queue?.close();
+    await this.meta.close();
   }
 }

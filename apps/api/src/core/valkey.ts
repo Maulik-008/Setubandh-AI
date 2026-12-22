@@ -43,7 +43,14 @@ export class AppEventsPublisher {
       provide: VALKEY,
       inject: [ENV],
       useFactory: (env: AppEnv) =>
-        new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2, connectionName: 'setubandh-api' }),
+        new Redis(env.REDIS_URL, {
+          connectionName: 'setubandh-api',
+          // While Valkey is away every command waits for these reconnects before it fails, and a
+          // request sends several. Trying often keeps that wait at about half a second.
+          maxRetriesPerRequest: 1,
+          retryStrategy: (attempt) => Math.min(attempt * 50, 250),
+          connectTimeout: 2_000,
+        }),
     },
     AppEventsPublisher,
   ],

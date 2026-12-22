@@ -7,8 +7,8 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { EMAIL_QUEUE, EMAIL_SEND_JOB, type EmailJob, type EmailTemplate } from '@setubandh/shared';
-import { Queue } from 'bullmq';
 import { ENV, type AppEnv } from './env';
+import { JobProducer } from './job-producer';
 
 /** A rendered email for one recipient (the job the worker sends). */
 export type MailMessage = EmailJob;
@@ -26,20 +26,14 @@ export const MAIL_TRANSPORT = Symbol('MAIL_TRANSPORT');
  * Jobs hold single-use links, so they are removed on completion and kept 1 day when failed.
  */
 export class QueueMailTransport implements MailTransport, OnApplicationShutdown {
-  private queue: Queue | undefined;
+  private readonly email: JobProducer;
 
-  constructor(private readonly redisUrl: string) {}
-
-  /** Connects on first use, so an API that sends no email never opens this connection. */
-  private get emailQueue(): Queue {
-    this.queue ??= new Queue(EMAIL_QUEUE, {
-      connection: { url: this.redisUrl, connectionName: 'setubandh-api-email' },
-    });
-    return this.queue;
+  constructor(redisUrl: string) {
+    this.email = new JobProducer(EMAIL_QUEUE, redisUrl, 'setubandh-api-email');
   }
 
   async send(message: MailMessage): Promise<void> {
-    await this.emailQueue.add(EMAIL_SEND_JOB, message, {
+    await this.email.add(EMAIL_SEND_JOB, message, {
       attempts: 5,
       backoff: { type: 'exponential', delay: 5_000 },
       removeOnComplete: true,
@@ -48,7 +42,7 @@ export class QueueMailTransport implements MailTransport, OnApplicationShutdown 
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.queue?.close();
+    await this.email.close();
   }
 }
 

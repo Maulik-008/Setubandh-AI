@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { VALKEY } from '../src/core/valkey';
 import { bootAuthApi, type AuthTestApp } from './support/auth-app';
 
 // M1-33 (requirements §5.4): per-user and per-workspace request limits, on real Valkey, with the
@@ -133,5 +135,20 @@ describe('API rate limits per user and per workspace (M1-33)', () => {
       expect((await call('GET', '/v1/legal', owner, undefined, null)).statusCode).toBe(200);
     }
     expect((await members(owner)).statusCode).toBe(200);
+  });
+
+  // Last: it cuts the connection.
+  it('without Valkey signed-in requests pass uncounted, and signing in stays refused', async () => {
+    t.app.get<Redis>(VALKEY).disconnect();
+    for (let i = 0; i <= USER_LIMIT; i += 1) expect((await members(owner)).statusCode).toBe(200);
+    expect((await call('GET', '/v1/workspace/limits', owner)).statusCode).toBe(200);
+    const login = await call(
+      'POST',
+      '/v1/auth/login',
+      undefined,
+      { email: owner.email, password: PASSWORD },
+      null,
+    );
+    expect(login.statusCode).toBeGreaterThanOrEqual(500);
   });
 });

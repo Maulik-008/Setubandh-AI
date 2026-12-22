@@ -1,6 +1,6 @@
-import { Logger, type OnApplicationShutdown } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { DATA_DELETION_JOB, type DataDeletionJob } from '@setubandh/shared';
-import { Queue } from 'bullmq';
+import { JobProducer } from '../../core/job-producer';
 
 /** The worker's platform queue (`platform.*` jobs), as the API sees it. */
 const PLATFORM_QUEUE = 'platform';
@@ -18,30 +18,15 @@ export const DATA_DELETION_QUEUE = Symbol('DATA_DELETION_QUEUE');
  * the callback answers 500 and Meta tries again.
  */
 export class BullDataDeletionQueue implements DataDeletionQueue, OnApplicationShutdown {
-  private readonly logger = new Logger(BullDataDeletionQueue.name);
-  private queue: Queue | undefined;
+  private readonly platform: JobProducer;
 
-  constructor(private readonly redisUrl: string) {}
-
-  private get platformQueue(): Queue {
-    if (!this.queue) {
-      this.queue = new Queue(PLATFORM_QUEUE, {
-        connection: {
-          url: this.redisUrl,
-          connectionName: 'setubandh-api-platform',
-          enableOfflineQueue: false,
-        },
-      });
-      this.queue.on('error', (error) =>
-        this.logger.warn({ err: error.message }, 'Platform queue connection error'),
-      );
-    }
-    return this.queue;
+  constructor(redisUrl: string) {
+    this.platform = new JobProducer(PLATFORM_QUEUE, redisUrl, 'setubandh-api-platform');
   }
 
   async enqueue(requestId: string): Promise<void> {
     const data: DataDeletionJob = { requestId };
-    await this.platformQueue.add(DATA_DELETION_JOB, data, {
+    await this.platform.add(DATA_DELETION_JOB, data, {
       jobId: `deletion-${requestId}`,
       attempts: 8,
       backoff: { type: 'exponential', delay: 30_000 },
@@ -51,6 +36,6 @@ export class BullDataDeletionQueue implements DataDeletionQueue, OnApplicationSh
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.queue?.close();
+    await this.platform.close();
   }
 }
