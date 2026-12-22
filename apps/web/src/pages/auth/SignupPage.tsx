@@ -6,8 +6,10 @@ import { Stack } from '@astryxdesign/core/Stack';
 import { Text } from '@astryxdesign/core/Text';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { LEGAL_PAGES, signupRequestSchema, type SignupRequest } from '@setubandh/shared';
+import { LineIcon } from '@setubandh/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
+import { useId, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -18,11 +20,15 @@ import { TextField } from '../../components/TextField';
 import { usePageTitle } from '../../components/usePageTitle';
 import { CheckInbox } from './CheckInbox';
 
+/** Two short fields side by side from `sm`: who you are, then how you sign in. */
+const PAIR = 'grid items-start gap-4 sm:grid-cols-2';
+
 export function SignupPage() {
   const { t } = useTranslation();
   usePageTitle(t('auth.signup.title'));
   const [error, setError] = useState<unknown>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const rulesId = useId();
   const [params] = useSearchParams();
   const codeFromLink = params.get('code') ?? '';
   // Invite-only during the private pilot (M1-31). If the mode is unknown or changes under us, the
@@ -73,34 +79,42 @@ export function SignupPage() {
       <FormError error={error} />
       <form onSubmit={(e) => void onSubmit(e)} noValidate>
         <Stack gap={4}>
-          <TextField
-            control={form.control}
-            name="name"
-            label={t('fields.name')}
-            autoComplete="name"
-            hasAutoFocus
-          />
-          <TextField
-            control={form.control}
-            name="email"
-            type="email"
-            label={t('fields.workEmail')}
-            autoComplete="email"
-          />
-          <TextField
-            control={form.control}
-            name="password"
-            type="password"
-            label={t('fields.password')}
-            description={t('fields.passwordRules')}
-            autoComplete="new-password"
-          />
-          <TextField
-            control={form.control}
-            name="workspaceName"
-            label={t('fields.businessName')}
-            autoComplete="organization"
-          />
+          <div className={PAIR}>
+            <TextField
+              control={form.control}
+              name="name"
+              label={t('fields.name')}
+              autoComplete="name"
+              hasAutoFocus
+            />
+            <TextField
+              control={form.control}
+              name="workspaceName"
+              label={t('fields.businessName')}
+              autoComplete="organization"
+            />
+          </div>
+          <div className={PAIR}>
+            <TextField
+              control={form.control}
+              name="email"
+              type="email"
+              label={t('fields.workEmail')}
+              autoComplete="email"
+            />
+            <TextField
+              control={form.control}
+              name="password"
+              type="password"
+              label={t('fields.password')}
+              aria-describedby={rulesId}
+              autoComplete="new-password"
+            />
+            {/* Under the pair, so both inputs stay on one line. */}
+            <span id={rulesId} className="-mt-1 text-[13px] text-secondary sm:col-span-2">
+              {t('fields.passwordRules')}
+            </span>
+          </div>
           {askForCode ? (
             <TextField
               control={form.control}
@@ -145,13 +159,20 @@ export function SignupPage() {
               {t('auth.signup.readTermsEnd')}
             </Text>
           </Stack>
-          <Button
-            type="submit"
-            variant="primary"
-            width="100%"
-            label={t('auth.signup.submit')}
-            isLoading={form.formState.isSubmitting}
-          />
+          <span className="group block">
+            <Button
+              type="submit"
+              variant="primary"
+              width="100%"
+              label={t('auth.signup.submit')}
+              isLoading={form.formState.isSubmitting}
+              endContent={
+                <span className="inline-flex duration-200 ease-out motion-safe:transition-transform motion-safe:group-focus-within:translate-x-1 motion-safe:group-hover:translate-x-1">
+                  <LineIcon icon={ArrowRight} />
+                </span>
+              }
+            />
+          </span>
         </Stack>
       </form>
       <Text color="secondary">

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -30,7 +30,7 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
       name: 'Every customer message, one calm place.',
     });
     expect(aside).toBeVisible();
-    expect(aside).toHaveClass('bg-tint-blue');
+    expect(aside).toHaveClass('bg-tint-violet');
     expect(within(aside).getAllByRole('listitem')).toHaveLength(3);
     // The consent says it is required in words under its label.
     expect(screen.getByText('Required to create an account.')).toBeVisible();
@@ -67,6 +67,49 @@ describe('auth screens (real Chromium, MSW-mocked API)', () => {
     renderApp('/login');
     await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     expect(await findVisibleText(/invalid email/i)).toBeVisible();
+  });
+
+  it('shows and hides the password, and hides it again when the form is sent (redesign phase 7)', async () => {
+    mockSession(false);
+    worker.use(
+      http.post('/v1/auth/login', () =>
+        apiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.'),
+      ),
+    );
+    renderApp('/login');
+    await fill(/^Email/, 'asha@example.com');
+    await fill(/^Password/, 'correct horse battery');
+    const password = screen.getByLabelText(/^Password/);
+    expect(password).toHaveAttribute('type', 'password');
+    await userEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(password).toHaveAttribute('type', 'text');
+    expect(password).toHaveValue('correct horse battery');
+    expect(screen.getByText('Your password is visible')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveTextContent('Hide');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await findFormError('Email or password is incorrect.')).toBeVisible();
+    expect(screen.getByLabelText(/^Password/)).toHaveAttribute('type', 'password');
+  });
+
+  it('each auth page keeps to one hue, for its wash and its aside (redesign phase 7)', async () => {
+    await page.viewport(1280, 900);
+    mockSession(false);
+    const { router } = renderApp('/login');
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+    const main = screen.getByRole('main');
+    expect(main).toHaveClass('bg-tint-blue/50');
+    expect(screen.getByRole('complementary')).toHaveClass('bg-tint-blue');
+    await act(() => router.navigate('/signup'));
+    await screen.findByRole('heading', { level: 1, name: 'Create your account' });
+    expect(main).toHaveClass('bg-tint-violet/50');
+    expect(screen.getByRole('complementary')).toHaveClass('bg-tint-violet');
+    // Its fields pair up: name with business, email with password.
+    const top = (label: RegExp) => screen.getByLabelText(label).getBoundingClientRect().top;
+    expect(top(/^Business name/)).toBe(top(/^Your name/));
+    expect(top(/^Password/)).toBe(top(/^Work email/));
+    expect(screen.getByLabelText(/^Password/)).toHaveAccessibleDescription(
+      /At least 10 characters/,
+    );
   });
 
   it('shows the generic error for wrong credentials', async () => {

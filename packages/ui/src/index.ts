@@ -13,6 +13,7 @@ export { CATEGORY_HUES, paperPastelTokens, type CategoryHue } from './theme/toke
 export { BrandLockup } from './kit/BrandLockup';
 export { CountUp } from './kit/CountUp';
 export { PageHeader, PageHeaderProvider, PageHeaderSlot } from './kit/PageHeader';
+export { PasswordReveal, type PasswordRevealLabels } from './kit/PasswordReveal';
 export { StatTile, type StatTileVariant } from './kit/StatTile';
 export { StatusPill, type StatusPillTone } from './kit/StatusPill';
 export { WindowRing, type WindowRingTone } from './kit/WindowRing';

@@ -1,23 +1,28 @@
 import { Link } from '@astryxdesign/core/Link';
 import { LEGAL_PAGES } from '@setubandh/shared';
-import { BrandLockup, ColorModeToggle } from '@setubandh/ui';
 import { useTranslation } from 'react-i18next';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
+import { PublicHeader } from '../../components/PublicHeader';
+
+const MAIN = 'flex min-h-dvh flex-col items-center px-4 py-6 sm:px-6 lg:px-8';
+/** One soft hue per kind of page behind the white sheet: help teal, data deletion amber, legal blue. */
+const WASH: Record<string, string> & { legal: string } = {
+  help: 'bg-tint-teal/50',
+  'data-deletion': 'bg-tint-amber/50',
+  legal: 'bg-tint-blue/50',
+};
 
 /** Public reading pages: legal documents and data deletion (M1-32), help (M1-35). Signed in or out. */
 export function LegalLayout() {
-  const { t } = useTranslation();
+  const { pathname } = useLocation();
   return (
-    <main className="flex min-h-dvh flex-col items-center bg-body px-4 py-6 sm:px-6 lg:px-8">
-      <header className="flex w-full max-w-5xl items-center justify-between">
-        <Link href="/" label={t('brand.home')}>
-          <BrandLockup />
-        </Link>
-        <ColorModeToggle />
-      </header>
-      <article className="flex w-full max-w-2xl flex-1 flex-col gap-8 py-10">
-        <Outlet />
-      </article>
+    <main className={[MAIN, WASH[pathname.split('/')[1] ?? ''] ?? WASH.legal].join(' ')}>
+      <PublicHeader homeHref="/" />
+      <span className="flex w-full max-w-3xl flex-1 flex-col py-8">
+        <article className="flex flex-col gap-8 rounded-[24px] border border-border bg-card px-5 py-8 sm:p-10">
+          <Outlet />
+        </article>
+      </span>
       <LegalLinks />
     </main>
   );

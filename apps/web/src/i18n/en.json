@@ -20,7 +20,15 @@
     "name": "Your name",
     "businessName": "Business name",
     "authCode": "6-digit code",
-    "recoveryCode": "Recovery code"
+    "recoveryCode": "Recovery code",
+    "reveal": {
+      "show": "Show",
+      "hide": "Hide",
+      "showName": "Show password",
+      "hideName": "Hide password",
+      "shown": "Your password is visible",
+      "hidden": "Your password is hidden"
+    }
   },
   "legal": {
     "nav": "Legal",

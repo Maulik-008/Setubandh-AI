@@ -40,7 +40,10 @@ export function BrandLockup({
       </span>
       {hasWordmark ? (
         <span
-          className={['leading-none font-semibold tracking-tight text-primary', word].join(' ')}
+          className={[
+            'leading-none font-semibold tracking-tight whitespace-nowrap text-primary',
+            word,
+          ].join(' ')}
         >
           {/* A real space, so the visible name matches "Setubandh AI" for voice control. */}
           Setubandh{' '}
