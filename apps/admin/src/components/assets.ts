@@ -16,18 +16,25 @@ export function describeAssets(ids: AdminWebhookRow['externalIds']): string {
   return parts.length > 0 ? parts.join(', ') : 'No asset ids';
 }
 
+type EventRow = Pick<AdminWebhookRow, 'processedAt' | 'error' | 'tenantId'>;
+
+/** A processed delivery without a tenant of its own was shared out over several workspaces. */
+const isUnrouted = (row: EventRow) =>
+  row.tenantId === null && (row.processedAt === null || row.error === 'unrouted');
+
+/** What stands in the tenant column of an event that names no tenant. */
+export const withoutTenant = (row: EventRow) => (isUnrouted(row) ? 'No tenant' : 'Several tenants');
+
 /** Processed, failed or waiting, in words. */
-export function eventState(row: Pick<AdminWebhookRow, 'processedAt' | 'error' | 'tenantId'>) {
-  if (row.tenantId === null) return 'Unrouted';
+export function eventState(row: EventRow) {
+  if (isUnrouted(row)) return 'Unrouted';
   if (!row.processedAt) return 'Waiting';
   return row.error ? `Processed with ${row.error.replace(/_/g, ' ')}` : 'Processed';
 }
 
 /** The pill tone that goes with `eventState`. */
-export function eventTone(
-  row: Pick<AdminWebhookRow, 'processedAt' | 'error' | 'tenantId'>,
-): StatusPillTone {
-  if (row.tenantId === null) return 'neutral';
+export function eventTone(row: EventRow): StatusPillTone {
+  if (isUnrouted(row)) return 'neutral';
   if (!row.processedAt) return 'info';
   return row.error ? 'warning' : 'success';
 }

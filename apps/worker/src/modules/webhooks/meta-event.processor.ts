@@ -87,13 +87,22 @@ function templateStatus(event: string): WaTemplateStatus {
     : 'UNKNOWN';
 }
 
+interface EventRun {
+  replay: boolean;
+  /** The last workspace of the delivery: its transaction marks the event processed. */
+  isLast: boolean;
+  /** What went wrong for a workspace before this one, to record on the event. */
+  error: 'status_target_missing' | null;
+}
+
 /** Thrown inside the transaction when another run already processed the event. */
 class AlreadyProcessed extends Error {}
 
 /**
  * Processes stored Meta deliveries (M1-15 stub, M1-18 pipeline; requirements §10.4).
  * One `withTenant` transaction per event applies every message and status and marks the event
- * processed, so a crash or a concurrent run leaves either all of it or none of it. Events and
+ * processed, so a crash or a concurrent run leaves either all of it or none of it (a delivery for
+ * several workspaces: one transaction each, the last one marks it). Events and
  * media jobs go out after the commit. Logs carry ids and counts only (rule 7).
  */
 @Processor(META_QUEUE)
@@ -137,10 +146,11 @@ export class MetaEventProcessor extends WorkerHost {
     // Admin lite replay (M1-30) runs a processed event again; storing stays idempotent.
     if (event.processedAt && !replay) return { status: 'already_processed' };
 
-    // A replayed unrouted event is routed again: its channel may have been connected since.
-    const routedTenant =
-      event.tenantId ?? (replay ? await this.reroute(webhookEventId, event.externalIds) : null);
-    if (routedTenant === null) {
+    // The API leaves an event without a workspace when none, or more than one, owns its assets.
+    // Look again here: a channel may have been connected since (a replay), and one delivery can
+    // carry messages of several workspaces.
+    const owners = event.tenantId ? [event.tenantId] : await this.route(webhookEventId, event);
+    if (owners.length === 0) {
       const updated = await this.db.platform
         .update(webhookEvents)
         .set({ processedAt: new Date(), error: 'unrouted' })
@@ -151,13 +161,45 @@ export class MetaEventProcessor extends WorkerHost {
       return { status: 'processed', routed: false };
     }
 
-    const tenantId = routedTenant;
-    const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
-    const object = (event.payload as { object?: unknown } | null)?.object;
-    if (object === 'page' || object === 'instagram') {
-      return this.processMessaging(job, webhookEventId, tenantId, event.payload, object, replay);
+    // Each workspace runs in its own transaction, where RLS shows it only its own channels, so it
+    // takes only its own messages out of the delivery. The last one marks the event processed: a
+    // failure before that runs all of them again, and what is already stored counts as duplicates.
+    const total: MetaEventOutcome & { status: 'processed' } = {
+      status: 'processed',
+      routed: true,
+      stored: 0,
+      duplicates: 0,
+      statuses: 0,
+    };
+    for (const [i, tenantId] of owners.entries()) {
+      const outcome = await this.apply(job, webhookEventId, tenantId, event.payload, {
+        replay,
+        isLast: i === owners.length - 1,
+        error: total.error ?? null,
+      });
+      if (outcome.status !== 'processed') return outcome;
+      total.stored! += outcome.stored ?? 0;
+      total.duplicates! += outcome.duplicates ?? 0;
+      total.statuses! += outcome.statuses ?? 0;
+      if (outcome.error) total.error = outcome.error;
     }
-    const parsedEvents = parseWhatsAppWebhook(event.payload);
+    return total;
+  }
+
+  /** Everything in the delivery that belongs to one workspace. */
+  private async apply(
+    job: Job,
+    webhookEventId: string,
+    tenantId: string,
+    payload: unknown,
+    run: EventRun,
+  ): Promise<MetaEventOutcome> {
+    const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
+    const object = (payload as { object?: unknown } | null)?.object;
+    if (object === 'page' || object === 'instagram') {
+      return this.processMessaging(job, webhookEventId, tenantId, payload, object, run);
+    }
+    const parsedEvents = parseWhatsAppWebhook(payload);
     const stored: StoredMessage[] = [];
     const moved: Extract<StatusOutcome, { result: 'applied' }>[] = [];
     let duplicates = 0;
@@ -237,7 +279,7 @@ export class MetaEventProcessor extends WorkerHost {
           tx,
           webhookEventId,
           missing > 0 ? 'status_target_missing' : null,
-          replay,
+          run,
         );
       });
     } catch (error) {
@@ -289,7 +331,7 @@ export class MetaEventProcessor extends WorkerHost {
     tenantId: string,
     payload: unknown,
     object: 'page' | 'instagram',
-    replay: boolean,
+    run: EventRun,
   ): Promise<MetaEventOutcome> {
     const type: MessagingChannel = object === 'page' ? 'messenger' : 'instagram';
     const parsed =
@@ -387,7 +429,7 @@ export class MetaEventProcessor extends WorkerHost {
           }
         }
         await this.inbox.touchChannels(tx, [...channelIds.values()]);
-        await this.markProcessed(tx, webhookEventId, null, replay);
+        await this.markProcessed(tx, webhookEventId, null, run);
       });
     } catch (error) {
       if (error instanceof AlreadyProcessed) return { status: 'already_processed' };
@@ -420,22 +462,26 @@ export class MetaEventProcessor extends WorkerHost {
     tx: Parameters<Parameters<Database['withTenant']>[2]>[0],
     webhookEventId: string,
     error: string | null,
-    replay: boolean,
+    { replay, isLast, error: earlier }: EventRun,
   ): Promise<void> {
+    if (!isLast) return;
     const marked = await tx
       .update(webhookEvents)
-      .set({ processedAt: sql`now()`, error })
+      .set({ processedAt: sql`now()`, error: error ?? earlier })
       .where(and(eq(webhookEvents.id, webhookEventId), unprocessed(replay)))
       .returning({ id: webhookEvents.id });
     if (marked.length === 0) throw new AlreadyProcessed();
   }
 
-  /** The one workspace that now owns the event's assets, recorded on the event; else null. */
-  private async reroute(webhookEventId: string, assetIds: MetaAssetIds): Promise<string | null> {
-    const pairs = Object.entries(assetIds).flatMap(([type, ids]) =>
+  /** The workspaces that own the event's assets now. A single one is recorded on the event. */
+  private async route(
+    webhookEventId: string,
+    { externalIds }: { externalIds: MetaAssetIds },
+  ): Promise<string[]> {
+    const pairs = Object.entries(externalIds).flatMap(([type, ids]) =>
       (ids ?? []).map((id) => ({ type: type as ChannelRouteType, id })),
     );
-    if (pairs.length === 0) return null;
+    if (pairs.length === 0) return [];
     const rows = await this.db.platform
       .selectDistinct({ tenantId: channelRoutes.tenantId })
       .from(channelRoutes)
@@ -446,13 +492,14 @@ export class MetaEventProcessor extends WorkerHost {
           ),
         ),
       );
-    if (rows.length !== 1) return null;
-    const tenantId = rows[0]!.tenantId;
-    await this.db.platform
-      .update(webhookEvents)
-      .set({ tenantId })
-      .where(eq(webhookEvents.id, webhookEventId));
-    return tenantId;
+    const owners = rows.map((r) => r.tenantId).sort();
+    if (owners.length === 1) {
+      await this.db.platform
+        .update(webhookEvents)
+        .set({ tenantId: owners[0]! })
+        .where(eq(webhookEvents.id, webhookEventId));
+    }
+    return owners;
   }
 
   private async afterCommit(

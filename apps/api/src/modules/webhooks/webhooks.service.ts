@@ -9,7 +9,7 @@ import { ENV, type AppEnv } from '../../core/env';
 import { META_EVENT_QUEUE, type MetaEventQueue } from './meta-event.queue';
 import { WebhooksRepository } from './webhooks.repository';
 
-/** How a delivery was routed: one workspace, none, or several (left for the worker to split). */
+/** How a delivery was routed: one workspace, none, or several (the worker gives each its part). */
 export type RoutingResult = 'routed' | 'unrouted' | 'ambiguous';
 
 /**

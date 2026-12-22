@@ -218,6 +218,13 @@
       "when": 1797812363871,
       "tag": "0030_data_deletion_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797917000000,
+      "tag": "0031_readiness_sweeps",
+      "breakpoints": true
     }
   ]
 }

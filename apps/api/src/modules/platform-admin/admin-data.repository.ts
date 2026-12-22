@@ -8,7 +8,6 @@ import {
   gte,
   ilike,
   inArray,
-  isNull,
   memberships,
   messages,
   or,
@@ -269,8 +268,11 @@ export class AdminDataRepository {
   ) {
     return and(
       filter.tenantId ? eq(webhookEvents.tenantId, filter.tenantId) : undefined,
-      filter.unrouted === true ? isNull(webhookEvents.tenantId) : undefined,
-      filter.unrouted === false ? sql`${webhookEvents.tenantId} IS NOT NULL` : undefined,
+      // No workspace on the event, except one the worker shared out over several workspaces.
+      filter.unrouted === undefined
+        ? undefined
+        : sql`(${webhookEvents.tenantId} IS NULL AND (${webhookEvents.processedAt} IS NULL
+            OR ${webhookEvents.error} IS NOT DISTINCT FROM 'unrouted')) = ${filter.unrouted}`,
       // Any route type: the asset id appears in one of the arrays of `external_ids`.
       filter.assetId
         ? sql`EXISTS (SELECT 1 FROM jsonb_each(${webhookEvents.externalIds}) AS e(k, v)

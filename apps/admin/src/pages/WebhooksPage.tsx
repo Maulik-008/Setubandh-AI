@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useReplay, useWebhooks } from '../api/admin';
 import { useAdminCan } from '../auth/AdminSession';
-import { describeAssets, eventState, eventTone } from '../components/assets';
+import { describeAssets, eventState, eventTone, withoutTenant } from '../components/assets';
 import { formatDateTime } from '../components/format';
 import { ListState } from '../components/ListState';
 import { LoadMore } from '../components/LoadMore';
@@ -136,7 +136,7 @@ export function WebhooksPage() {
                   r.tenantId ? (
                     <Link href={`/tenants/${r.tenantId}`}>{r.tenantName ?? r.tenantId}</Link>
                   ) : (
-                    <Text size="sm">No tenant</Text>
+                    <Text size="sm">{withoutTenant(r)}</Text>
                   ),
               },
               {

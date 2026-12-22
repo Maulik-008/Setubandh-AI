@@ -1,5 +1,10 @@
 import { Logger, type OnApplicationShutdown } from '@nestjs/common';
-import { META_EVENT_JOB, META_QUEUE, type MetaEventJob } from '@setubandh/shared';
+import {
+  META_EVENT_JOB,
+  META_EVENT_JOB_OPTIONS,
+  META_QUEUE,
+  type MetaEventJob,
+} from '@setubandh/shared';
 import { Queue } from 'bullmq';
 
 /** Where stored deliveries go: the `meta` queue, processed by the worker (M1-15, M1-18). */
@@ -40,11 +45,8 @@ export class BullMetaEventQueue implements MetaEventQueue, OnApplicationShutdown
   async enqueue(webhookEventId: string): Promise<void> {
     const data: MetaEventJob = { webhookEventId };
     await this.metaQueue.add(META_EVENT_JOB, data, {
+      ...META_EVENT_JOB_OPTIONS,
       jobId: webhookEventId,
-      attempts: 5,
-      backoff: { type: 'exponential', delay: 2_000 },
-      removeOnComplete: { age: 24 * 3600, count: 10_000 },
-      removeOnFail: { age: 7 * 24 * 3600 },
     });
   }
 

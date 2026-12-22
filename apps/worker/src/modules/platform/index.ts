@@ -15,3 +15,4 @@ export {
 } from './platform.processor';
 export { DataDeletionService } from './data-deletion.service';
 export { RetentionService, RETENTION_BATCH } from './retention.service';
+export { RecoveryService, WEBHOOKS_SWEEP_FAILED_EVERY_MS } from './recovery.service';

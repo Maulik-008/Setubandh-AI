@@ -1,11 +1,18 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { createSecretBox, GraphClient } from '@setubandh/channels';
-import { EMAIL_QUEUE, MEDIA_QUEUE, NOTIFICATIONS_QUEUE } from '@setubandh/shared';
+import {
+  EMAIL_QUEUE,
+  MEDIA_QUEUE,
+  META_QUEUE,
+  NOTIFICATIONS_QUEUE,
+  OUTBOUND_QUEUE,
+} from '@setubandh/shared';
 import { ENV, type AppEnv } from '../../core/env';
 import { MetricsModule } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
 import { DataDeletionService } from './data-deletion.service';
+import { RecoveryService } from './recovery.service';
 import { RetentionService } from './retention.service';
 import { NotificationsProcessor } from './notifications.processor';
 import { WorkerNotificationsService } from './notifications.service';
@@ -20,6 +27,8 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
     MetricsModule,
     BullModule.registerQueue({ name: PLATFORM_QUEUE }),
     BullModule.registerQueue({ name: MEDIA_QUEUE }),
+    BullModule.registerQueue({ name: META_QUEUE }),
+    BullModule.registerQueue({ name: OUTBOUND_QUEUE }),
     BullModule.registerQueue({ name: EMAIL_QUEUE }),
     BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE }),
   ],
@@ -28,6 +37,7 @@ import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
     ChannelHealthService,
     DataDeletionService,
     RetentionService,
+    RecoveryService,
     NotificationsProcessor,
     WorkerNotificationsService,
     PushService,

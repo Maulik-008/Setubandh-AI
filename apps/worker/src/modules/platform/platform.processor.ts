@@ -20,12 +20,17 @@ import {
   MEDIA_DOWNLOAD_JOB,
   MEDIA_QUEUE,
   type MediaDownloadJob,
+  OUTBOUND_SWEEP_CRON,
+  OUTBOUND_SWEEP_JOB,
+  WEBHOOKS_SWEEP_CRON,
+  WEBHOOKS_SWEEP_JOB,
 } from '@setubandh/shared';
 import { UnrecoverableError, type Job, type Queue } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { HomeMetricsService } from '../metrics';
 import { ChannelHealthService } from './channel-health.service';
 import { DataDeletionService } from './data-deletion.service';
+import { RecoveryService } from './recovery.service';
 import { RetentionService } from './retention.service';
 import { PLATFORM_QUEUE } from './queue';
 
@@ -66,6 +71,7 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
     private readonly homeMetrics: HomeMetricsService,
     private readonly dataDeletion: DataDeletionService,
     private readonly retention: RetentionService,
+    private readonly recovery: RecoveryService,
   ) {
     super();
   }
@@ -96,6 +102,16 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
       RETENTION_FANOUT_JOB,
       { pattern: RETENTION_CRON, tz: 'UTC' },
       { name: RETENTION_FANOUT_JOB },
+    );
+    await this.queue.upsertJobScheduler(
+      WEBHOOKS_SWEEP_JOB,
+      { pattern: WEBHOOKS_SWEEP_CRON, tz: 'UTC' },
+      { name: WEBHOOKS_SWEEP_JOB },
+    );
+    await this.queue.upsertJobScheduler(
+      OUTBOUND_SWEEP_JOB,
+      { pattern: OUTBOUND_SWEEP_CRON, tz: 'UTC' },
+      { name: OUTBOUND_SWEEP_JOB },
     );
     await this.queue.add(AUDIT_PARTITIONS_JOB, {}, { jobId: `${AUDIT_PARTITIONS_JOB}.boot` });
   }
@@ -143,9 +159,15 @@ export class PlatformProcessor extends WorkerHost implements OnApplicationBootst
       }
       case RETENTION_FANOUT_JOB: {
         const queued = await this.retention.fanOut();
-        this.logger.log({ jobId: job.id, queued }, 'Retention queued');
-        return { queued };
+        // Raw deliveries go after 30 days whatever the plan's message history is.
+        const webhooksDeleted = await this.recovery.deleteOldWebhooks();
+        this.logger.log({ jobId: job.id, queued, webhooksDeleted }, 'Retention queued');
+        return { queued, webhooksDeleted };
       }
+      case WEBHOOKS_SWEEP_JOB:
+        return this.recovery.sweepWebhooks();
+      case OUTBOUND_SWEEP_JOB:
+        return this.recovery.sweepOutbound();
       case RETENTION_TENANT_JOB: {
         const parsed = retentionTenantJobSchema.safeParse(job.data);
         if (!parsed.success) throw new UnrecoverableError('Invalid retention job');

@@ -399,6 +399,7 @@ describe('admin lite (M1-30)', () => {
     beforeAll(async () => {
       routed = await storeEvent(a.id, { wa_phone_number: ['1111'] });
       unrouted = await storeEvent(null, { wa_phone_number: [asset] });
+      await q(`UPDATE webhook_events SET error = 'unrouted' WHERE id = $1`, [unrouted]);
     });
 
     it('lists events without payloads, filters unrouted, by tenant and by asset id', async () => {
@@ -414,6 +415,19 @@ describe('admin lite (M1-30)', () => {
       );
       expect(onlyUnrouted.items.every((e) => e.tenantId === null)).toBe(true);
       expect(onlyUnrouted.items.map((e) => e.id)).toContain(unrouted);
+      // A delivery the worker shared out over several workspaces has no single tenant either, but
+      // nothing is wrong with it.
+      const shared = await storeEvent(null, { wa_phone_number: ['1111', '2222'] });
+      const listed = async (only: boolean) =>
+        adminWebhookListSchema
+          .parse((await call('GET', `/admin/webhook-events?unrouted=${only}`, superToken)).json())
+          .items.map((e) => e.id);
+      await q(`UPDATE webhook_events SET processed_at = NULL WHERE id = $1`, [shared]);
+      expect(await listed(true)).toContain(shared);
+      await q(`UPDATE webhook_events SET processed_at = now() WHERE id = $1`, [shared]);
+      expect(await listed(true)).not.toContain(shared);
+      expect(await listed(false)).toEqual(expect.arrayContaining([shared, routed]));
+      await q(`DELETE FROM webhook_events WHERE id = $1`, [shared]);
       const ofA = adminWebhookListSchema.parse(
         (await call('GET', `/admin/webhook-events?tenantId=${a.id}`, superToken)).json(),
       );

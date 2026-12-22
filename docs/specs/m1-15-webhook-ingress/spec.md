@@ -41,7 +41,7 @@ All interpretation happens later, in the worker: the inbound pipeline (M1-18) an
   - Partitioned by month on `created_at`, like the audit tables, with a `DEFAULT` partition.
   - Index on `(tenant_id, created_at)`, and a partial index on unprocessed rows.
   - The partition maintenance function is generalised from M1-12 to cover `webhook_events` too.
-  - The 30-day retention (dropping old partitions) comes with backups and ops (M1-34).
+  - The 30-day retention came with the readiness review: the daily retention job deletes old rows through `app_delete_old_webhook_events` (migration 0031). Partitions stay.
 - **`channel_routes`:** external_type (`wa_phone_number`, `wa_business_account`, `fb_page`, `ig_account`), external_id, tenant_id, channel_id.
   - Unique on `(external_type, external_id)`.
   - Platform scope: it is read before any workspace is known.
@@ -72,5 +72,5 @@ Also covered:
 - Interpreting events (M1-17, M1-18).
 - Admin lite screens (M1-30).
 - Event replay (M1-30).
-- Retention job (M1-34).
+- Retention job (done in the readiness review, migration 0031).
 - Webhooks from billing providers (later milestones).

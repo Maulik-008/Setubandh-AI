@@ -19,7 +19,7 @@ M1-15 stores every Meta delivery, and M1-17 can read it. But no customer message
 
 The `meta.event` processor in the worker replaces its M1-15 stub:
 
-1. **Load the event.** Load the `webhook_events` row. Skip it if it is already processed. If it has no workspace, mark it `unrouted`.
+1. **Load the event.** Load the `webhook_events` row. Skip it if it is already processed. If it has no workspace, look up who owns its assets now: none marks it `unrouted`; one is recorded on the event; several each process it in their own transaction, where RLS shows them only their own channels (readiness review). The last one marks the event processed, so a failure runs all of them again and stored messages count as duplicates.
 2. **Parse.** Run `parseWhatsAppWebhook` (M1-17) over the payload.
 3. **Apply.** In one `withTenant` transaction for the event's workspace:
    - **Message:** resolve the channel from `phoneNumberId`, find or create the contact and its identity, find or create the open conversation, and insert the message once.
@@ -89,7 +89,7 @@ The `meta.event` processor in the worker replaces its M1-15 stub:
 **Not in this ticket:**
 - Template status updates (M1-22).
 - Quality, account updates and channel health (M1-26). These events are parsed and ignored here.
-- Ambiguous routing (deliveries whose assets match more than one workspace) stays `unrouted` until Admin lite (M1-30).
+- Ambiguous routing (deliveries whose assets match more than one workspace) stayed `unrouted` until the readiness review; each workspace now gets its own part (`recovery.int.test.ts`).
 
 ## Tests
 

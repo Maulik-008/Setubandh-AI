@@ -11,7 +11,7 @@ import { useParams } from 'react-router';
 import { useReplay, useWebhook } from '../api/admin';
 import { errorMessage } from '../api/client';
 import { useAdminCan } from '../auth/AdminSession';
-import { describeAssets, eventState, eventTone } from '../components/assets';
+import { describeAssets, eventState, eventTone, withoutTenant } from '../components/assets';
 import { formatDateTime } from '../components/format';
 import { PageHeader } from '../components/PageHeader';
 import { ReasonDialog } from '../components/ReasonDialog';
@@ -53,7 +53,7 @@ export function WebhookDetailPage() {
   const e = event.data;
   const facts: [string, string][] = [
     ['Received', formatDateTime(e.createdAt)],
-    ['Tenant', e.tenantName ?? 'No tenant (unrouted)'],
+    ['Tenant', e.tenantName ?? withoutTenant(e)],
     ['Assets', describeAssets(e.externalIds)],
     ['Processed', formatDateTime(e.processedAt)],
     ['Event id', e.id],
