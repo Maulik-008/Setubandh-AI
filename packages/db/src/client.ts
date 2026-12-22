@@ -28,7 +28,14 @@ export interface Database {
 }
 
 /** Connect as the app role (orbit_app, NOBYPASSRLS). The only place a pool is created (rule 1). */
-export function createDatabase(connectionString: string, options: { max?: number } = {}): Database {
+export function createDatabase(
+  connectionString: string,
+  options: {
+    max?: number;
+    /** Told when an idle connection broke (for the log); the pool has already dropped it. */
+    onIdleError?: (error: Error) => void;
+  } = {},
+): Database {
   const pool = new pg.Pool({
     connectionString,
     max: options.max ?? 10,
@@ -36,6 +43,9 @@ export function createDatabase(connectionString: string, options: { max?: number
     connectionTimeoutMillis: 5_000,
     application_name: 'setubandh',
   });
+  // An idle connection dies when Postgres restarts. The pool replaces it, but without a listener
+  // Node treats the event as uncaught and the whole process exits.
+  pool.on('error', options.onIdleError ?? (() => undefined));
   const platform = drizzle(pool, { schema, casing: 'snake_case' });
 
   return {

@@ -1,4 +1,4 @@
-import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Global, Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { createDatabase, type Database } from '@setubandh/db';
 import { ENV, type AppEnv } from './env';
 
@@ -11,7 +11,13 @@ export const DATABASE = Symbol('DATABASE');
     {
       provide: DATABASE,
       inject: [ENV],
-      useFactory: (env: AppEnv) => createDatabase(env.DATABASE_URL),
+      useFactory: (env: AppEnv) => {
+        const logger = new Logger('Database');
+        return createDatabase(env.DATABASE_URL, {
+          onIdleError: (error) =>
+            logger.warn({ err: error.message }, 'An idle database connection was lost'),
+        });
+      },
     },
   ],
   exports: [DATABASE],

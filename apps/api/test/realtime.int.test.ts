@@ -441,4 +441,16 @@ describe('realtime gateway (M1-19)', () => {
       expect(seenAgent.length).toBe(before);
     });
   });
+
+  // Last: it closes the API. A deploy sends SIGTERM while agents have the inbox open.
+  it('stops within seconds while browsers are connected, and tells them', async () => {
+    const socket = await connect(ownerToken);
+    await joinWorkspace(socket);
+    const dropped = new Promise<string>((resolve) => socket.once('disconnect', resolve));
+    const started = Date.now();
+    await t.app.close();
+    expect(Date.now() - started).toBeLessThan(3_000);
+    // Anything but "io server disconnect", which the client does not reconnect from by itself.
+    expect(await dropped).toMatch(/^transport/);
+  }, 40_000);
 });

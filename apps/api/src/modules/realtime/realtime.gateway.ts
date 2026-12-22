@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  type BeforeApplicationShutdown,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
@@ -58,7 +59,9 @@ type RtNamespace = Namespace<
  * Payloads carry ids only (rule 7); logs carry ids and counts.
  */
 @Injectable()
-export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShutdown {
+export class RealtimeGateway
+  implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown
+{
   private readonly logger = new Logger(RealtimeGateway.name);
   private io: Server | undefined;
   private nsp: RtNamespace | undefined;
@@ -127,6 +130,15 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnApplicationShu
   /** Socket.IO is attached and accepting connections. */
   isAttached(): boolean {
     return this.io !== undefined;
+  }
+
+  /**
+   * Runs before Nest closes the HTTP server, which waits for every open connection: with a browser
+   * still connected it would wait until the forced exit. Clients see "transport close" and
+   * reconnect by themselves, to the next release.
+   */
+  beforeApplicationShutdown(): void {
+    this.io?.engine.close();
   }
 
   async onApplicationShutdown(): Promise<void> {

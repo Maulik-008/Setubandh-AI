@@ -103,4 +103,33 @@ describe('webhook_events and channel_routes (requirements §10.4, §11)', () => 
         .values({ ...route, externalType: 'wa_business_account', channelId: uuidv7() }),
     ).rejects.toThrow();
   });
+
+  it('never deletes deliveries younger than a week, whatever is asked', async () => {
+    const id = uuidv7();
+    await adminQuery(
+      testDb.adminUrl,
+      `INSERT INTO webhook_events (id, source, payload, created_at)
+       VALUES ('${id}', 'meta', '{}', now() - interval '6 days')`,
+    );
+    const { rows } = await db.platform.execute<{ deleted: number }>(
+      sql`SELECT app_delete_old_webhook_events(0, 1000) AS deleted`,
+    );
+    expect(rows[0]!.deleted).toBe(0);
+    expect(
+      await adminQuery(testDb.adminUrl, `SELECT 1 FROM webhook_events WHERE id = '${id}'`),
+    ).toHaveLength(1);
+  });
+
+  it('survives Postgres closing its idle connections (a restart), and reports it', async () => {
+    const lost: string[] = [];
+    const own = createDatabase(testDb.appUrl, { onIdleError: (e) => lost.push(e.message) });
+    const { rows } = await own.platform.execute<{ pid: number }>(
+      sql`SELECT pg_backend_pid() AS pid`,
+    );
+    await adminQuery(testDb.adminUrl, `SELECT pg_terminate_backend(${rows[0]!.pid})`);
+    await expect.poll(() => lost.length).toBe(1);
+    // The pool opens a new connection by itself.
+    expect((await own.platform.execute(sql`SELECT 1 AS ok`)).rows).toEqual([{ ok: 1 }]);
+    await own.close();
+  });
 });
