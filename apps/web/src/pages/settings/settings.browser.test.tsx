@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { worker } from '../../test/msw';
 import {
@@ -268,6 +268,12 @@ describe('settings (real Chromium, MSW-mocked API)', () => {
     const list = await findVisibleByRole('list', 'Recovery codes');
     expect(list.querySelectorAll('li')).toHaveLength(10);
     expect(enableBody).toEqual({ code: '123456' });
+    // Copying answers on the button itself (redesign phase 7).
+    const wrote = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy codes' }));
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(wrote).toHaveBeenCalledWith(codes.join('\n'));
+    wrote.mockRestore();
     await userEvent.click(screen.getByRole('button', { name: 'I saved them' }));
     expect(await findVisibleText('On')).toBeVisible();
     expect(screen.queryByRole('list', { name: 'Recovery codes' })).toBeNull();

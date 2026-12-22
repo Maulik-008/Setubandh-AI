@@ -11,6 +11,7 @@ export { CATEGORY_BADGE_VARIANT, CATEGORY_CLASSES } from './palette';
 export { ICON_STROKE_WIDTH } from './theme/icons';
 export { CATEGORY_HUES, paperPastelTokens, type CategoryHue } from './theme/tokens';
 export { BrandLockup } from './kit/BrandLockup';
+export { CopyButton } from './kit/CopyButton';
 export { CountUp } from './kit/CountUp';
 export { PageHeader, PageHeaderProvider, PageHeaderSlot } from './kit/PageHeader';
 export { PasswordReveal, type PasswordRevealLabels } from './kit/PasswordReveal';

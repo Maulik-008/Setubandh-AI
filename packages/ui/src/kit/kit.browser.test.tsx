@@ -1,10 +1,13 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { Inbox } from 'lucide-react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { AppTheme } from '../color-mode/AppTheme';
 import { BrandLockup } from './BrandLockup';
+import { CopyButton } from './CopyButton';
 import { CountUp } from './CountUp';
 import { PageHeader, PageHeaderProvider, PageHeaderSlot } from './PageHeader';
+import { PasswordReveal } from './PasswordReveal';
 import { StatTile } from './StatTile';
 import { StatusPill } from './StatusPill';
 import { WindowRing } from './WindowRing';
@@ -104,5 +107,77 @@ describe('kit (real Chromium)', () => {
     render(figure);
     expect(seen).not.toContain('0');
     expect(screen.getByText('40 open')).toBeInTheDocument();
+  });
+
+  it('CopyButton turns into a check and says Copied for a moment', async () => {
+    const wrote = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const onFail = vi.fn();
+    render(
+      <AppTheme>
+        <CopyButton
+          text="ABCD-1234"
+          label="Copy code"
+          copiedLabel="Copied"
+          announce="Code copied"
+          onFail={onFail}
+        />
+      </AppTheme>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    const copied = await screen.findByRole('button', { name: 'Copied' });
+    expect(copied.querySelector('svg')).toHaveClass('lucide-check');
+    expect(wrote).toHaveBeenCalledWith('ABCD-1234');
+    expect(
+      await screen.findByRole('button', { name: 'Copy code' }, { timeout: 4000 }),
+    ).toBeVisible();
+    expect(onFail).not.toHaveBeenCalled();
+    wrote.mockRestore();
+  });
+
+  it('CopyButton tells the page when the browser refuses, and does not claim success', async () => {
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('no'));
+    const command = vi.spyOn(document, 'execCommand').mockReturnValue(false);
+    const onFail = vi.fn();
+    render(
+      <AppTheme>
+        <CopyButton
+          text="ABCD-1234"
+          label="Copy code"
+          copiedLabel="Copied"
+          announce="Code copied"
+          onFail={onFail}
+        />
+      </AppTheme>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await waitFor(() => expect(onFail).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+    write.mockRestore();
+    command.mockRestore();
+  });
+
+  it('PasswordReveal switches the field between hidden and readable, and says which', async () => {
+    const { container } = render(
+      <PasswordReveal
+        labels={{
+          show: 'Show',
+          hide: 'Hide',
+          showName: 'Show password',
+          hideName: 'Hide password',
+          shown: 'Your password is visible',
+          hidden: 'Your password is hidden',
+        }}
+      >
+        {(type) => <input aria-label="Password" type={type} />}
+      </PasswordReveal>,
+    );
+    const field = screen.getByLabelText('Password');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(within(container).getByRole('status')).toBeEmptyDOMElement();
+    await userEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(field).toHaveAttribute('type', 'text');
+    expect(within(container).getByRole('status')).toHaveTextContent('Your password is visible');
+    await userEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(field).toHaveAttribute('type', 'password');
   });
 });

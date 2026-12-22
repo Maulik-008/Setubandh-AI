@@ -4,7 +4,6 @@ import { Card } from '@astryxdesign/core/Card';
 import { DateInput } from '@astryxdesign/core/DateInput';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Heading } from '@astryxdesign/core/Heading';
-import { useClipboard } from '@astryxdesign/core/hooks';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Table } from '@astryxdesign/core/Table';
@@ -18,7 +17,7 @@ import {
   type InviteCodeState,
   type SignupMode,
 } from '@setubandh/shared';
-import { StatusPill, type StatusPillTone } from '@setubandh/ui';
+import { CopyButton, StatusPill, type StatusPillTone } from '@setubandh/ui';
 import { Ticket } from 'lucide-react';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import {
@@ -390,7 +389,7 @@ function CreatedCodeDialog({
   created: AdminCreatedInviteCode | null;
   onClose: () => void;
 }) {
-  const { copy, isCopied } = useClipboard({ announce: 'Code copied' });
+  const showToast = useToast();
   return (
     <Dialog
       isOpen={created !== null}
@@ -419,10 +418,18 @@ function CreatedCodeDialog({
         </Text>
         <span className="flex flex-wrap justify-end gap-2">
           <Button label="Done" onClick={onClose} />
-          <Button
+          <CopyButton
             variant="primary"
-            label={isCopied ? 'Copied' : 'Copy code'}
-            onClick={() => (created ? void copy(created.code) : undefined)}
+            text={created?.code ?? ''}
+            label="Copy code"
+            copiedLabel="Copied"
+            announce="Code copied"
+            onFail={() =>
+              showToast({
+                body: 'The code could not be copied. Select it and copy it by hand.',
+                type: 'error',
+              })
+            }
           />
         </span>
       </span>

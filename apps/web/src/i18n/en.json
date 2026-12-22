@@ -743,7 +743,9 @@
       "passwordToTurnOff": "Password to turn it off",
       "turnOff": "Turn off two-step sign-in",
       "turnedOff": "Two-step sign-in is off.",
-      "wrongPassword": "That password is not correct."
+      "wrongPassword": "That password is not correct.",
+      "copiedShort": "Copied",
+      "copyFailed": "The codes could not be copied. Download them, or select and copy them by hand."
     }
   },
   "notifications": {

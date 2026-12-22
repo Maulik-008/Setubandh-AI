@@ -10,6 +10,7 @@ import {
   type TwoFactorSetupResponse,
 } from '@setubandh/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { CopyButton } from '@setubandh/ui';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -175,12 +176,12 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
         ))}
       </ul>
       <span className="flex flex-wrap gap-2">
-        <Button
+        <CopyButton
+          text={text}
           label={t('settings.twoFactor.copy')}
-          clickAction={async () => {
-            await navigator.clipboard.writeText(text);
-            showToast({ body: t('settings.twoFactor.copied') });
-          }}
+          copiedLabel={t('settings.twoFactor.copiedShort')}
+          announce={t('settings.twoFactor.copied')}
+          onFail={() => showToast({ body: t('settings.twoFactor.copyFailed'), type: 'error' })}
         />
         <Button label={t('settings.twoFactor.download')} onClick={download} />
         <Button variant="primary" label={t('settings.twoFactor.saved')} onClick={onDone} />
