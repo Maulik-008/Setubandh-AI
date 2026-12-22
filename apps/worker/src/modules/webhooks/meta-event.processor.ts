@@ -11,6 +11,7 @@ import {
   channels,
   eq,
   isNull,
+  ne,
   or,
   sql,
   waTemplates,
@@ -36,7 +37,7 @@ import {
   type MessagingChannel,
   type MetaAssetIds,
 } from '@setubandh/shared';
-import { Queue, UnrecoverableError, type Job } from 'bullmq';
+import { DelayedError, Queue, UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { ENV, type AppEnv } from '../../core/env';
 import { AppEvents } from '../../core/events';
@@ -57,6 +58,13 @@ export type MetaEventOutcome =
 
 /** The "not processed yet" guard; a replay (M1-30) overwrites the earlier result instead. */
 const unprocessed = (replay: boolean) => (replay ? undefined : isNull(webhookEvents.processedAt));
+
+/**
+ * How often, and for how long, an echo or a receipt waits for what came before it. The limit covers
+ * every retry of the earlier delivery (2, 4, 8 and 16 seconds).
+ */
+const ORDER_CHECK_MS = 250;
+export const EVENT_ORDER_MAX_WAIT_MS = 30_000;
 
 /** A status arrived before its message: BullMQ retries the whole event with backoff. */
 export class StatusTargetMissingError extends Error {
@@ -88,6 +96,8 @@ function templateStatus(event: string): WaTemplateStatus {
 }
 
 interface EventRun {
+  /** BullMQ's lock on the job, needed to put it back. */
+  token: string | undefined;
   replay: boolean;
   /** The last workspace of the delivery: its transaction marks the event processed. */
   isLast: boolean;
@@ -105,7 +115,10 @@ class AlreadyProcessed extends Error {}
  * several workspaces: one transaction each, the last one marks it). Events and
  * media jobs go out after the commit. Logs carry ids and counts only (rule 7).
  */
-@Processor(META_QUEUE)
+// Several at once, so one slow profile lookup does not hold up every workspace. Messages may be
+// stored in any order: writes take a lock per channel and sender, and threads sort by send time.
+// What refers to an earlier message waits for it (`isBehindEarlier`).
+@Processor(META_QUEUE, { concurrency: 5 })
 export class MetaEventProcessor extends WorkerHost {
   private readonly logger = new Logger(MetaEventProcessor.name);
 
@@ -122,7 +135,7 @@ export class MetaEventProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job): Promise<MetaEventOutcome> {
+  async process(job: Job, token?: string): Promise<MetaEventOutcome> {
     if (job.name !== META_EVENT_JOB) throw new UnrecoverableError(`Unknown job: ${job.name}`);
     const parsed = metaEventJobSchema.safeParse(job.data);
     if (!parsed.success) throw new UnrecoverableError('Invalid meta.event job');
@@ -173,6 +186,7 @@ export class MetaEventProcessor extends WorkerHost {
     };
     for (const [i, tenantId] of owners.entries()) {
       const outcome = await this.apply(job, webhookEventId, tenantId, event.payload, {
+        token,
         replay,
         isLast: i === owners.length - 1,
         error: total.error ?? null,
@@ -338,6 +352,16 @@ export class MetaEventProcessor extends WorkerHost {
       type === 'messenger' ? parseMessengerWebhook(payload) : parseInstagramWebhook(payload);
     const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
 
+    const about = parsed.flatMap((e) => {
+      if (e.kind === 'echo') return e.appId === this.env.META_APP_ID ? [] : [e.to];
+      return e.kind === 'delivery' || e.kind === 'read' ? [e.customer] : [];
+    });
+    if (await this.isBehindEarlier(job, webhookEventId, tenantId, about)) {
+      // Not an attempt: BullMQ puts the job back and does not count it.
+      await job.moveToDelayed(Date.now() + ORDER_CHECK_MS, run.token);
+      throw new DelayedError();
+    }
+
     // Channels and the customers we cannot name yet (read only).
     const { channelIds, needs } = await this.db.withTenant(tenantId, null, async (tx) => {
       const ids = new Map<string, string | null>();
@@ -455,6 +479,39 @@ export class MetaEventProcessor extends WorkerHost {
       'Meta event processed',
     );
     return result;
+  }
+
+  /**
+   * An earlier delivery about one of these customers is not processed yet: another job has it, or
+   * it failed and is being retried. An echo stored before the customer's first message would find
+   * no conversation and be lost.
+   */
+  private async isBehindEarlier(
+    job: Job,
+    webhookEventId: string,
+    tenantId: string,
+    customers: string[],
+  ): Promise<boolean> {
+    if (customers.length === 0) return false;
+    if (!(Date.now() - job.timestamp < EVENT_ORDER_MAX_WAIT_MS)) return false;
+    const [earlier] = await this.db.platform
+      .select({ id: webhookEvents.id })
+      .from(webhookEvents)
+      .where(
+        and(
+          eq(webhookEvents.tenantId, tenantId),
+          isNull(webhookEvents.processedAt),
+          ne(webhookEvents.id, webhookEventId),
+          sql`${webhookEvents.createdAt} < (SELECT own.created_at FROM webhook_events own WHERE own.id = ${webhookEventId})`,
+          or(
+            ...[...new Set(customers)].map(
+              (id) => sql`strpos(${webhookEvents.payload}::text, ${id}) > 0`,
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    return earlier !== undefined;
   }
 
   /** Marks the event processed inside the transaction; another run got there first → rollback. */

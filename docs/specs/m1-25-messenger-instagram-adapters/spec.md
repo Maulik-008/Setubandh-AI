@@ -73,7 +73,7 @@ Migration 0023 adds `outside` to the `messages.sender_type` check. No new table.
 `meta.event` picks the parser by the payload's `object`. For `page` and `instagram`:
 1. It resolves the channel by type and `external_id`.
 2. It looks up profiles for unseen senders before the transaction. At most 10 lookups per event, each with a 5-second timeout.
-3. In one `withTenant` transaction it stores messages through the same `storeInbound` (contact identity by PSID/IGSID, no phone), echoes through `storeEcho`, and applies deliveries and reads. An echo opens no conversation if none exists for that customer.
+3. In one `withTenant` transaction it stores messages through the same `storeInbound` (contact identity by PSID/IGSID, no phone), echoes through `storeEcho`, and applies deliveries and reads. An echo opens no conversation if none exists for that customer. Echoes, deliveries and reads wait (up to 30 seconds) while an earlier delivery about the same customer is still unprocessed, so an echo is not lost because the customer's first message is being stored or retried (readiness review).
 4. Media jobs and events go out after the commit, as for WhatsApp.
 
 `message.send` picks the sender by channel type.

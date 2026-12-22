@@ -2,7 +2,12 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createSecretBox, sealPageCredentials } from '@setubandh/channels';
 import { migrate, type Database } from '@setubandh/db';
-import { MEDIA_DOWNLOAD_JOB, MESSAGE_SEND_JOB, META_EVENT_JOB } from '@setubandh/shared';
+import {
+  MEDIA_DOWNLOAD_JOB,
+  MESSAGE_SEND_JOB,
+  META_EVENT_JOB,
+  OUTBOUND_QUEUE,
+} from '@setubandh/shared';
 import {
   adminQuery,
   createTestDatabase,
@@ -12,16 +17,20 @@ import {
   type FakeGraph,
   type TestDatabase,
 } from '@setubandh/testing';
-import type { Job } from 'bullmq';
+import { DelayedError, Queue, type Job } from 'bullmq';
 import { uuidv7 } from 'uuidv7';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { DATABASE } from '../src/core/database';
 import { ENV } from '../src/core/env';
 import { ObjectStorage } from '../src/core/storage';
 import { attachmentKey, MediaDownloadProcessor } from '../src/modules/media';
 import { MessageSendProcessor } from '../src/modules/outbound';
-import { EchoBeforeSendError, MetaEventProcessor } from '../src/modules/webhooks';
+import {
+  EchoBeforeSendError,
+  EVENT_ORDER_MAX_WAIT_MS,
+  MetaEventProcessor,
+} from '../src/modules/webhooks';
 
 // M1-25: Messenger and Instagram deliveries become contacts, conversations and messages; echoes,
 // deliveries and reads; replies go out through the Page. Real Postgres, Valkey and S3; a fake
@@ -328,6 +337,42 @@ describe('Messenger and Instagram pipeline (M1-25)', () => {
       ).toMatchObject({ status: 'processed', stored: 0 });
     });
 
+    it('waits for the message it answers when that one is not stored yet', async () => {
+      const customer = newCustomer();
+      const other = newCustomer();
+      await run(delivery('page', [fromCustomer(other, { text: 'Hi' })]));
+      const message = await store(delivery('page', [fromCustomer(customer, { text: 'Hi' })]));
+      const reply = await store(
+        delivery('page', [echo(customer, { text: 'Hello from the Page' })]),
+      );
+      const elsewhere = await store(delivery('page', [echo(other, { text: 'To someone else' })]));
+
+      const moveToDelayed = vi.fn<Job['moveToDelayed']>().mockResolvedValue(undefined);
+      const waiting = { ...job(reply), timestamp: Date.now(), moveToDelayed } as unknown as Job;
+      await expect(processor.process(waiting, 'token')).rejects.toBeInstanceOf(DelayedError);
+      expect(moveToDelayed).toHaveBeenCalledWith(expect.any(Number), 'token');
+      // Another customer's echo does not wait for it.
+      expect(
+        await processor.process({ ...job(elsewhere), timestamp: Date.now() } as unknown as Job),
+      ).toMatchObject({ stored: 1 });
+
+      await processor.process(job(message));
+      expect(await processor.process(waiting, 'token')).toMatchObject({ stored: 1 });
+      const conversation = await conversationOf(customer);
+      expect(await messagesOf(conversation!.id)).toMatchObject([
+        { direction: 'in' },
+        { direction: 'out', sender_type: 'outside' },
+      ]);
+    });
+
+    it('does not wait for ever', async () => {
+      const customer = newCustomer();
+      await store(delivery('page', [fromCustomer(customer, { text: 'Hi' })]));
+      const reply = await store(delivery('page', [echo(customer, { text: 'Hello' })]));
+      const old = { ...job(reply), timestamp: Date.now() - EVENT_ORDER_MAX_WAIT_MS } as unknown;
+      expect(await processor.process(old as Job)).toMatchObject({ status: 'processed', stored: 0 });
+    });
+
     it('waits while a reply to that customer is still sending, and stores it on the last attempt', async () => {
       const customer = newCustomer();
       await run(delivery('page', [fromCustomer(customer, { text: 'Hi' })]));
@@ -522,6 +567,45 @@ describe('Messenger and Instagram pipeline (M1-25)', () => {
       expect(await process(job)).toEqual({ status: 'sent', externalId: 'm_once' });
       expect(await row(m.id)).toMatchObject({ status: 'sent', external_id: 'm_once' });
       expect(posts(`${PAGE}/messages`).length).toBe(before + 1);
+    });
+
+    it('keeps the order of a conversation, and a slow answer holds up no one else', async () => {
+      const text = (value: string) => ({ type: 'text', text: value });
+      const first = await queued('page', text('first'));
+      const second = { id: uuidv7(), createdAt: new Date(first.createdAt.getTime() + 5) };
+      await q(
+        `INSERT INTO messages (id, tenant_id, conversation_id, channel_id, direction, sender_type, type, content, status, sent_at, created_at)
+         SELECT $1, tenant_id, conversation_id, channel_id, 'out', 'agent', 'text', $2, 'queued', now(), $3
+         FROM messages WHERE id = $4`,
+        [second.id, JSON.stringify(text('second')), second.createdAt, first.id],
+      );
+      const other = await queued('page', text('other customer'));
+      const answered: string[] = [];
+      graph.on('POST', `${PAGE}/messages`, (call) => {
+        const sent = ((call.json as Item).message as { text: string }).text;
+        answered.push(sent);
+        return { body: { message_id: `m_${uuidv7()}` }, delayMs: sent === 'first' ? 800 : 0 };
+      });
+      const queue = new Queue(OUTBOUND_QUEUE, { connection: { url: env.REDIS_URL } });
+      try {
+        for (const m of [first, second, other]) {
+          await queue.add(MESSAGE_SEND_JOB, newJob(m).data, { jobId: m.id, attempts: 5 });
+        }
+        await vi.waitFor(
+          async () => {
+            const states = await Promise.all(
+              [first, second, other].map(async (m) => (await row(m.id)).status),
+            );
+            expect(states).toEqual(['sent', 'sent', 'sent']);
+          },
+          { timeout: 10_000, interval: 100 },
+        );
+      } finally {
+        await queue.close();
+      }
+      expect(answered).toHaveLength(3);
+      expect(answered.indexOf('first')).toBeLessThan(answered.indexOf('second'));
+      expect(answered.at(-1)).toBe('second');
     });
 
     describe('a file with a text (sent as two messages)', () => {

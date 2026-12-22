@@ -19,6 +19,7 @@ import {
   contactIdentities,
   conversations,
   eq,
+  lt,
   messageExternalIds,
   messages,
   sql,
@@ -34,13 +35,17 @@ import {
   templatePlaceholders,
   type MessageSendJob,
 } from '@setubandh/shared';
-import { UnrecoverableError, type Job } from 'bullmq';
+import { DelayedError, UnrecoverableError, type Job } from 'bullmq';
 import { DATABASE } from '../../core/database';
 import { AppEvents } from '../../core/events';
 import { ObjectStorage } from '../../core/storage';
 import { ChannelHealthService, TenantStatusService } from '../platform';
 import { GRAPH_CLIENT, SECRET_BOX } from './tokens';
 import { WorkerMetrics } from '../../core/metrics';
+
+/** How often, and for how long, a reply waits for an earlier one in its conversation. */
+const ORDER_CHECK_MS = 250;
+export const ORDER_MAX_WAIT_MS = 10_000;
 
 export type MessageSendOutcome =
   | { status: 'sent'; externalId: string }
@@ -85,8 +90,11 @@ class FinalFailure extends Error {
  * retried as Meta's error table says (§10.5), then marked `failed` with the reason in plain words.
  * Idempotent: only a `queued` message is sent, and once the channel accepted it, a retry of the job
  * only records it. Logs carry ids only (rule 7).
+ *
+ * Many run at once, so one slow answer from Meta does not hold up every workspace. Within a
+ * conversation a reply waits while an earlier one is still on its way, so they arrive in order.
  */
-@Processor(OUTBOUND_QUEUE)
+@Processor(OUTBOUND_QUEUE, { concurrency: 10 })
 export class MessageSendProcessor extends WorkerHost {
   private readonly logger = new Logger(MessageSendProcessor.name);
 
@@ -103,7 +111,7 @@ export class MessageSendProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job): Promise<MessageSendOutcome> {
+  async process(job: Job, token?: string): Promise<MessageSendOutcome> {
     if (job.name !== MESSAGE_SEND_JOB) throw new UnrecoverableError(`Unknown job: ${job.name}`);
     const parsed = messageSendJobSchema.safeParse(job.data);
     if (!parsed.success) throw new UnrecoverableError('Invalid message.send job');
@@ -115,6 +123,11 @@ export class MessageSendProcessor extends WorkerHost {
     if (row.status !== 'queued') return { status: 'skipped', reason: 'not_queued' };
 
     let sent = data.sent;
+    if (!sent && (await this.isBehindEarlier(job, data, createdAt, row.conversationId))) {
+      // Not an attempt: BullMQ puts the job back and does not count it.
+      await job.moveToDelayed(Date.now() + ORDER_CHECK_MS, token);
+      throw new DelayedError();
+    }
     if (!sent) {
       try {
         const { externalId } = await this.send(data, row);
@@ -162,6 +175,34 @@ export class MessageSendProcessor extends WorkerHost {
       'Message sent',
     );
     return { status: 'sent', externalId: sent.externalId };
+  }
+
+  /**
+   * An earlier reply in the conversation is still queued. Only for a while: one that keeps being
+   * retried, or lost its job, must not block the conversation.
+   */
+  private async isBehindEarlier(
+    job: Job,
+    data: MessageSendJob,
+    createdAt: Date,
+    conversationId: string,
+  ): Promise<boolean> {
+    if (!(Date.now() - job.timestamp < ORDER_MAX_WAIT_MS)) return false;
+    const earlier = await this.db.withTenant(data.tenantId, null, (tx) =>
+      tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            eq(messages.direction, 'out'),
+            eq(messages.status, 'queued'),
+            lt(messages.createdAt, createdAt),
+          ),
+        )
+        .limit(1),
+    );
+    return earlier.length > 0;
   }
 
   /** Checks what can stop a send for good, then sends through the channel. */

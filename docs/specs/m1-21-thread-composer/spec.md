@@ -101,6 +101,7 @@ The worker's `MessageSendProcessor` (`apps/worker/src/modules/outbound`) sends o
 - The recipient is the contact's WhatsApp id on that channel.
 - Text goes through `WhatsAppSender.sendText`. Files are read from object storage, uploaded to Meta, and sent by media id with caption and filename.
 - On success it writes `message_external_ids`, so status webhooks find the message, then sets `sent` and publishes `message.status`.
+- Up to 10 messages are sent side by side, so one slow answer from Meta does not hold up other workspaces. A reply waits (up to 10 seconds) while an earlier one in the same conversation is still queued, so replies arrive in order (readiness review).
 - Once Meta accepted a message, its id is kept on the job when recording it fails, so the next attempt only records it and never sends again (readiness review).
 - Every 5 minutes `platform.outbound-sweep` fails messages that waited over 10 minutes without a job ("We could not confirm that this was sent"). They are never re-sent by the sweep: the customer may have them already.
 - On failure, Meta's error table decides what happens. `retry: no` fails the message at once with the reason in plain words. `later`, `backoff` and `once` retry with BullMQ's exponential backoff (5 attempts) and fail on the last one.

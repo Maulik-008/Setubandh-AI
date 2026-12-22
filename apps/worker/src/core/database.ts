@@ -14,6 +14,8 @@ export const DATABASE = Symbol('DATABASE');
       useFactory: (env: AppEnv) => {
         const logger = new Logger('Database');
         return createDatabase(env.DATABASE_URL, {
+          // Jobs run side by side (each queue's `concurrency`); Postgres allows 200 connections.
+          max: 20,
           onIdleError: (error) =>
             logger.warn({ err: error.message }, 'An idle database connection was lost'),
         });

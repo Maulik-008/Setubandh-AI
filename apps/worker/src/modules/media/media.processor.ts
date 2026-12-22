@@ -36,7 +36,8 @@ export const attachmentKey = (tenantId: string, attachmentId: string) =>
  * help (too large, Meta says the media is gone), it is marked failed. Idempotent: a ready
  * attachment is skipped, and the object key is fixed. Logs carry ids only (rule 7).
  */
-@Processor(MEDIA_QUEUE)
+// A few at once, so one large file does not hold up the rest; each is held in memory.
+@Processor(MEDIA_QUEUE, { concurrency: 4 })
 export class MediaDownloadProcessor extends WorkerHost {
   private readonly logger = new Logger(MediaDownloadProcessor.name);
 

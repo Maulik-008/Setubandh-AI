@@ -10,7 +10,7 @@ import { SMTP_TRANSPORT } from './smtp';
  * Sends transactional email queued by the API (M1-14). Retries (5 attempts, exponential backoff)
  * are set by the producer. Logs name the template and job only: never recipient, subject or body.
  */
-@Processor(EMAIL_QUEUE)
+@Processor(EMAIL_QUEUE, { concurrency: 5 })
 export class EmailProcessor extends WorkerHost {
   private readonly logger = new Logger(EmailProcessor.name);
 
