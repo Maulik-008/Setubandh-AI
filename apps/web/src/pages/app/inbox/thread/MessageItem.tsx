@@ -133,10 +133,14 @@ export function MessageItem({ message, contactName, failedAction }: Props) {
         {at}
         {message.status ? <StatusTicks status={message.status} /> : null}
       </span>
-      {message.status === 'failed' && message.error ? (
+      {message.error ? (
         <span className={ERROR} role="note">
-          <span>{t('inbox.thread.failed', { reason: message.error.text })}</span>
-          {failedAction}
+          <span>
+            {message.status === 'failed'
+              ? t('inbox.thread.failed', { reason: message.error.text })
+              : message.error.text}
+          </span>
+          {message.status === 'failed' ? failedAction : null}
         </span>
       ) : null}
     </span>

@@ -27,6 +27,7 @@ import {
   type MessengerChannelMeta,
 } from '@setubandh/db';
 import {
+  CAPTION_NOT_SENT,
   MESSAGE_SEND_JOB,
   messageSendJobSchema,
   OUTBOUND_QUEUE,
@@ -54,6 +55,20 @@ type SendableMedia = Extract<
 const isSendableMedia = (content: LoadedMessage['content']): content is SendableMedia =>
   ['image', 'video', 'audio', 'document'].includes(content.type);
 
+/** Messenger and Instagram have no captions: the text goes out as its own message after the file. */
+const followUpCaption = (row: LoadedMessage): string | null =>
+  row.channelType !== 'whatsapp' && isSendableMedia(row.content) && 'caption' in row.content
+    ? (row.content.caption ?? null)
+    : null;
+
+interface Failure {
+  code: string;
+  text: string;
+  needsAttention: boolean;
+  /** Meta's error table says another attempt may work, and this was not the last one. */
+  retry: boolean;
+}
+
 /** A send that cannot succeed by retrying, with the reason shown under the message. */
 class FinalFailure extends Error {
   constructor(
@@ -68,7 +83,8 @@ class FinalFailure extends Error {
  * `message.send` (M1-21): sends a queued agent message through the channel, then records the
  * channel's message id (so status webhooks find it) and moves it to `sent`. A refused send is
  * retried as Meta's error table says (§10.5), then marked `failed` with the reason in plain words.
- * Idempotent: only a `queued` message is sent. Logs carry ids only (rule 7).
+ * Idempotent: only a `queued` message is sent, and once the channel accepted it, a retry of the job
+ * only records it. Logs carry ids only (rule 7).
  */
 @Processor(OUTBOUND_QUEUE)
 export class MessageSendProcessor extends WorkerHost {
@@ -98,77 +114,123 @@ export class MessageSendProcessor extends WorkerHost {
     if (!row) return { status: 'skipped', reason: 'missing' };
     if (row.status !== 'queued') return { status: 'skipped', reason: 'not_queued' };
 
-    try {
-      // Admin lite (M1-30): a send queued before the workspace was suspended fails here.
-      if (await this.tenantStatus.isSuspended(data.tenantId)) {
-        throw new FinalFailure(
-          'workspace_suspended',
-          'This workspace is suspended, so messages cannot be sent.',
-        );
-      }
-      if (row.channelStatus === 'disconnected') {
-        throw new FinalFailure(
-          'channel_disconnected',
-          'The channel was disconnected. Reconnect it in Settings › Channels, then send again.',
-        );
-      }
-      if (!row.recipient) {
-        throw new FinalFailure(
-          'no_recipient',
-          'This customer has no address on this channel to reply to.',
-        );
-      }
-      const result =
-        row.channelType === 'whatsapp'
-          ? await this.sendWhatsApp(data, row)
-          : await this.sendMessaging(data, row);
-      await this.markSent(data, createdAt, row.channelId, result.externalId);
-      await this.publish(data, row.conversationId, 'sent');
-      this.logger.log(
-        { jobId: job.id, tenantId: data.tenantId, messageId: data.messageId },
-        'Message sent',
-      );
-      return { status: 'sent', externalId: result.externalId };
-    } catch (error) {
-      const failure = this.classify(error, job, row.channelType);
-      if (!failure) {
+    let sent = data.sent;
+    if (!sent) {
+      try {
+        const { externalId } = await this.send(data, row);
+        sent = { externalId, captionDone: false, captionError: null };
+      } catch (error) {
+        const failure = this.classify(error, job, row.channelType);
+        if (failure.retry) return this.retryLater(job, data, error);
+        await this.markFailed(data, createdAt, failure.code, failure.text);
+        await this.publish(data, row.conversationId, 'failed');
         this.logger.warn(
-          {
-            jobId: job.id,
-            tenantId: data.tenantId,
-            messageId: data.messageId,
-            attempt: job.attemptsMade + 1,
-          },
-          'Send failed; retrying',
+          { jobId: job.id, tenantId: data.tenantId, messageId: data.messageId, code: failure.code },
+          'Message failed',
         );
-        throw error;
+        await this.flagChannel(data, row, failure);
+        return { status: 'failed', code: failure.code };
       }
-      await this.markFailed(data, createdAt, failure.code, failure.text);
-      await this.publish(data, row.conversationId, 'failed');
-      this.logger.warn(
-        { jobId: job.id, tenantId: data.tenantId, messageId: data.messageId, code: failure.code },
-        'Message failed',
+    }
+
+    // The customer has the message now. Whatever goes wrong below must not send it again.
+    const caption = followUpCaption(row);
+    if (caption && !sent.captionDone) {
+      const remembered = data.sent !== undefined || (await this.remember(job, data, sent));
+      let captionError: string | null = null;
+      try {
+        await this.messagingSender(row).sendText(row.recipient!, caption);
+      } catch (error) {
+        const failure = this.classify(error, job, row.channelType);
+        if (failure.retry && remembered) return this.retryLater(job, data, error);
+        captionError = `The file was sent, but the text with it was not. ${failure.text}`;
+        await this.flagChannel(data, row, failure);
+      }
+      sent = { ...sent, captionDone: true, captionError };
+    }
+
+    try {
+      await this.markSent(data, createdAt, row.channelId, sent.externalId, sent.captionError);
+    } catch (error) {
+      // The database is away: the next attempt only has to record the send.
+      await this.remember(job, data, sent);
+      throw error;
+    }
+    await this.publish(data, row.conversationId, 'sent');
+    this.logger.log(
+      { jobId: job.id, tenantId: data.tenantId, messageId: data.messageId },
+      'Message sent',
+    );
+    return { status: 'sent', externalId: sent.externalId };
+  }
+
+  /** Checks what can stop a send for good, then sends through the channel. */
+  private async send(data: MessageSendJob, row: LoadedMessage): Promise<{ externalId: string }> {
+    // Admin lite (M1-30): a send queued before the workspace was suspended fails here.
+    if (await this.tenantStatus.isSuspended(data.tenantId)) {
+      throw new FinalFailure(
+        'workspace_suspended',
+        'This workspace is suspended, so messages cannot be sent.',
       );
-      if (failure.needsAttention) {
-        // The token or a permission is broken (M1-26): flag the channel once and tell the admins.
-        try {
-          await this.health.flag(
-            data.tenantId,
-            row.channelId,
-            sendFailureReason(Number(failure.code)),
-          );
-        } catch (flagError) {
-          this.logger.error(
-            {
-              tenantId: data.tenantId,
-              channelId: row.channelId,
-              err: (flagError as Error).message,
-            },
-            'Could not flag the channel',
-          );
-        }
-      }
-      return { status: 'failed', code: failure.code };
+    }
+    if (row.channelStatus === 'disconnected') {
+      throw new FinalFailure(
+        'channel_disconnected',
+        'The channel was disconnected. Reconnect it in Settings › Channels, then send again.',
+      );
+    }
+    if (!row.recipient) {
+      throw new FinalFailure(
+        'no_recipient',
+        'This customer has no address on this channel to reply to.',
+      );
+    }
+    return row.channelType === 'whatsapp'
+      ? this.sendWhatsApp(data, row)
+      : this.sendMessaging(data, row);
+  }
+
+  private retryLater(job: Job, data: MessageSendJob, error: unknown): never {
+    this.logger.warn(
+      {
+        jobId: job.id,
+        tenantId: data.tenantId,
+        messageId: data.messageId,
+        attempt: job.attemptsMade + 1,
+      },
+      'Send failed; retrying',
+    );
+    throw error;
+  }
+
+  /** Keeps what was already sent on the job, for its next attempt. False when that failed. */
+  private async remember(
+    job: Job,
+    data: MessageSendJob,
+    sent: NonNullable<MessageSendJob['sent']>,
+  ): Promise<boolean> {
+    try {
+      await job.updateData({ ...data, sent });
+      return true;
+    } catch (error) {
+      this.logger.error(
+        { jobId: job.id, messageId: data.messageId, err: (error as Error).message },
+        'Could not keep the send on its job',
+      );
+      return false;
+    }
+  }
+
+  /** A broken token or permission (M1-26): flag the channel once and tell the admins. */
+  private async flagChannel(data: MessageSendJob, row: LoadedMessage, failure: Failure) {
+    if (!failure.needsAttention) return;
+    try {
+      await this.health.flag(data.tenantId, row.channelId, sendFailureReason(Number(failure.code)));
+    } catch (flagError) {
+      this.logger.error(
+        { tenantId: data.tenantId, channelId: row.channelId, err: (flagError as Error).message },
+        'Could not flag the channel',
+      );
     }
   }
 
@@ -203,24 +265,24 @@ export class MessageSendProcessor extends WorkerHost {
   }
 
   /** Messenger and Instagram (M1-25): through the Page, with the Page token. */
-  private async sendMessaging(
-    data: MessageSendJob,
-    row: LoadedMessage,
-  ): Promise<{ externalId: string }> {
-    const sender = new MetaMessagingSender(this.graph, {
+  private messagingSender(row: LoadedMessage): MetaMessagingSender {
+    return new MetaMessagingSender(this.graph, {
       channel: row.channelType === 'instagram' ? 'instagram' : 'messenger',
       pageId: (row.meta as MessengerChannelMeta).pageId,
       accessToken: openPageCredentials(this.box, row.credentials).pageAccessToken,
     });
+  }
+
+  private async sendMessaging(
+    data: MessageSendJob,
+    row: LoadedMessage,
+  ): Promise<{ externalId: string }> {
+    const sender = this.messagingSender(row);
     const content = row.content;
     if (content.type === 'text') return sender.sendText(row.recipient!, content.text);
     if (isSendableMedia(content)) {
       const file = await this.file(data, row);
-      return sender.sendMedia(row.recipient!, {
-        kind: content.type,
-        ...file,
-        caption: 'caption' in content ? (content.caption ?? undefined) : undefined,
-      });
+      return sender.sendMedia(row.recipient!, { kind: content.type, ...file });
     }
     throw new FinalFailure('unsupported', 'This kind of message cannot be sent on this channel.');
   }
@@ -234,14 +296,10 @@ export class MessageSendProcessor extends WorkerHost {
     return { bytes, mime: row.mime, filename: row.filename ?? undefined };
   }
 
-  /** Null to retry; otherwise the failure to record now. */
-  private classify(
-    error: unknown,
-    job: Job,
-    channelType: LoadedMessage['channelType'],
-  ): { code: string; text: string; needsAttention: boolean } | null {
+  /** What went wrong, in Meta's error table's words, and whether to try again (§10.5). */
+  private classify(error: unknown, job: Job, channelType: LoadedMessage['channelType']): Failure {
     if (error instanceof FinalFailure) {
-      return { code: error.code, text: error.text, needsAttention: false };
+      return { code: error.code, text: error.text, needsAttention: false, retry: false };
     }
     const lastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
     const sendError: ChannelSendError =
@@ -256,11 +314,11 @@ export class MessageSendProcessor extends WorkerHost {
         : mapped.retry === 'once'
           ? job.attemptsMade === 0 && !lastAttempt
           : false;
-    if (retry) return null;
     return {
       code: String(mapped.code),
       text: mapped.message,
       needsAttention: mapped.channelState === 'needs_attention',
+      retry,
     };
   }
 
@@ -338,7 +396,13 @@ export class MessageSendProcessor extends WorkerHost {
     });
   }
 
-  private markSent(data: MessageSendJob, createdAt: Date, channelId: string, externalId: string) {
+  private markSent(
+    data: MessageSendJob,
+    createdAt: Date,
+    channelId: string,
+    externalId: string,
+    captionError: string | null,
+  ) {
     return this.db.withTenant(data.tenantId, null, async (tx) => {
       // Status webhooks find the message through this row (they may arrive before it: M1-18).
       await tx
@@ -353,7 +417,12 @@ export class MessageSendProcessor extends WorkerHost {
         .onConflictDoNothing();
       await tx
         .update(messages)
-        .set({ status: 'sent', externalId, updatedAt: sql`now()` })
+        .set({
+          status: 'sent',
+          externalId,
+          ...(captionError ? { errorCode: CAPTION_NOT_SENT, errorText: captionError } : {}),
+          updatedAt: sql`now()`,
+        })
         .where(
           and(
             eq(messages.id, data.messageId),

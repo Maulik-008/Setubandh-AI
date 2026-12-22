@@ -92,7 +92,7 @@ The gateway relays `message.status` to the conversation's audience as `message.s
 
 | Route | Permission | Behaviour |
 |---|---|---|
-| `POST /v1/conversations/:id/messages` | `inbox.reply` | Needs an `Idempotency-Key` header. In one transaction it stores the key, the message as `queued` and the uploaded file as a ready attachment, and updates the conversation's preview and `last_outbound_at`. It then queues `message.send` and publishes `message.created`. Answers 201. The same key from the same member answers 200 with the first message and queues nothing. 404 when the viewer cannot see the conversation; 409 for a disconnected channel or a file that is not uploaded; 422 for audio with a caption |
+| `POST /v1/conversations/:id/messages` | `inbox.reply` | Needs an `Idempotency-Key` header. In one transaction it stores the key, the message as `queued` and the uploaded file as a ready attachment, and updates the conversation's preview and `last_outbound_at`. It then queues `message.send` and publishes `message.created`. Answers 201. The same key from the same member answers 200 with the first message; while that message still waits, its job is queued again under the same job id, so a lost job is replaced and a waiting one is not doubled. When the queue cannot be reached, the message is stored as `failed` with Retry instead of waiting forever. 404 when the viewer cannot see the conversation; 409 for a disconnected channel or a file that is not uploaded; 422 for audio with a caption |
 | `POST /v1/conversations/:id/messages/:messageId/retry` | `inbox.reply` | Moves a `failed` outbound message back to `queued`, clears the error and queues it again. 409 for any other message |
 
 #### Worker
@@ -101,6 +101,8 @@ The worker's `MessageSendProcessor` (`apps/worker/src/modules/outbound`) sends o
 - The recipient is the contact's WhatsApp id on that channel.
 - Text goes through `WhatsAppSender.sendText`. Files are read from object storage, uploaded to Meta, and sent by media id with caption and filename.
 - On success it writes `message_external_ids`, so status webhooks find the message, then sets `sent` and publishes `message.status`.
+- Once Meta accepted a message, its id is kept on the job when recording it fails, so the next attempt only records it and never sends again (readiness review).
+- Every 5 minutes `platform.outbound-sweep` fails messages that waited over 10 minutes without a job ("We could not confirm that this was sent"). They are never re-sent by the sweep: the customer may have them already.
 - On failure, Meta's error table decides what happens. `retry: no` fails the message at once with the reason in plain words. `later`, `backoff` and `once` retry with BullMQ's exponential backoff (5 attempts) and fail on the last one.
 - A disconnected channel fails the message without calling Meta.
 

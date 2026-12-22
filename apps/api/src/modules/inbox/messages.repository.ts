@@ -31,6 +31,8 @@ export interface StoredOutbound {
   createdAt: Date;
   /** True when the key was used before: nothing new was stored or queued. */
   replayed: boolean;
+  /** On a replay: the message still waits to be sent, so its job is queued again. */
+  isQueued?: boolean;
   /** True when this reply assigned the conversation to its sender (M1-23). */
   assigned?: boolean;
 }
@@ -100,8 +102,16 @@ export class MessagesRepository {
           .select({
             messageId: messageIdempotencyKeys.messageId,
             createdAt: messageIdempotencyKeys.messageCreatedAt,
+            status: messages.status,
           })
           .from(messageIdempotencyKeys)
+          .leftJoin(
+            messages,
+            and(
+              eq(messages.id, messageIdempotencyKeys.messageId),
+              eq(messages.createdAt, messageIdempotencyKeys.messageCreatedAt),
+            ),
+          )
           .where(
             and(
               eq(messageIdempotencyKeys.membershipId, viewer.membershipId),
@@ -109,7 +119,12 @@ export class MessagesRepository {
             ),
           )
           .limit(1);
-        return { messageId: first!.messageId, createdAt: first!.createdAt, replayed: true };
+        return {
+          messageId: first!.messageId,
+          createdAt: first!.createdAt,
+          replayed: true,
+          isQueued: first!.status === 'queued',
+        };
       }
 
       await tx.insert(messages).values({
@@ -223,5 +238,27 @@ export class MessagesRepository {
         .returning({ createdAt: messages.createdAt }),
     );
     return row;
+  }
+
+  /** A stored message that could not be queued: failed, with Retry, unless it moved on already. */
+  async markNotQueued(viewer: InboxViewer, conversationId: string, messageId: string) {
+    await this.db.withTenant(viewer.tenantId, viewer.userId, (tx) =>
+      tx
+        .update(messages)
+        .set({
+          status: 'failed',
+          errorCode: 'not_queued',
+          errorText: 'Something went wrong on our side. Try again.',
+          updatedAt: sql`now()`,
+        })
+        .where(
+          and(
+            eq(messages.id, messageId),
+            eq(messages.conversationId, conversationId),
+            eq(messages.direction, 'out'),
+            eq(messages.status, 'queued'),
+          ),
+        ),
+    );
   }
 }

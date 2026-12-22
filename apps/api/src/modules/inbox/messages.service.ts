@@ -130,6 +130,7 @@ export class MessagesService {
       assignToSender,
     });
     if (!stored.replayed) await this.dispatch(viewer, conversationId, stored);
+    else if (stored.isQueued) await this.enqueue(viewer, conversationId, stored);
     if (stored.assigned) {
       // It left the Unassigned view: tell that audience too (M1-23).
       await this.events.publish({
@@ -214,17 +215,32 @@ export class MessagesService {
     conversationId: string,
     stored: { messageId: string; createdAt: Date; replayed: boolean },
   ) {
-    await this.queue.enqueue({
-      tenantId: viewer.tenantId,
-      messageId: stored.messageId,
-      messageCreatedAt: stored.createdAt.toISOString(),
-    });
-    this.logger.log({ tenantId: viewer.tenantId, messageId: stored.messageId }, 'Message queued');
+    await this.enqueue(viewer, conversationId, stored);
     await this.events.publish({
       type: 'message.created',
       tenantId: viewer.tenantId,
       conversationId,
       messageId: stored.messageId,
     });
+  }
+
+  /**
+   * The message is stored already. When it cannot be queued (Valkey is away) it becomes a failed
+   * message, so the agent sees it and gets Retry, instead of one that says "sending" for ever.
+   * Queueing twice is harmless: the job id is the message id.
+   */
+  private async enqueue(
+    viewer: InboxViewer,
+    conversationId: string,
+    stored: { messageId: string; createdAt: Date },
+  ): Promise<void> {
+    const ids = { tenantId: viewer.tenantId, messageId: stored.messageId };
+    try {
+      await this.queue.enqueue({ ...ids, messageCreatedAt: stored.createdAt.toISOString() });
+      this.logger.log(ids, 'Message queued');
+    } catch (error) {
+      this.logger.error({ ...ids, err: (error as Error).message }, 'Could not queue a message');
+      await this.repo.markNotQueued(viewer, conversationId, stored.messageId);
+    }
   }
 }

@@ -49,17 +49,15 @@ describe('MetaMessagingSender (requirements §10.5)', () => {
     });
   });
 
-  it('uploads a file first, sends it by attachment id, then the caption as text', async () => {
+  it('uploads a file first, then sends it by attachment id', async () => {
     await sender('messenger').sendMedia(PSID, {
       kind: 'document',
       bytes: new TextEncoder().encode('%PDF-1.7 invoice'),
       mime: 'application/pdf',
       filename: 'invoice-12.pdf',
-      caption: 'Your invoice',
     });
     expect(graph.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       `POST ${PAGE}/message_attachments`,
-      `POST ${PAGE}/messages`,
       `POST ${PAGE}/messages`,
     ]);
     const raw = graph.calls[0]!.raw.toString('utf8');
@@ -69,7 +67,6 @@ describe('MetaMessagingSender (requirements §10.5)', () => {
     expect(graph.calls[1]!.json).toMatchObject({
       message: { attachment: { type: 'file', payload: { attachment_id: 'att-42' } } },
     });
-    expect(graph.calls[2]!.json).toMatchObject({ message: { text: 'Your invoice' } });
   });
 
   it('marks an Instagram upload for Instagram, and refuses files on Instagram', async () => {
@@ -113,7 +110,7 @@ describe('MetaMessagingSender (requirements §10.5)', () => {
       [551, 'no', 'unchanged', 'blocked the Page'],
       [613, 'backoff', 'unchanged', 'limiting how fast'],
       [4, 'backoff', 'unchanged', 'limiting how fast'],
-      [1200, 'backoff', 'unchanged', 'It will be retried'],
+      [1200, 'backoff', 'unchanged', 'Try again in a few minutes'],
       [190, 'no', 'needs_attention', 'reconnect the channel'],
       [200, 'no', 'needs_attention', 'reconnect the channel'],
     ];

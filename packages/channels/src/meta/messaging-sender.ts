@@ -19,8 +19,6 @@ export interface MessagingMedia {
   bytes: Uint8Array;
   mime: string;
   filename?: string;
-  /** Messenger and Instagram have no captions: a caption goes as a text right after the file. */
-  caption?: string;
 }
 
 export interface MessagingProfile {
@@ -53,6 +51,10 @@ export class MetaMessagingSender {
     return this.send(to, { text });
   }
 
+  /**
+   * Sends one file. Messenger and Instagram have no captions: the caller sends the text as its own
+   * message afterwards, so a text that fails never makes it send the file again.
+   */
   async sendMedia(to: string, media: MessagingMedia): Promise<{ externalId: string }> {
     if (this.account.channel === 'instagram' && !INSTAGRAM_MEDIA_KINDS.includes(media.kind)) {
       throw new ChannelSendError({
@@ -83,11 +85,7 @@ export class MetaMessagingSender {
     } catch (error) {
       throw toChannelSendError(error, this.mapping);
     }
-    const sent = await this.send(to, {
-      attachment: { type, payload: { attachment_id: attachmentId } },
-    });
-    if (media.caption) await this.send(to, { text: media.caption });
-    return sent;
+    return this.send(to, { attachment: { type, payload: { attachment_id: attachmentId } } });
   }
 
   /** The customer's name (and Instagram username), for a contact seen for the first time. */

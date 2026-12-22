@@ -1,7 +1,7 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createSecretBox, sealPageCredentials } from '@setubandh/channels';
-import { migrate } from '@setubandh/db';
+import { migrate, type Database } from '@setubandh/db';
 import { MEDIA_DOWNLOAD_JOB, MESSAGE_SEND_JOB, META_EVENT_JOB } from '@setubandh/shared';
 import {
   adminQuery,
@@ -16,7 +16,9 @@ import type { Job } from 'bullmq';
 import { uuidv7 } from 'uuidv7';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { AppModule } from '../src/app.module';
+import { DATABASE } from '../src/core/database';
 import { ENV } from '../src/core/env';
+import { ObjectStorage } from '../src/core/storage';
 import { attachmentKey, MediaDownloadProcessor } from '../src/modules/media';
 import { MessageSendProcessor } from '../src/modules/outbound';
 import { EchoBeforeSendError, MetaEventProcessor } from '../src/modules/webhooks';
@@ -439,14 +441,30 @@ describe('Messenger and Instagram pipeline (M1-25)', () => {
       );
       return { id, createdAt, customer };
     };
-    const send = (m: { id: string; createdAt: Date }) =>
-      app.get(MessageSendProcessor).process({
+    /** A job as BullMQ hands it over: what the worker stores on it is there on the next attempt. */
+    const newJob = (m: { id: string; createdAt: Date }) => {
+      const job = {
         id: m.id,
         name: MESSAGE_SEND_JOB,
-        data: { tenantId: tenant, messageId: m.id, messageCreatedAt: m.createdAt.toISOString() },
+        data: {
+          tenantId: tenant,
+          messageId: m.id,
+          messageCreatedAt: m.createdAt.toISOString(),
+        } as Record<string, unknown>,
         attemptsMade: 0,
         opts: { attempts: 5 },
-      } as unknown as Job);
+        updateData: (data: Record<string, unknown>) => {
+          job.data = data;
+          return Promise.resolve();
+        },
+      };
+      return job;
+    };
+    const process = (job: ReturnType<typeof newJob>) =>
+      app.get(MessageSendProcessor).process(job as unknown as Job);
+    const send = (m: { id: string; createdAt: Date }) => process(newJob(m));
+    const posts = (path: string) =>
+      graph.calls.filter((c) => c.method === 'POST' && c.path === path);
     const row = async (id: string) =>
       (
         await q<{ status: string; external_id: string | null; error_text: string | null }>(
@@ -478,6 +496,106 @@ describe('Messenger and Instagram pipeline (M1-25)', () => {
       graph.on('POST', `${PAGE}/messages`, { status: 400, body: graphError(551, 'unavailable') });
       expect(await send(m)).toMatchObject({ status: 'failed', code: '551' });
       expect((await row(m.id)).error_text).toContain('Messenger could not deliver this message');
+    });
+
+    it('never sends twice when recording the send failed: the retry only records it', async () => {
+      const m = await queued('page');
+      graph.on('POST', `${PAGE}/messages`, { body: { message_id: 'm_once' } });
+      const before = posts(`${PAGE}/messages`).length;
+      const job = newJob(m);
+      // The database goes away right after Meta accepted the message.
+      const db = app.get<Database>(DATABASE);
+      const original = db.withTenant;
+      let reads = 0;
+      db.withTenant = ((...args: Parameters<typeof original>) =>
+        (reads += 1) === 1
+          ? original(...args)
+          : Promise.reject(new Error('connection terminated'))) as typeof original;
+      try {
+        await expect(process(job)).rejects.toThrow('connection terminated');
+      } finally {
+        db.withTenant = original;
+      }
+      expect((await row(m.id)).status).toBe('queued');
+
+      job.attemptsMade = 1;
+      expect(await process(job)).toEqual({ status: 'sent', externalId: 'm_once' });
+      expect(await row(m.id)).toMatchObject({ status: 'sent', external_id: 'm_once' });
+      expect(posts(`${PAGE}/messages`).length).toBe(before + 1);
+    });
+
+    describe('a file with a text (sent as two messages)', () => {
+      const file = async () => {
+        const m = await queued('page', {
+          type: 'image',
+          media: { id: 'f', mime: 'image/png', sha256: null },
+          caption: 'The maroon one',
+        });
+        const [{ channel_id }] = (await q<{ channel_id: string }>(
+          `SELECT channel_id FROM messages WHERE id = $1`,
+          [m.id],
+        )) as [{ channel_id: string }];
+        const key = `tenants/${tenant}/attachments/${m.id}`;
+        await app.get(ObjectStorage).put(tenant, key, Buffer.from('png'), 'image/png');
+        await q(
+          `INSERT INTO attachments (id, tenant_id, message_id, message_created_at, channel_id, kind, mime, size_bytes, storage_key, filename, status)
+           VALUES ($1, $2, $3, $4, $5, 'image', 'image/png', 3, $6, 'a.png', 'ready')`,
+          [uuidv7(), tenant, m.id, m.createdAt, channel_id, key],
+        );
+        graph.on('POST', `${PAGE}/message_attachments`, { body: { attachment_id: 'att-1' } });
+        return m;
+      };
+      const sentMessages = () => posts(`${PAGE}/messages`).map((c) => (c.json as Item).message);
+      const isFile = (m: unknown) => 'attachment' in (m as Item);
+
+      it('sends the file, then the text', async () => {
+        const m = await file();
+        graph.on('POST', `${PAGE}/messages`, { body: { message_id: `m_file-${m.id}` } });
+        const before = sentMessages().length;
+        expect(await send(m)).toMatchObject({ status: 'sent', externalId: `m_file-${m.id}` });
+        const mine = sentMessages().slice(before);
+        expect(mine.map(isFile)).toEqual([true, false]);
+        expect(mine[1]).toEqual({ text: 'The maroon one' });
+        expect(await row(m.id)).toMatchObject({ status: 'sent', error_text: null });
+      });
+
+      it('a text that fails is retried alone, and given up with a note on the sent message', async () => {
+        const m = await file();
+        const before = sentMessages().length;
+        const job = newJob(m);
+        // The file goes through; every text meets the rate limit, which is retried.
+        graph.on('POST', `${PAGE}/messages`, (call) =>
+          isFile((call.json as Item).message)
+            ? { body: { message_id: `m_file-${m.id}` } }
+            : { status: 400, body: graphError(613, 'Calls to this api have exceeded the limit') },
+        );
+        for (let attempt = 0; attempt < 4; attempt++) {
+          job.attemptsMade = attempt;
+          await expect(process(job)).rejects.toThrow();
+        }
+        job.attemptsMade = 4;
+        expect(await process(job)).toMatchObject({ status: 'sent' });
+        expect(sentMessages().slice(before).filter(isFile)).toHaveLength(1);
+        const stored = await row(m.id);
+        expect(stored).toMatchObject({ status: 'sent', external_id: `m_file-${m.id}` });
+        expect(stored.error_text).toContain('The file was sent, but the text with it was not.');
+
+        // Its delivery receipt keeps the note.
+        await run(
+          delivery('page', [
+            {
+              sender: { id: m.customer },
+              recipient: { id: PAGE },
+              timestamp: nextAt(),
+              delivery: { mids: [`m_file-${m.id}`], watermark: nextAt() },
+            },
+          ]),
+        );
+        expect(await row(m.id)).toMatchObject({
+          status: 'delivered',
+          error_text: stored.error_text,
+        });
+      });
     });
   });
 });

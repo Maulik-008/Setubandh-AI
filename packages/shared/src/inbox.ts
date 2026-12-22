@@ -242,6 +242,12 @@ export const threadAttachmentSchema = z.object({
 });
 export type ThreadAttachment = z.infer<typeof threadAttachmentSchema>;
 
+/**
+ * Error code of a message that was sent although the text with its file was not (Messenger and
+ * Instagram send that text as its own message). It stays on the message through later statuses.
+ */
+export const CAPTION_NOT_SENT = 'caption_not_sent';
+
 export const threadMessageSchema = z.object({
   id: z.uuid(),
   direction: z.enum(MESSAGE_DIRECTIONS),
@@ -251,7 +257,7 @@ export const threadMessageSchema = z.object({
   content: normalisedContentSchema,
   /** Delivery state of outbound messages; null for inbound. */
   status: z.enum(MESSAGE_STATUSES).nullable(),
-  /** Why a send failed, in plain words (FR-INBOX-12). */
+  /** Why a send failed, in plain words (FR-INBOX-12); on a sent message, what did not go with it. */
   error: z.object({ code: z.string(), text: z.string() }).nullable(),
   sentAt: z.iso.datetime(),
   attachment: threadAttachmentSchema.nullable(),

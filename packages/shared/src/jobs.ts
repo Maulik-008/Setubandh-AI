@@ -45,6 +45,16 @@ export const metaEventJobSchema = z
   })
   .strict();
 export type MetaEventJob = z.infer<typeof metaEventJobSchema>;
+/** Finished jobs are kept for a day, failed ones for a week, to look at (runbook meta-webhooks). */
+export const META_EVENT_JOB_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 2_000 },
+  removeOnComplete: { age: 24 * 3600, count: 10_000 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+};
+/** Every 5 minutes: stored events whose processing job was lost, or failed a while ago. */
+export const WEBHOOKS_SWEEP_JOB = 'platform.webhooks-sweep';
+export const WEBHOOKS_SWEEP_CRON = '*/5 * * * *';
 
 /**
  * Media download (M1-18): the worker copies a message's media out of the channel into object
@@ -65,9 +75,29 @@ export type MediaDownloadJob = z.infer<typeof mediaDownloadJobSchema>;
  */
 export const OUTBOUND_QUEUE = 'outbound';
 export const MESSAGE_SEND_JOB = 'message.send';
+/** Every 5 minutes: outbound messages that still wait although their job is gone. */
+export const OUTBOUND_SWEEP_JOB = 'platform.outbound-sweep';
+export const OUTBOUND_SWEEP_CRON = '2-59/5 * * * *';
 
 export const messageSendJobSchema = z
-  .object({ tenantId: z.uuid(), messageId: z.uuid(), messageCreatedAt: z.iso.datetime() })
+  .object({
+    tenantId: z.uuid(),
+    messageId: z.uuid(),
+    messageCreatedAt: z.iso.datetime(),
+    /**
+     * Written by the worker once the channel accepted the message but the job is not finished, so
+     * a retry of the job carries on from there and never sends the same message twice.
+     */
+    sent: z
+      .object({
+        externalId: z.string().min(1),
+        /** The caption that follows a file on Messenger and Instagram went out, or was given up. */
+        captionDone: z.boolean(),
+        captionError: z.string().nullable(),
+      })
+      .strict()
+      .optional(),
+  })
   .strict();
 export type MessageSendJob = z.infer<typeof messageSendJobSchema>;
 

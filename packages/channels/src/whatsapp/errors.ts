@@ -8,7 +8,7 @@ import { GraphNetworkError, GraphTimeoutError, MetaApiError } from '../meta/grap
 type Row = Omit<MappedChannelError, 'code'>;
 
 const RATE_LIMITED: Row = {
-  message: 'WhatsApp is limiting how fast this number can send. The message will be retried.',
+  message: 'WhatsApp is limiting how fast this number can send. Try again in a few minutes.',
   channelState: 'unchanged',
   retry: 'backoff',
 };
@@ -87,7 +87,7 @@ export const WHATSAPP_ERROR_TABLE: Readonly<Record<number, Row>> = {
 /** No answer in time, or the network failed: always worth retrying with backoff. */
 export const TIMEOUT_ERROR: MappedChannelError = {
   code: 0,
-  message: 'WhatsApp did not answer in time. The message will be retried.',
+  message: 'WhatsApp did not answer in time. Try again in a few minutes.',
   channelState: 'unchanged',
   retry: 'backoff',
 };

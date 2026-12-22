@@ -279,8 +279,13 @@ export class InboxRepository {
       .update(messages)
       .set({
         status: next,
-        errorCode: next === 'failed' && event.error ? String(event.error.code) : null,
-        errorText: next === 'failed' && event.error ? event.error.message : null,
+        // Only a failure writes these: a note on a sent message (CAPTION_NOT_SENT) stays.
+        ...(next === 'failed'
+          ? {
+              errorCode: event.error ? String(event.error.code) : null,
+              errorText: event.error?.message ?? null,
+            }
+          : {}),
         updatedAt: sql`now()`,
       })
       .where(where);

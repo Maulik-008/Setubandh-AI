@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  CAPTION_NOT_SENT,
   AppError,
   normalisedContentSchema,
   z,
@@ -163,7 +164,9 @@ export class ConversationsService {
         error:
           r.status === 'failed'
             ? { code: r.errorCode ?? 'unknown', text: r.errorText ?? 'The message was not sent.' }
-            : null,
+            : r.errorCode === CAPTION_NOT_SENT && r.errorText
+              ? { code: CAPTION_NOT_SENT, text: r.errorText }
+              : null,
         sentAt: r.sentAt.toISOString(),
         attachment: r.attachmentId
           ? {

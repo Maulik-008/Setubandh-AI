@@ -600,6 +600,31 @@ describe('the composer (M1-21)', () => {
     expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
+  it('a sent file whose text did not go out says so, without Retry (it would send the file twice)', async () => {
+    mockThread([
+      message(
+        { type: 'image', media: media('image/png'), caption: 'The maroon one' },
+        {
+          attachment: ready('image/png'),
+          direction: 'out',
+          senderType: 'agent',
+          sender: { membershipId: id(0xf1), name: 'Ravi Kumar' },
+          status: 'delivered',
+          error: {
+            code: 'caption_not_sent',
+            text: 'The file was sent, but the text with it was not. Messenger is limiting how fast this Page can send.',
+          },
+        },
+      ),
+    ]);
+    mockSending();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const view = within(await thread());
+    expect(await view.findByText(/The file was sent, but the text with it was not/)).toBeVisible();
+    expect(view.queryByText(/Not sent:/)).toBeNull();
+    expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('a member without "Reply" reads the thread with no composer and no Retry', async () => {
     mockThread(everyType());
     worker.use(

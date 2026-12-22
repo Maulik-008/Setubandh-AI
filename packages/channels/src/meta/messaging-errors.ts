@@ -10,7 +10,7 @@ const APP: Record<MessagingChannel, string> = { messenger: 'Messenger', instagra
 
 const rows = (app: string): Record<number, Row> => {
   const rateLimited: Row = {
-    message: `${app} is limiting how fast this Page can send. The message will be retried.`,
+    message: `${app} is limiting how fast this Page can send. Try again in a few minutes.`,
     channelState: 'unchanged',
     retry: 'backoff',
   };
@@ -36,7 +36,7 @@ const rows = (app: string): Record<number, Row> => {
     32: rateLimited,
     613: rateLimited,
     1200: {
-      message: `${app} could not send this message just now. It will be retried.`,
+      message: `${app} could not send this message just now. Try again in a few minutes.`,
       channelState: 'unchanged',
       retry: 'backoff',
     },
@@ -68,7 +68,7 @@ export function messagingErrorMapping(channel: MessagingChannel): SendErrorMappi
     map: (code) => mapMessagingErrorCode(channel, code),
     timeout: {
       code: 0,
-      message: `${APP[channel]} did not answer in time. The message will be retried.`,
+      message: `${APP[channel]} did not answer in time. Try again in a few minutes.`,
       channelState: 'unchanged',
       retry: 'backoff',
     },

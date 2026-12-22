@@ -17,7 +17,9 @@ const PASSWORD = 'correct horse battery staple';
 
 class CapturingQueue implements OutboundQueue {
   readonly jobs: MessageSendJob[] = [];
+  isDown = false;
   enqueue(job: MessageSendJob): Promise<void> {
+    if (this.isDown) return Promise.reject(new Error('connect ECONNREFUSED'));
     this.jobs.push(job);
     return Promise.resolve();
   }
@@ -206,12 +208,47 @@ describe('messages: replying (M1-21)', () => {
     expect(first.json<ThreadMessage>().id).toBe(second.json<ThreadMessage>().id);
     const again = await send(conversationId, { text: 'Thank you!' }, { key });
     expect(again.statusCode).toBe(200);
-    expect(queue.jobs.length).toBe(before + 1);
+    // While the message waits, a repeat queues its job again in case the first one was lost. The
+    // job id is the message id, so the real queue drops it when the first is still there.
+    const jobs = () => queue.jobs.slice(before).map((j) => j.messageId);
+    const messageId = first.json<ThreadMessage>().id;
+    expect(new Set(jobs())).toEqual(new Set([messageId]));
+    await q(`UPDATE messages SET status = 'sent' WHERE id = $1`, [messageId]);
+    const queuedSoFar = jobs().length;
+    expect((await send(conversationId, { text: 'Thank you!' }, { key })).statusCode).toBe(200);
+    expect(jobs()).toHaveLength(queuedSoFar);
     const [{ n }] = (await q<{ n: number }>(
       `SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1 AND direction = 'out'`,
       [conversationId],
     )) as [{ n: number }];
     expect(n).toBe(1);
+  });
+
+  it('fails a reply that could not be queued, so it never waits forever, and Retry sends it', async () => {
+    const conversationId = await newConversation();
+    queue.isDown = true;
+    let res: Awaited<ReturnType<typeof send>>;
+    try {
+      res = await send(conversationId, { text: 'On its way' });
+    } finally {
+      queue.isDown = false;
+    }
+    expect(res.statusCode, res.body).toBe(201);
+    const message = res.json<ThreadMessage>();
+    expect(message).toMatchObject({
+      status: 'failed',
+      error: { code: 'not_queued', text: 'Something went wrong on our side. Try again.' },
+    });
+    const before = queue.jobs.length;
+    const retried = await call(
+      'POST',
+      `/v1/conversations/${conversationId}/messages/${message.id}/retry`,
+      ws.owner,
+      { workspaceId: ws.id },
+    );
+    expect(retried.statusCode, retried.body).toBe(200);
+    expect(retried.json<ThreadMessage>()).toMatchObject({ status: 'queued', error: null });
+    expect(queue.jobs.slice(before).map((j) => j.messageId)).toEqual([message.id]);
   });
 
   it('keeps keys per member: another member may use the same key', async () => {

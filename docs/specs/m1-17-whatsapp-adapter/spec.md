@@ -57,7 +57,7 @@ The messages below are drafts for your review.
 | 131026 | Message undeliverable | "WhatsApp could not deliver this message. The number may not use WhatsApp, or the customer has not accepted the latest terms." | unchanged | no |
 | 131048 | Spam rate limit | "Too many messages were marked as spam or not delivered recently. Slow down and try again later." | unchanged | later |
 | 131056 | Pair rate limit | "Too many messages to this customer in a short time. Wait a moment and try again." | unchanged | later |
-| 130429 / 80007 / 4 | Throughput or rate limit | "WhatsApp is limiting how fast this number can send. The message will be retried." | unchanged | yes, with backoff |
+| 130429 / 80007 / 4 | Throughput or rate limit | "WhatsApp is limiting how fast this number can send. Try again in a few minutes." | unchanged | yes, with backoff |
 | 132000 / 132001 / 132005 / 132007 / 132012 / 132015 / 132016 | Template problems (parameter count, missing, too long, policy, format, paused, disabled) | Specific text per code, e.g. "This template is paused by WhatsApp because of low quality. Choose another template." | unchanged | no |
 | 190 | Access token invalid or expired | "The connection to WhatsApp has expired. An Owner or Admin needs to reconnect the channel." | **needs_attention** | no |
 | Other codes | Unknown | "WhatsApp refused this message (error {code}). Try again, or contact support if it keeps happening." | unchanged | once |
