@@ -239,6 +239,19 @@ describe('Meta webhook ingress (requirements §10.4)', () => {
     expect(rows[0]!.id).not.toBe(rows[1]!.id);
   });
 
+  it('accepts a batched delivery of 3 MB, and refuses one that is far too large', async () => {
+    const batch = (megabytes: number) => {
+      const delivery = whatsappDelivery();
+      const messages = delivery.entry[0]!.changes[0]!.value.messages;
+      messages[0]!.text.body = 'x'.repeat(megabytes * 1_000_000);
+      return delivery;
+    };
+    const before = (await events()).length;
+    expect((await signedPost(batch(3))).statusCode).toBe(200);
+    expect((await events()).length).toBe(before + 1);
+    expect((await signedPost(batch(5))).statusCode).toBe(413);
+  });
+
   it('answers 500 when the event cannot be queued, so Meta retries', async () => {
     queue.fail = true;
     const res = await signedPost(whatsappDelivery());

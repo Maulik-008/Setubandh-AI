@@ -56,7 +56,7 @@ Run commands on the server in `/srv/setubandh` (`docker compose ...`).
 `WebhooksRefused`: more than half of Meta's deliveries got a 4xx for 10 minutes. No new messages arrive in any inbox. SEV1.
 
 1. Was `META_APP_SECRET` changed, here or in the Meta app dashboard (App settings › Basic)? The signature check answers 401 when the two differ. Correct the environment file and run `docker compose up -d api`.
-2. `docker compose logs --since 15m api | grep webhooks` shows the status codes. A 413 means a delivery over the 1 MiB body limit.
+2. `docker compose logs --since 15m api | grep webhooks` shows the status codes. A 413 means a delivery over the 4 MiB limit for this route (`META_BODY_LIMIT` in `apps/api/src/app.setup.ts`).
 3. Meta retries refused deliveries for a while, so messages usually arrive late, not never. Watch Home and the inbox of a test workspace.
 
 ### Jobs failing

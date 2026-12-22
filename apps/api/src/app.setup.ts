@@ -45,18 +45,33 @@ export function securityHeaders(nodeEnv: AppEnv['NODE_ENV'], url: string): Recor
  */
 export const APP_OPTIONS = { rawBody: true } as const;
 
+/** The largest JSON body the API reads (files go straight to storage). */
+const BODY_LIMIT = 1024 * 1024;
+/**
+ * Meta batches events, up to 3 MB in one WhatsApp delivery. A refused delivery is lost once Meta
+ * stops retrying, so this route takes more than any other.
+ */
+const META_WEBHOOK_PATH = '/webhooks/meta';
+const META_BODY_LIMIT = 4 * BODY_LIMIT;
+
 /** The Fastify adapter used by main.ts and by API tests. */
 export function createFastifyAdapter(): FastifyAdapter {
   return new FastifyAdapter({
     genReqId: requestIdFor,
     requestIdHeader: false,
     trustProxy: true,
-    bodyLimit: 1024 * 1024,
+    bodyLimit: BODY_LIMIT,
   });
 }
 
 /** App-level setup shared by main.ts and API tests, so tests exercise the real configuration. */
 export async function configureApp(app: NestFastifyApplication, env: AppEnv): Promise<ApiMetrics> {
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addHook('onRoute', (route) => {
+      if (route.url === META_WEBHOOK_PATH) route.bodyLimit = META_BODY_LIMIT;
+    });
   await app.register(fastifyCookie);
   // The web app (APP_URL) calls the API on its own host (requirements §4.4): allow exactly that
   // origin, with credentials so the httpOnly refresh cookie travels with /v1/auth/refresh.
