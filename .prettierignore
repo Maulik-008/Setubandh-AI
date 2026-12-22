@@ -5,6 +5,7 @@ docs/prototype/
 **/*-snapshots/
 playwright-report/
 test-results/
+dist-e2e/
 
 # Markdown docs are hand-formatted (tables, prose)
 *.md

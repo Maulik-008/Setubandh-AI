@@ -1,6 +1,6 @@
 # UI redesign: Paper & Pastel, closer to the prototype
 
-Status: proposed (waiting for approval)
+Status: done (phases 0 to 7)
 
 References: `.claude/skills/paper-pastel-studio` (identity, decisions, creative method), `docs/prototype/setubandh_prototype.html`, ADR 0012 (Astryx + Paper & Pastel), plan §4.4 (screens).
 
@@ -72,7 +72,7 @@ Routes, permissions, API, data shapes, analytics, test ids, copy meaning, the As
 
 ## Decision
 
-The owner chose all six phases in one go, reviewing each phase's screenshots as it landed.
+The owner chose all six phases in one go, reviewing each phase's screenshots as it landed. Afterwards the owner asked for everything the first pass had left out; that is phase 7.
 
 ## Evidence
 
@@ -87,10 +87,15 @@ Before shots of the app and the prototype were taken from the running app before
 | 4 Settings | `feat(web)` UI-REDESIGN-4 | Pill tabs in one title band; two-column sections from 2xl; seat meter on Members |
 | 5 Auth and reading | `feat(web)` UI-REDESIGN-5 | Lockup header and a blue showcase aside from lg on auth; lockup on legal pages; help index as category tiles |
 | 6 Admin | `feat(admin)` UI-REDESIGN-6 | Lockup with a violet Admin tag in the admin bar and on sign-in |
+| 7 The rest of the plan | `feat(web)`, `feat(admin)` UI-REDESIGN-7 | `StatusPill`, `PageHeader`, `CountUp`, `CopyButton`, `PasswordReveal` in the kit. Page title and context line in the top bar on every page of both apps, one compact header row on a phone. Blue team bubbles and teal automation (ADR 0014), a conversation start marker, new rows and messages easing in. The reply-window ring on Home's waiting list (`windowExpiresAt` on `GET /v1/home/summary`). Channels as rows with health on demand and Disconnect in a menu. One soft wash per auth and reading page, sign-up fields in pairs, Show/Hide on passwords. Admin: tabs per tenant (`/tenants/:id/:tab`), status pills, compact tables |
+
+### Phase 7 fixes to existing behaviour
+
+- The phone pill row marked Settings as current only on its first tab; it now does so on every settings page, with `aria-current`.
+- A refused copy of the recovery codes failed silently; it now says what to do instead.
 
 ### Deviations from this plan
 
-- The page title stayed in each page as a compact heading; it did not move into the top bar.
-- Outbound agent bubbles stay teal, because teal means Human in the category map.
-- Count-up numbers on Home and the bubble pop-in were left out: both make screenshot and timing tests unstable for little gain.
-- Channel cards in Settings were not rebuilt as rows with menus.
+- Phase 7 ships as several commits that together pass the ~600-line guide, because the title change touches every page.
+- Moments start at a quarter of full opacity, not at zero, so a message or row that just arrived can be read from its first frame. They run only without `prefers-reduced-motion`.
+- The count-up plays once per session for each number, not on every visit to Home.
