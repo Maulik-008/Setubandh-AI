@@ -198,6 +198,15 @@ describe('the contact panel (M1-27)', () => {
     await waitFor(() => expect(store.patches.at(-1)).toEqual({ tags: ['Bridal'] }));
   });
 
+  it('typing a tag and pressing Enter at once adds it', async () => {
+    const store = mockInbox();
+    renderApp(`/inbox/${CONVERSATION_ID}`);
+    const panel = within(await rail());
+    await userEvent.click(await panel.findByRole('combobox', { name: 'Tags' }));
+    await userEvent.keyboard('Wholesale{Enter}');
+    await waitFor(() => expect(store.patches).toEqual([{ tags: ['VIP', 'Wholesale'] }]));
+  });
+
   it('below 2xl the panel opens in a drawer from the thread header', async () => {
     await page.viewport(1280, 900);
     mockInbox();

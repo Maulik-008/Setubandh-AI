@@ -5,7 +5,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { Link } from '@astryxdesign/core/Link';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
-import { Table } from '@astryxdesign/core/Table';
+import { proportional, Table } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { useToast } from '@astryxdesign/core/Toast';
@@ -199,6 +199,7 @@ export function TenantDetailPage() {
                 { key: 'name', header: 'Name', renderCell: (m) => <Text size="sm">{m.name}</Text> },
                 {
                   key: 'email',
+                  width: proportional(2, { minWidth: 200 }),
                   header: 'Email',
                   renderCell: (m) => <Text size="sm">{m.email}</Text>,
                 },

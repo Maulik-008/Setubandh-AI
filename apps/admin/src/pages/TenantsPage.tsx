@@ -1,7 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Link } from '@astryxdesign/core/Link';
 import { Selector } from '@astryxdesign/core/Selector';
-import { Table } from '@astryxdesign/core/Table';
+import { proportional, Table } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import {
@@ -98,6 +98,7 @@ export function TenantsPage() {
               {
                 key: 'name',
                 header: 'Tenant',
+                width: proportional(2, { minWidth: 200 }),
                 renderCell: (r) => (
                   <span className="flex min-w-0 flex-col">
                     <Link href={`/tenants/${r.id}`}>{r.name}</Link>
@@ -135,6 +136,7 @@ export function TenantsPage() {
               {
                 key: 'lastActive',
                 header: 'Last active',
+                width: proportional(1.3, { minWidth: 160 }),
                 renderCell: (r) => <Text size="sm">{formatDateTime(r.lastActiveAt)}</Text>,
               },
               {

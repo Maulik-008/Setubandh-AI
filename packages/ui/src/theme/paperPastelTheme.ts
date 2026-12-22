@@ -163,6 +163,10 @@ export const paperPastelTheme = defineTheme({
     ]),
   },
   components: {
+    // The dialog already pads its content: the title lines up with the fields under it.
+    'layout-header': {
+      base: { '--layout-padding-own-outer-x': '0px', '--layout-padding-own-outer-y': '0px' },
+    },
     button: {
       base: { borderRadius: '9999px' },
       // The one filled button: ink on paper (paper on ink in dark).

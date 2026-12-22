@@ -537,6 +537,12 @@ export const paperPastelTheme = {
         "padding": "var(--spacing-3)"
       }
     },
+    "layout-header": {
+      "base": {
+        "--layout-padding-own-outer-x": "0px",
+        "--layout-padding-own-outer-y": "0px"
+      }
+    },
     "side-nav-item": {
       "base": {
         "borderRadius": "9999px"

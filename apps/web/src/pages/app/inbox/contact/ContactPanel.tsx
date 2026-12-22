@@ -265,6 +265,8 @@ function TagsField({ contact }: { contact: ContactResponse }) {
         value={tags}
         onChange={save}
         hasCreate
+        // Nothing to look up: Enter works the moment the tag is typed.
+        debounceMs={0}
         maxEntries={CONTACT_TAGS_MAX}
         emptySearchText=""
         presentation="popover"
