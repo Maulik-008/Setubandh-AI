@@ -342,7 +342,8 @@ describe('inbox list (M1-20)', () => {
       http.get('/v1/conversations', ({ request }) => {
         if (!new URL(request.url).searchParams.get('cursor')) return undefined;
         asked += 1;
-        return fail ? apiError(429, 'RATE_LIMITED', 'Too many requests.') : undefined;
+        // An error that is not tried again by itself (a rate limit is, see api/retry.test.ts).
+        return fail ? apiError(403, 'FORBIDDEN', 'Not allowed.') : undefined;
       }),
     );
     renderApp('/inbox');
